@@ -7,6 +7,7 @@
 #include "code_internal.h"
 #include "big.h"
 #include "time_unit.h"
+#include "runtime_clock.h"
 #include <time.h>
 #include <limits.h>
 
@@ -146,10 +147,9 @@ Eterm lb_bif_timestamp_0(LbProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)args; (void)instruction; LbAllocDomain *domain=p->entry_module->space->domain; p->last_native_cost=1;
     if(!lb_work_domain_charge(domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
-    struct timespec now;
-    if(clock_gettime(CLOCK_REALTIME,&now) || now.tv_sec<0 || now.tv_nsec<0 ||
-       (uint64_t)now.tv_nsec>=LB_NATIVE_TIME_UNITS_PER_SECOND) { p->status=LB_PROCESS_ENVIRONMENT; return THE_NON_VALUE; }
-    uint64_t seconds=(uint64_t)now.tv_sec,mega=seconds/1000000,second=seconds%1000000,micro=(uint64_t)now.tv_nsec/1000;
+    uint64_t now;
+    if(!lb_world_clock_ns(p->world,1,&now)) { p->status=LB_PROCESS_ENVIRONMENT; return THE_NON_VALUE; }
+    uint64_t seconds=now/LB_NATIVE_TIME_UNITS_PER_SECOND,mega=seconds/1000000,second=seconds%1000000,micro=(now%LB_NATIVE_TIME_UNITS_PER_SECOND)/1000;
     if(mega>(uint64_t)MAX_SMALL) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
     if(!lb_work_domain_charge(domain,4)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     p->last_native_cost+=4; size_t need,collections=p->collections;
@@ -183,8 +183,15 @@ Eterm lb_bif_localtime_0(LbProcess *p,Eterm *args,const BeamInstr *instruction)
     LbAllocDomain *domain=p->entry_module->space->domain;
     if(!lb_work_domain_charge(domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     ++p->last_native_cost;
-    time_t now=time(NULL); struct tm local;
-    if(now==(time_t)-1 || !localtime_r(&now,&local)) { p->status=LB_PROCESS_ENVIRONMENT; return THE_NON_VALUE; }
+    uint64_t now_ns;
+    if(!lb_world_clock_ns(p->world,1,&now_ns) || now_ns/LB_NATIVE_TIME_UNITS_PER_SECOND>(uint64_t)INT64_MAX) {
+        p->status=LB_PROCESS_ENVIRONMENT; return THE_NON_VALUE;
+    }
+    uint64_t seconds=now_ns/LB_NATIVE_TIME_UNITS_PER_SECOND;
+    time_t now=(time_t)seconds; struct tm local;
+    if(now<0 || (uint64_t)now!=seconds || !localtime_r(&now,&local)) {
+        p->status=LB_PROCESS_ENVIRONMENT; return THE_NON_VALUE;
+    }
     size_t need=11;
     if(!lb_size_add(need,p->heap_reserved,&need)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
     if(!lb_work_domain_charge(domain,11)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
@@ -200,8 +207,15 @@ Eterm lb_bif_universaltime_0(LbProcess *p,Eterm *args,const BeamInstr *instructi
     (void)args; (void)instruction; LbAllocDomain *domain=p->entry_module->space->domain;
     p->last_native_cost=1;
     if(!lb_work_domain_charge(domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
-    time_t now=time(NULL); struct tm utc;
-    if(now==(time_t)-1 || !gmtime_r(&now,&utc)) { p->status=LB_PROCESS_ENVIRONMENT; return THE_NON_VALUE; }
+    uint64_t now_ns;
+    if(!lb_world_clock_ns(p->world,1,&now_ns) || now_ns/LB_NATIVE_TIME_UNITS_PER_SECOND>(uint64_t)INT64_MAX) {
+        p->status=LB_PROCESS_ENVIRONMENT; return THE_NON_VALUE;
+    }
+    uint64_t seconds=now_ns/LB_NATIVE_TIME_UNITS_PER_SECOND;
+    time_t now=(time_t)seconds; struct tm utc;
+    if(now<0 || (uint64_t)now!=seconds || !gmtime_r(&now,&utc)) {
+        p->status=LB_PROCESS_ENVIRONMENT; return THE_NON_VALUE;
+    }
     size_t need,collections=p->collections;
     if(!lb_size_add(11,p->heap_reserved,&need)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
     if(!lb_work_domain_charge(domain,11)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
@@ -217,20 +231,17 @@ static void time_failure(LbProcess *p,LbAllocStatus failure)
     else p->status=LB_PROCESS_NO_MEMORY;
 }
 
-static Eterm time_nanoseconds(LbProcess *p,clockid_t clock)
+static Eterm time_nanoseconds(LbProcess *p,int realtime)
 {
-    struct timespec now;
+    uint64_t nanoseconds;
     LbAllocDomain *domain=p->entry_module->space->domain;
     p->last_native_cost=1;
     if(!lb_work_domain_charge(domain,1)) {
         p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
     }
-    if(clock_gettime(clock,&now) || now.tv_sec<0 || now.tv_nsec<0 ||
-       (uint64_t)now.tv_nsec>=LB_NATIVE_TIME_UNITS_PER_SECOND ||
-       (uint64_t)now.tv_sec>(UINT64_MAX-(uint64_t)now.tv_nsec)/LB_NATIVE_TIME_UNITS_PER_SECOND) {
+    if(!lb_world_clock_ns(p->world,realtime,&nanoseconds)) {
         p->status=LB_PROCESS_ENVIRONMENT; return THE_NON_VALUE;
     }
-    uint64_t nanoseconds=(uint64_t)now.tv_sec*LB_NATIVE_TIME_UNITS_PER_SECOND+(uint64_t)now.tv_nsec;
     if(nanoseconds<=MAX_SMALL) return make_small((Sint)nanoseconds);
 
     Eterm words[2]; const size_t digits=1; size_t needed;
@@ -253,23 +264,16 @@ static Eterm time_nanoseconds(LbProcess *p,clockid_t clock)
     return result;
 }
 
-static int clock_nanoseconds(clockid_t clock,uint64_t *out)
-{
-    struct timespec now;
-    if(clock_gettime(clock,&now) || now.tv_sec<0 || now.tv_nsec<0 ||
-       (uint64_t)now.tv_nsec>=LB_NATIVE_TIME_UNITS_PER_SECOND ||
-       (uint64_t)now.tv_sec>(UINT64_MAX-(uint64_t)now.tv_nsec)/LB_NATIVE_TIME_UNITS_PER_SECOND) return 0;
-    *out=(uint64_t)now.tv_sec*LB_NATIVE_TIME_UNITS_PER_SECOND+(uint64_t)now.tv_nsec;
-    return 1;
-}
+static int clock_nanoseconds(const LbWorld *world,int realtime,uint64_t *out)
+{ return lb_world_clock_ns(world,realtime,out); }
 static Eterm time_offset_nanoseconds(LbProcess *p)
 {
     LbAllocDomain *domain=p->entry_module->space->domain; uint64_t realtime,monotonic,magnitude;
     p->last_native_cost=0;
     if(!lb_work_domain_charge(domain,2)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     p->last_native_cost=2;
-    if(!clock_nanoseconds(CLOCK_REALTIME,&realtime) ||
-       !clock_nanoseconds(CLOCK_MONOTONIC,&monotonic)) { p->status=LB_PROCESS_ENVIRONMENT; return THE_NON_VALUE; }
+    if(!clock_nanoseconds(p->world,1,&realtime) ||
+       !clock_nanoseconds(p->world,0,&monotonic)) { p->status=LB_PROCESS_ENVIRONMENT; return THE_NON_VALUE; }
     int negative=realtime<monotonic; magnitude=negative?monotonic-realtime:realtime-monotonic;
     if((!negative && magnitude<=MAX_SMALL) ||
        (negative && magnitude<=(uint64_t)MAX_SMALL)) return make_small(negative?-(Sint)magnitude:(Sint)magnitude);
@@ -283,9 +287,9 @@ static Eterm time_offset_nanoseconds(LbProcess *p)
     p->htop[0]=_make_header(1,negative?NEG_BIG_SUBTAG:POS_BIG_SUBTAG);
     p->htop[1]=(Uint)magnitude; Eterm result=make_boxed(p->htop); p->htop+=words; return result;
 }
-static Eterm time_in_unit(LbProcess *p,Eterm unit,clockid_t clock)
+static Eterm time_in_unit(LbProcess *p,Eterm unit,int realtime)
 {
-    Eterm value=time_nanoseconds(p,clock);
+    Eterm value=time_nanoseconds(p,realtime);
     if(is_non_value(value)) return value;
     Uint clock_cost=p->last_native_cost;
     /* During a moving collection, preserve the measured native clock term as
@@ -301,13 +305,13 @@ static Eterm time_in_unit(LbProcess *p,Eterm unit,clockid_t clock)
 }
 
 Eterm lb_bif_monotonic_time_0(LbProcess *p,Eterm *args,const BeamInstr *pc)
-{ (void)args; (void)pc; return time_nanoseconds(p,CLOCK_MONOTONIC); }
+{ (void)args; (void)pc; return time_nanoseconds(p,0); }
 Eterm lb_bif_monotonic_time_1(LbProcess *p,Eterm *args,const BeamInstr *pc)
-{ (void)pc; return time_in_unit(p,args[0],CLOCK_MONOTONIC); }
+{ (void)pc; return time_in_unit(p,args[0],0); }
 Eterm lb_bif_system_time_0(LbProcess *p,Eterm *args,const BeamInstr *pc)
-{ (void)args; (void)pc; return time_nanoseconds(p,CLOCK_REALTIME); }
+{ (void)args; (void)pc; return time_nanoseconds(p,1); }
 Eterm lb_bif_system_time_1(LbProcess *p,Eterm *args,const BeamInstr *pc)
-{ (void)pc; return time_in_unit(p,args[0],CLOCK_REALTIME); }
+{ (void)pc; return time_in_unit(p,args[0],1); }
 Eterm lb_bif_time_offset_0(LbProcess *p,Eterm *args,const BeamInstr *pc)
 { (void)args; (void)pc; return time_offset_nanoseconds(p); }
 Eterm lb_bif_time_offset_1(LbProcess *p,Eterm *args,const BeamInstr *pc)

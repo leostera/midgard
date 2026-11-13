@@ -53,7 +53,12 @@ LbWorldStatus lb_world_create_with_overrides(LbEngine *engine,const LbResourceOv
     LbResourceLimits limits=engine->limits;
     if(overrides) {
         if((overrides->has_memory!=0 && overrides->has_memory!=1) ||
-           (overrides->has_work!=0 && overrides->has_work!=1)) return LB_WORLD_INVALID;
+           (overrides->has_work!=0 && overrides->has_work!=1) ||
+           (overrides->has_virtual_time!=0 && overrides->has_virtual_time!=1) ||
+           (overrides->virtual_auto_advance!=0 && overrides->virtual_auto_advance!=1) ||
+           (overrides->virtual_auto_advance && !overrides->has_virtual_time) ||
+           (overrides->has_virtual_time && overrides->virtual_epoch_ms>UINT64_MAX/UINT64_C(1000000)))
+            return LB_WORLD_INVALID;
         if(overrides->has_memory) limits.memory_bytes=overrides->memory_bytes;
         if(overrides->has_work) limits.invocation_work=overrides->invocation_work;
     }
@@ -63,6 +68,11 @@ LbWorldStatus lb_world_create_with_overrides(LbEngine *engine,const LbResourceOv
         lb_engine_leave(engine); return LB_WORLD_NO_MEMORY;
     }
     world=memory; memset(world,0,sizeof(*world)); world->engine=engine; world->limits=limits;
+    if(overrides && overrides->has_virtual_time) {
+        world->virtual_time=1;
+        world->virtual_auto_advance=overrides->virtual_auto_advance;
+        world->virtual_epoch_ns=overrides->virtual_epoch_ms*UINT64_C(1000000);
+    }
     if(lb_alloc_scope_init(engine->domain,&world->domain,limits.memory_bytes)!=LB_ALLOC_OK) {
         lb_release(engine->domain,world); lb_engine_leave(engine); return LB_WORLD_RESOURCE_LIMIT;
     }
@@ -80,6 +90,25 @@ LbWorldStatus lb_world_create_with_overrides(LbEngine *engine,const LbResourceOv
 }
 LbWorldStatus lb_world_create(LbEngine *engine,LbWorld **out)
 { return lb_world_create_with_overrides(engine,NULL,out); }
+LbWorldStatus lb_world_advance_time(LbWorld *world,uint64_t milliseconds)
+{
+    if(!world || milliseconds>UINT64_MAX/UINT64_C(1000000)) return LB_WORLD_INVALID;
+    LbEngine *engine=world->engine;
+    lb_engine_enter(engine);
+    LbWorldStatus status=LB_WORLD_OK;
+    uint64_t delta=milliseconds*UINT64_C(1000000);
+    if(closed(world)) status=LB_WORLD_CLOSED;
+    else if(!world->virtual_time) status=LB_WORLD_INVALID_STATE;
+    else if(delta>UINT64_MAX-world->virtual_monotonic_ns ||
+            world->virtual_epoch_ns>UINT64_MAX-world->virtual_monotonic_ns-delta)
+        status=LB_WORLD_LIMIT;
+    else {
+        world->virtual_monotonic_ns+=delta;
+        if(engine->worker_started && pthread_cond_signal(&engine->wake)) abort();
+    }
+    lb_engine_leave(engine);
+    return status;
+}
 LbWorldStatus lb_world_resource_usage(LbWorld *world,LbWorldResourceUsage *out)
 {
     if(!out || !world) return LB_WORLD_INVALID;

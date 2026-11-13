@@ -13,6 +13,9 @@ typedef struct {
     int has_memory,has_work;
     size_t memory_bytes;
     uint64_t invocation_work;
+    int has_virtual_time;
+    uint64_t virtual_epoch_ms;
+    int virtual_auto_advance;
 } LbResourceOverrides;
 static inline LbResourceLimits lb_resource_defaults(void)
 { LbResourceLimits limits={LB_DEFAULT_MEMORY_BYTES,LB_DEFAULT_INVOCATION_WORK}; return limits; }

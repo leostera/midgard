@@ -75,6 +75,30 @@ static LbTask *runnable(LbEngine *engine)
     } while(task!=first);
     return NULL;
 }
+/* Each auto-advance Isolate moves only to its own earliest pending deadline,
+ * and only after a full scheduler pass found no runnable task. */
+static int advance_idle_virtual_worlds(LbEngine *engine)
+{
+    int advanced=0;
+    for(LbWorld *world=engine->worlds;world;world=world->next) {
+        if(!world->virtual_time || !world->virtual_auto_advance || world->phase!=LB_WORLD_RUNNING)
+            continue;
+        uint64_t next=0;
+        int found=lb_timer_world_next_deadline(world,&next);
+        for(LbTask *task=engine->tasks;task;task=task->next) {
+            LbProcess *process=task->process;
+            if(task->world==world && task->status==LB_TASK_PENDING && process && process->waiting &&
+               (process->flags&F_INSLPQUEUE) && (!found || process->receive_deadline<next)) {
+                next=process->receive_deadline; found=1;
+            }
+        }
+        if(found && next>world->virtual_monotonic_ns) {
+            world->virtual_monotonic_ns=next;
+            advanced=1;
+        }
+    }
+    return advanced;
+}
 typedef enum { NO_FAILURE, MEMORY_FAILURE, WORK_FAILURE, ALLOCATION_FAILURE } TaskFailure;
 static TaskFailure finish_task(LbTask *task,LbTaskStatus status)
 {
@@ -205,6 +229,7 @@ static void *worker_main(void *context)
         lb_timer_poll_engine(engine);
         int retired=lb_world_retire_step(engine);
         LbTask *task=runnable(engine);
+        if(!task && !retired && advance_idle_virtual_worlds(engine)) continue;
         if(!task && !retired) {
             int timed=0;
             for(LbTask *pending=engine->tasks;pending;pending=pending->next)

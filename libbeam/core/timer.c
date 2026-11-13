@@ -11,26 +11,20 @@
 #include "big.h"
 #include "work_budget_internal.h"
 #include "time_unit.h"
+#include "runtime_clock.h"
 #include <time.h>
 
 struct LbTimer {
     struct LbTimer *next;
-    uint64_t deadline_ns;
+    uint64_t deadline_ns, sequence;
     uint32_t reference[3];
     Eterm destination; /* Immediate PID/name; boxed alias terms are never borrowed. */
     LbAlias *destination_alias;
     LbMessage *message;
 };
 
-static int now_ns(uint64_t *result)
-{
-    struct timespec now;
-    if(clock_gettime(CLOCK_MONOTONIC,&now) || now.tv_sec<0 || now.tv_nsec<0 ||
-       (uint64_t)now.tv_nsec>=LB_NATIVE_TIME_UNITS_PER_SECOND ||
-       (uint64_t)now.tv_sec>(UINT64_MAX-(uint64_t)now.tv_nsec)/LB_NATIVE_TIME_UNITS_PER_SECOND) return 0;
-    *result=(uint64_t)now.tv_sec*LB_NATIVE_TIME_UNITS_PER_SECOND+(uint64_t)now.tv_nsec;
-    return 1;
-}
+static int now_ns(const LbWorld *world,uint64_t *result)
+{ return lb_world_clock_ns(world,0,result); }
 static int timeout_milliseconds(Eterm value,uint64_t *milliseconds)
 {
     if(is_small(value)) {
@@ -67,8 +61,8 @@ static Eterm schedule(LbProcess *p,Eterm *args,int start_timer,int absolute)
         goto badarg;
     }
     if(!world || !p->running || world->phase!=LB_WORLD_RUNNING) goto refused;
-    if(engine->reference_counter==UINT64_MAX) goto limit;
-    if(!now_ns(&now)) { p->status=LB_PROCESS_ENVIRONMENT; return THE_NON_VALUE; }
+    if(engine->reference_counter==UINT64_MAX || world->next_timer_sequence==UINT64_MAX) goto limit;
+    if(!now_ns(world,&now)) { p->status=LB_PROCESS_ENVIRONMENT; return THE_NON_VALUE; }
     if(milliseconds>UINT64_MAX/UINT64_C(1000000)) goto limit;
     uint64_t requested_ns=milliseconds*UINT64_C(1000000);
     if(!absolute && requested_ns>UINT64_MAX-now) goto limit;
@@ -117,9 +111,9 @@ static Eterm schedule(LbProcess *p,Eterm *args,int start_timer,int absolute)
     timer->message->m[2]=sender;
     const LbOrdinaryRef *ref=lb_reference(reference);
     memcpy(timer->reference,ref->num,sizeof(timer->reference));
-    timer->deadline_ns=deadline_ns;
+    timer->deadline_ns=deadline_ns; timer->sequence=world->next_timer_sequence;
     timer->next=world->timers; world->timers=timer;
-    ++engine->reference_counter;
+    ++world->next_timer_sequence; ++engine->reference_counter;
     if(start_timer) p->htop=top+LB_REF_WORDS;
     if(pthread_cond_signal(&engine->wake)) abort();
     return reference;
@@ -191,7 +185,7 @@ Eterm lb_bif_read_timer_1(LbProcess *p,Eterm *args,const BeamInstr *pc)
     LbTimer *timer=find_timer(p,args[0],NULL);
     if(lb_alloc_domain_failure(p->entry_module->space->domain)==LB_ALLOC_WORK_LIMIT) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     if(!timer) return am_false;
-    uint64_t now; if(!now_ns(&now)) { p->status=LB_PROCESS_ENVIRONMENT; return THE_NON_VALUE; }
+    uint64_t now; if(!now_ns(p->world,&now)) { p->status=LB_PROCESS_ENVIRONMENT; return THE_NON_VALUE; }
     return make_small(remaining_milliseconds(timer,now));
 }
 static Eterm cancel_timer_sync(LbProcess *p,Eterm reference,int info)
@@ -204,7 +198,7 @@ static Eterm cancel_timer_sync(LbProcess *p,Eterm reference,int info)
     LbTimer **owner=NULL; LbTimer *timer=find_timer(p,reference,&owner);
     if(lb_alloc_domain_failure(domain)==LB_ALLOC_WORK_LIMIT) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     if(!timer) return info?am_false:am_ok;
-    uint64_t now; if(!now_ns(&now)) { p->status=LB_PROCESS_ENVIRONMENT; return THE_NON_VALUE; }
+    uint64_t now; if(!now_ns(p->world,&now)) { p->status=LB_PROCESS_ENVIRONMENT; return THE_NON_VALUE; }
     Sint remaining=remaining_milliseconds(timer,now); *owner=timer->next; destroy_timer(p->world,timer);
     return info?make_small(remaining):am_ok;
 }
@@ -264,6 +258,14 @@ int lb_timer_engine_pending(const LbEngine *engine)
         if(world->timers) return 1;
     return 0;
 }
+int lb_timer_world_next_deadline(const LbWorld *world,uint64_t *out)
+{
+    if(!world || !out) return 0;
+    int found=0;
+    for(const LbTimer *timer=world->timers;timer;timer=timer->next)
+        if(!found || timer->deadline_ns<*out) { *out=timer->deadline_ns; found=1; }
+    return found;
+}
 static LbProcess *destination_process(LbWorld *world,LbTimer *timer,LbAlias **out_alias)
 {
     *out_alias=NULL;
@@ -313,22 +315,20 @@ static void expire_timer(LbWorld *world,LbTimer *timer)
 }
 void lb_timer_poll_engine(LbEngine *engine)
 {
-    uint64_t now;
     if(!lb_timer_engine_pending(engine)) return;
-    if(!now_ns(&now)) {
-        for(LbWorld *world=engine->worlds;world;world=world->next) lb_timer_cancel_world(world);
-        return;
-    }
     for(LbWorld *world=engine->worlds;world;world=world->next) {
+        uint64_t now;
+        if(!now_ns(world,&now)) { lb_timer_cancel_world(world); continue; }
         for(;;) {
             LbTimer *due=NULL;
             for(LbTimer *timer=world->timers;timer;timer=timer->next)
-                if(timer->deadline_ns<=now) { due=timer; break; }
+                if(timer->deadline_ns<=now && (!due || timer->deadline_ns<due->deadline_ns ||
+                   (timer->deadline_ns==due->deadline_ns && timer->sequence<due->sequence))) due=timer;
             if(!due) break;
             unlink_timer(world,due);
             expire_timer(world,due);
             if(world->phase!=LB_WORLD_RUNNING) break;
-            if(!now_ns(&now)) { lb_timer_cancel_world(world); break; }
+            if(!now_ns(world,&now)) { lb_timer_cancel_world(world); break; }
         }
     }
 }

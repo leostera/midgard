@@ -4,6 +4,7 @@
 #include <libbeam/engine.hpp>
 #include "world.h"
 #include <algorithm>
+#include <limits>
 #include <thread>
 #include <new>
 #include <utility>
@@ -134,10 +135,16 @@ Result<Engine> Engine::create(ResourceLimits limits) {
 Result<Isolate> Engine::create_isolate(ResourceOverrides overrides) {
     try {
         if (!usable(impl_)) return invalid_handle();
+        if (overrides.virtual_time && overrides.virtual_time->epoch_milliseconds >
+                std::numeric_limits<std::uint64_t>::max() / 1'000'000)
+            return Error{ErrorCode::invalid_argument, "virtual-time epoch is out of range"};
         auto isolate = std::make_unique<Isolate::Impl>();
         const LbResourceOverrides selected{
             overrides.memory_limit_bytes.has_value(), overrides.invocation_work_limit.has_value(),
-            overrides.memory_limit_bytes.value_or(0), overrides.invocation_work_limit.value_or(0)};
+            overrides.memory_limit_bytes.value_or(0), overrides.invocation_work_limit.value_or(0),
+            overrides.virtual_time.has_value(),
+            overrides.virtual_time ? overrides.virtual_time->epoch_milliseconds : 0,
+            overrides.virtual_time && overrides.virtual_time->auto_advance};
         const auto status = lb_world_create_with_overrides(impl_->runtime, &selected, &isolate->runtime);
         if (status != LB_WORLD_OK) return world_error(status);
         return Isolate(std::move(isolate));
@@ -152,6 +159,22 @@ Result<ResourceUsage> Isolate::resource_usage() {
         return ResourceUsage{{usage.limits.memory_bytes, usage.limits.invocation_work},
                              usage.current, usage.peak, usage.closed != 0};
     } catch (const std::bad_alloc&) { return Error{ErrorCode::limit, {}}; }
+}
+Status Isolate::advance_time(std::chrono::milliseconds amount) {
+    if (!usable(impl_)) return invalid_handle();
+    if (amount.count() < 0)
+        return Error{ErrorCode::invalid_argument, "virtual time advance must be non-negative"};
+    if (static_cast<std::uint64_t>(amount.count()) >
+            std::numeric_limits<std::uint64_t>::max() / 1'000'000)
+        return Error{ErrorCode::invalid_argument, "virtual time advance is out of range"};
+    const auto status = lb_world_advance_time(
+        impl_->runtime, static_cast<std::uint64_t>(amount.count()));
+    if (status == LB_WORLD_OK) return std::nullopt;
+    if (status == LB_WORLD_INVALID_STATE)
+        return Error{ErrorCode::invalid_state, "Isolate was not created with virtual time"};
+    if (status == LB_WORLD_INVALID)
+        return Error{ErrorCode::invalid_argument, "virtual time advance is out of range"};
+    return world_error(status);
 }
 Status Engine::shutdown(Deadline deadline) {
     try {

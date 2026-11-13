@@ -19,6 +19,8 @@ struct LbWorld {
     LbCall *calls;
     LbWorkBudget *budgets;
     LbTimer *timers; /* owned delayed-message records, canceled before namespace teardown */
+    uint64_t virtual_monotonic_ns, virtual_epoch_ns, next_timer_sequence;
+    int virtual_time, virtual_auto_advance;
     size_t references, outstanding, queued_bytes;
     LbWorldPhase phase;
     int owner_live;

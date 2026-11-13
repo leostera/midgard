@@ -15,4 +15,5 @@ Eterm lb_bif_read_timer_1(LbProcess *,Eterm *,const BeamInstr *);
 void lb_timer_cancel_world(LbWorld *);
 void lb_timer_poll_engine(LbEngine *);
 int lb_timer_engine_pending(const LbEngine *);
+int lb_timer_world_next_deadline(const LbWorld *,uint64_t *);
 #endif

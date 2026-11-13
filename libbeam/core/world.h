@@ -31,6 +31,8 @@ typedef struct { const unsigned char *data; size_t size; } LbBytesView;
 typedef struct { LbResourceLimits limits; size_t current,peak; int closed; } LbWorldResourceUsage;
 LbWorldStatus lb_world_create_with_overrides(LbEngine *,const LbResourceOverrides *,LbWorld **);
 LbWorldStatus lb_world_create(LbEngine *,LbWorld **);
+/* Virtual time is opt-in per world. Advance is monotonic and wakes the serialized worker. */
+LbWorldStatus lb_world_advance_time(LbWorld *,uint64_t milliseconds);
 /* Read-only accounting also works on a retained closed control. */
 LbWorldStatus lb_world_resource_usage(LbWorld *,LbWorldResourceUsage *);
 /* Diagnostic stage points only to static runtime metadata, never guest/arena

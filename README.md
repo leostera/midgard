@@ -49,6 +49,27 @@ runtime effort and are not a wall-clock CPU-time guarantee. Request and response
 payloads are bounded as well. This gives hosts explicit controls over embedded BEAM
 workloads while keeping each Isolate's state and reclamation lifecycle independent.
 
+### Deterministic virtual time for tests
+
+Tests can opt an Isolate into a virtual clock. Its monotonic clock starts at zero, its system
+clock starts at the configured Unix epoch, and non-zero timer/receive deadlines expire only as
+the host or the opt-in auto-advance driver moves virtual time:
+
+```cpp
+libbeam::ResourceOverrides options;
+options.virtual_time = libbeam::VirtualTimeOptions{946684800000, true}; // epoch, auto-advance
+auto isolate = std::get<libbeam::Isolate>(engine.create_isolate(options));
+```
+
+Advancement is per Isolate and never moves backwards. With `auto_advance`, the worker jumps
+that Isolate's clock to its next receive or timer deadline only after finding no runnable guest
+work, so a call blocked on a timer can complete without wall-clock sleeping. Leave it off when
+tests need to inspect state before a deadline, and use `Isolate::advance_time()` explicitly.
+Isolates without `virtual_time` retain host-clock behavior; calls to `advance_time` on them fail.
+Host-side `Call::wait_until` deadlines remain real timeouts. This prototype controls clocks and
+timer ordering; it does not seed Erlang randomness or claim full deterministic process
+scheduling/replay.
+
 libbeam is built additively from selected BEAM components, rather than by stripping
 a whole OTP runtime down. It implements a selected BEAM profile—not a full OTP node—and
 grants no ambient filesystem, network, port, distribution, host-control, or

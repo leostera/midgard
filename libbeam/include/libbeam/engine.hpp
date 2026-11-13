@@ -43,9 +43,16 @@ struct ResourceLimits {
     std::size_t memory_limit_bytes = 256u * 1024u * 1024u;
     std::uint64_t invocation_work_limit = 10'000'000;
 };
+struct VirtualTimeOptions {
+    // Unix epoch in milliseconds. Virtual monotonic time starts at zero.
+    std::uint64_t epoch_milliseconds = 0;
+    // When enabled, advance to the next timer only after the worker has no runnable work.
+    bool auto_advance = false;
+};
 struct ResourceOverrides {
     std::optional<std::size_t> memory_limit_bytes;
     std::optional<std::uint64_t> invocation_work_limit;
+    std::optional<VirtualTimeOptions> virtual_time;
 };
 enum class OnLoadPolicy { reject, defer_denied_nif };
 struct ModuleLoadOptions {
@@ -120,6 +127,8 @@ public:
     // initialization: matching modules remain unavailable after publication.
     Status load_modules(const std::vector<ByteView>&, ModuleLoadOptions = {});
     Result<ResourceUsage> resource_usage(); // Read-only; retained closed controls are observable.
+    // Advances an opted-in virtual clock and wakes the runtime worker. Real-time isolates refuse.
+    Status advance_time(std::chrono::milliseconds);
 
     // Atomically enters running state and admits the initial binary arity-one
     // invocation. A failed admission leaves the isolate loaded, not half-started.
