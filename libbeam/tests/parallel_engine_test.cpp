@@ -187,6 +187,26 @@ TEST(ParallelEngine, HostControlIsNotStarvedByABusyIsolate) {
     EXPECT_FALSE(engine.shutdown(deadline()));
 }
 
+// A host blocked in wait_until is woken by the completion, not by a poll: a
+// no-op call settles in microseconds, so 200 of them take far less than the
+// 200 ms that one poll a millisecond would cost.
+TEST(ParallelEngine, BlockingWaitWakesOnCompletion) {
+    if (sanitized) GTEST_SKIP() << "timing under a sanitizer is meaningless";
+    for (unsigned workers : {1u, 4u}) {
+        auto engine = engine_with(workers);
+        {
+            auto one = isolate(engine);
+            EXPECT_EQ(start(one, "noop"), "");
+            const auto began = Clock::now();
+            for (int i = 0; i < 200; ++i) EXPECT_EQ(wait(take(one.call("parallel_work", "noop", {}))), "");
+            const auto elapsed = Clock::now() - began;
+            EXPECT_LT(elapsed, std::chrono::milliseconds(50)) << workers << " workers";
+            reclaim(one);
+        }
+        EXPECT_FALSE(engine.shutdown(deadline()));
+    }
+}
+
 TEST(ParallelEngine, WorkerCountIsChecked) {
     ResourceLimits limits;
     EngineOptions options;

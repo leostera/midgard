@@ -17,6 +17,10 @@
 #include "process_internal.h"
 #include "work_budget_internal.h"
 #include <sched.h>
+#if defined(__APPLE__)
+/* Darwin's monotonic relative wait, hidden by _POSIX_C_SOURCE. */
+int pthread_cond_timedwait_relative_np(pthread_cond_t *,pthread_mutex_t *,const struct timespec *);
+#endif
 
 struct BeamTask {
     BeamEngine *engine;
@@ -29,6 +33,46 @@ struct BeamTask {
     BeamTaskStatus status;
 };
 static void checked(int status) { if(status) abort(); } /* ownership invariant */
+uint64_t beam_monotonic_ns(void)
+{
+    struct timespec now;
+    if(clock_gettime(CLOCK_MONOTONIC,&now) || now.tv_sec<0) return UINT64_MAX;
+    return (uint64_t)now.tv_sec*UINT64_C(1000000000)+(uint64_t)now.tv_nsec;
+}
+uint64_t beam_deadline_after(uint64_t timeout_ns)
+{
+    uint64_t now=beam_monotonic_ns();
+    if(timeout_ns==UINT64_MAX || now==UINT64_MAX || timeout_ns>UINT64_MAX-now) return UINT64_MAX;
+    return now+timeout_ns;
+}
+int beam_cond_init_monotonic(pthread_cond_t *cond)
+{
+#if defined(__APPLE__)
+    return pthread_cond_init(cond,NULL); /* waits use the relative, monotonic form */
+#else
+    pthread_condattr_t attr;
+    if(pthread_condattr_init(&attr)) return -1;
+    int status=pthread_condattr_setclock(&attr,CLOCK_MONOTONIC);
+    if(!status) status=pthread_cond_init(cond,&attr);
+    pthread_condattr_destroy(&attr); return status;
+#endif
+}
+int beam_cond_wait_until(pthread_cond_t *cond,pthread_mutex_t *mutex,uint64_t deadline_ns)
+{
+    if(deadline_ns==UINT64_MAX) { checked(pthread_cond_wait(cond,mutex)); return 0; }
+    uint64_t now=beam_monotonic_ns();
+    if(now==UINT64_MAX || now>=deadline_ns) return ETIMEDOUT;
+#if defined(__APPLE__)
+    uint64_t wait=deadline_ns-now;
+    struct timespec relative={(time_t)(wait/UINT64_C(1000000000)),(long)(wait%UINT64_C(1000000000))};
+    int status=pthread_cond_timedwait_relative_np(cond,mutex,&relative);
+#else
+    struct timespec until={(time_t)(deadline_ns/UINT64_C(1000000000)),(long)(deadline_ns%UINT64_C(1000000000))};
+    int status=pthread_cond_timedwait(cond,mutex,&until);
+#endif
+    if(status==ETIMEDOUT) return ETIMEDOUT;
+    checked(status); return 0;
+}
 /* The Engine whose mutex this thread holds, so short critical sections nest
  * inside a host freeze, a serial world lock or a raw task without deadlock. */
 static _Thread_local BeamEngine *held_engine;

@@ -57,6 +57,10 @@ struct BeamWorld {
     int owner_live;
     int control_borrow; /* host control holds this world's lock */
     int host_waiting;   /* atomic: host control wants the lock; the worker yields */
+    /* A host blocked in beam_call_wait/beam_reclamation_wait sleeps here, on
+     * the world lock, until a call settles or the world is reclaimed. */
+    pthread_cond_t settled;
+    size_t host_sleepers;
     /* Scheduler state, guarded by the Engine mutex. */
     BeamWorld *ready_next, *timed_next;
     int queued, in_timed, running, woken;

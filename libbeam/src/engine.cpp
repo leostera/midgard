@@ -5,6 +5,7 @@
 #include "world.h"
 #include <algorithm>
 #include <limits>
+#include <cstdint>
 #include <thread>
 #include <new>
 #include <utility>
@@ -71,11 +72,15 @@ Error load_error(BeamWorldStatus status, const BeamWorldLoadReport& report) {
     }
     return error;
 }
-bool wait_tick(Deadline deadline) {
+// Time left until a steady_clock deadline, for the C waits on their own clock.
+// Zero means poll; a far deadline saturates.
+uint64_t timeout_ns(Deadline deadline) {
     const auto now = std::chrono::steady_clock::now();
-    if (now >= deadline) return false;
-    std::this_thread::sleep_until(std::min(deadline, now + std::chrono::milliseconds(1)));
-    return true;
+    if (deadline <= now) return 0; // compare first: Deadline::min() - now overflows
+    if (deadline == Deadline::max()) return UINT64_MAX;
+    const auto left = deadline - now;
+    const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(left).count();
+    return ns >= static_cast<long long>(UINT64_MAX / 2) ? UINT64_MAX : static_cast<uint64_t>(ns);
 }
 } // namespace
 
@@ -270,8 +275,15 @@ Result<Bytes> Call::wait_until(Deadline deadline) {
         if (!usable(impl_)) return invalid_handle();
         BeamBytesView view{};
         BeamWorldStatus status;
-        while ((status = beam_call_poll(impl_->runtime, &view)) == BEAM_WORLD_PENDING)
-            if (!wait_tick(deadline)) return Error{ErrorCode::timeout, "call deadline expired"};
+        // The C wait sleeps until the call settles; loop only on its own clock's
+        // early return, so the steady_clock deadline stays authoritative.
+        for (;;) {
+            const uint64_t left = timeout_ns(deadline);
+            status = beam_call_wait(impl_->runtime, left, &view);
+            if (status != BEAM_WORLD_PENDING) break;
+            if (!left || std::chrono::steady_clock::now() >= deadline)
+                return Error{ErrorCode::timeout, "call deadline expired"};
+        }
         if (status == BEAM_WORLD_OK) {
             Bytes result;
             if (view.size) result.assign(view.data, view.data + view.size);
@@ -304,8 +316,13 @@ Status Reclamation::wait_until(Deadline deadline) {
     try {
         if (!usable(impl_)) return invalid_handle();
         BeamWorldStatus status;
-        while ((status = beam_reclamation_poll(impl_->runtime)) == BEAM_WORLD_PENDING)
-            if (!wait_tick(deadline)) return Error{ErrorCode::timeout, "reclamation deadline expired"};
+        for (;;) {
+            const uint64_t left = timeout_ns(deadline);
+            status = beam_reclamation_wait(impl_->runtime, left);
+            if (status != BEAM_WORLD_PENDING) break;
+            if (!left || std::chrono::steady_clock::now() >= deadline)
+                return Error{ErrorCode::timeout, "reclamation deadline expired"};
+        }
         if (status != BEAM_WORLD_OK) return world_error(status);
         status = beam_reclamation_consume(impl_->runtime);
         if (status != BEAM_WORLD_OK) return world_error(status);

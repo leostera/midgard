@@ -73,6 +73,11 @@ BeamWorldStatus beam_call_consume(BeamCall *);
 BeamWorldStatus beam_call_cancel(BeamCall *);
 void beam_call_release(BeamCall *);
 BeamWorldStatus beam_reclamation_poll(BeamReclamation *);
+/* Like the polls, but block up to timeout_ns (UINT64_MAX: forever) until the
+ * call settles or the world is reclaimed. A timeout returns BEAM_WORLD_PENDING.
+ * They never run BEAM: a worker runs the world while the host sleeps. */
+BeamWorldStatus beam_call_wait(BeamCall *,uint64_t timeout_ns,BeamBytesView *);
+BeamWorldStatus beam_reclamation_wait(BeamReclamation *,uint64_t timeout_ns);
 BeamWorldStatus beam_reclamation_consume(BeamReclamation *);
 void beam_reclamation_release(BeamReclamation *);
 #ifdef __cplusplus

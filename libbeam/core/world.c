@@ -3,6 +3,7 @@
  * C-owned world/admission/completion state over the real loader and worker.
  */
 #include "world_internal.h"
+#include <errno.h>
 #include "timer.h"
 #include "binary.h"
 #include "bit_copy.h"
@@ -70,6 +71,26 @@ static void world_leave(BeamWorld *world,WorldGuard guard)
     beam_engine_unlock(engine,lock); beam_engine_unlock(engine,guard.engine);
     if(detached) beam_engine_release_detached(engine);
 }
+/* World lock held through guard. Sleeps on `settled` until `done` holds or
+ * deadline_ns passes, letting go of the lock (and the host borrow) meanwhile.
+ * Inside a host freeze nothing runs and the lock is not ours to drop, so it
+ * returns at once. */
+static void world_sleep_until(BeamWorld *world,WorldGuard guard,int (*done)(const void *),
+                              const void *subject,uint64_t deadline_ns)
+{
+    BeamEngine *engine=world->engine;
+    pthread_mutex_t *mutex=guard.mutex?&world->mutex:
+        (engine->serial && guard.engine.locked && !engine->control_borrow)?&engine->mutex:NULL;
+    if(!mutex) return;
+    while(!done(subject)) {
+        ++world->host_sleepers; world->control_borrow=guard.borrow;
+        int status=beam_cond_wait_until(&world->settled,mutex,deadline_ns);
+        world->control_borrow=1; --world->host_sleepers;
+        if(status==ETIMEDOUT) return;
+    }
+}
+static void settle(BeamWorld *world)
+{ if(world->host_sleepers && pthread_cond_broadcast(&world->settled)) abort(); }
 int beam_world_host_borrowed(const BeamWorld *world)
 { return world->control_borrow || world->engine->control_borrow; }
 /* --- Inboxes: how other worlds reach this one (see world_internal.h). */
@@ -220,6 +241,7 @@ void beam_world_destroy_locked(BeamWorld *world)
     }
     if(world->inbox) inbox_release_locked(engine,world->inbox); /* closing lets go of it first */
     if(beam_alloc_domain_destroy(&world->domain)!=BEAM_ALLOC_OK) abort();
+    if(pthread_cond_destroy(&world->settled)) abort();
     if(pthread_mutex_destroy(&world->mutex)) abort();
     beam_release(engine->domain,world);
 }
@@ -264,7 +286,12 @@ BeamWorldStatus beam_world_create_with_overrides(BeamEngine *engine,const BeamRe
         return BEAM_WORLD_RESOURCE_LIMIT;
     }
     beam_engine_unlock(engine,lock);
-    if(pthread_mutex_init(&world->mutex,NULL)) {
+    int mutex_ready=!pthread_mutex_init(&world->mutex,NULL);
+    if(mutex_ready && beam_cond_init_monotonic(&world->settled)) {
+        if(pthread_mutex_destroy(&world->mutex)) abort();
+        mutex_ready=0;
+    }
+    if(!mutex_ready) {
         lock=beam_engine_lock(engine);
         if(beam_alloc_domain_destroy(&world->domain)!=BEAM_ALLOC_OK) abort();
         beam_release(engine->domain,world); beam_engine_unlock(engine,lock); beam_engine_unlock(engine,serial);
@@ -280,6 +307,7 @@ BeamWorldStatus beam_world_create_with_overrides(BeamEngine *engine,const BeamRe
         lock=beam_engine_lock(engine);
         if(world->inbox) inbox_release_locked(engine,world->inbox);
         if(beam_alloc_domain_destroy(&world->domain)!=BEAM_ALLOC_OK) abort();
+        if(pthread_cond_destroy(&world->settled)) abort();
         if(pthread_mutex_destroy(&world->mutex)) abort();
         beam_release(engine->domain,world); beam_engine_unlock(engine,lock); beam_engine_unlock(engine,serial);
         return result;
@@ -563,6 +591,7 @@ void beam_call_complete(BeamCall *call,BeamProcess *process,BeamTaskStatus statu
     call->charge=call->size;
     if(call->charge>BEAM_CALL_QUEUE_LIMIT-world->queued_bytes) abort();
     world->queued_bytes+=call->charge;
+    settle(world);
 }
 static void release_payload(BeamCall *call)
 {
@@ -589,6 +618,20 @@ BeamWorldStatus beam_call_poll(BeamCall *call,BeamBytesView *out)
     if(!out) return BEAM_WORLD_INVALID;
     *out=(BeamBytesView){NULL,0}; if(!call) return BEAM_WORLD_INVALID;
     BeamWorld *world=call->world; WorldGuard guard=world_enter(world);
+    status=call->consumed?BEAM_WORLD_CLOSED:call->status;
+    if(status==BEAM_WORLD_OK) *out=(BeamBytesView){call->bytes,call->size};
+    world_leave(world,guard); return status;
+}
+static int call_settled(const void *subject)
+{ const BeamCall *call=subject; return call->consumed || call->status!=BEAM_WORLD_PENDING; }
+BeamWorldStatus beam_call_wait(BeamCall *call,uint64_t timeout_ns,BeamBytesView *out)
+{
+    BeamWorldStatus status;
+    if(!out) return BEAM_WORLD_INVALID;
+    *out=(BeamBytesView){NULL,0}; if(!call) return BEAM_WORLD_INVALID;
+    uint64_t deadline=beam_deadline_after(timeout_ns);
+    BeamWorld *world=call->world; WorldGuard guard=world_enter(world);
+    if(timeout_ns) world_sleep_until(world,guard,call_settled,call,deadline);
     status=call->consumed?BEAM_WORLD_CLOSED:call->status;
     if(status==BEAM_WORLD_OK) *out=(BeamBytesView){call->bytes,call->size};
     world_leave(world,guard); return status;
@@ -652,6 +695,7 @@ static void retire_one(BeamWorld *world)
     }
     if(beam_code_space_destroy(world->space)!=BEAM_CODE_OK) abort();
     world->space=NULL; world->phase=BEAM_WORLD_RECLAIMED;
+    settle(world);
 }
 void beam_world_retire_step(BeamWorld *world)
 {
@@ -714,6 +758,19 @@ BeamWorldStatus beam_reclamation_poll(BeamReclamation *reclamation)
     BeamWorldStatus status;
     if(!reclamation) return BEAM_WORLD_INVALID;
     BeamWorld *world=reclamation->world; WorldGuard guard=world_enter(world);
+    status=reclamation->consumed?BEAM_WORLD_CLOSED:
+        (world->phase==BEAM_WORLD_RECLAIMED?BEAM_WORLD_OK:BEAM_WORLD_PENDING);
+    world_leave(world,guard); return status;
+}
+static int world_reclaimed(const void *subject)
+{ const BeamReclamation *reclamation=subject; return reclamation->consumed || reclamation->world->phase==BEAM_WORLD_RECLAIMED; }
+BeamWorldStatus beam_reclamation_wait(BeamReclamation *reclamation,uint64_t timeout_ns)
+{
+    BeamWorldStatus status;
+    if(!reclamation) return BEAM_WORLD_INVALID;
+    uint64_t deadline=beam_deadline_after(timeout_ns);
+    BeamWorld *world=reclamation->world; WorldGuard guard=world_enter(world);
+    if(timeout_ns) world_sleep_until(world,guard,world_reclaimed,reclamation,deadline);
     status=reclamation->consumed?BEAM_WORLD_CLOSED:
         (world->phase==BEAM_WORLD_RECLAIMED?BEAM_WORLD_OK:BEAM_WORLD_PENDING);
     world_leave(world,guard); return status;

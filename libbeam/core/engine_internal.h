@@ -65,6 +65,16 @@ void beam_engine_release_detached(BeamEngine *);
  * destruction, never logical stop. Caller obeys serialized/no-reentry contract. */
 void beam_engine_space_published(BeamEngine *);
 void beam_engine_space_released(BeamEngine *);
+/* Condition variables whose timed waits run on CLOCK_MONOTONIC, the clock of
+ * every world deadline. */
+int beam_cond_init_monotonic(pthread_cond_t *);
+/* Waits until deadline_ns on CLOCK_MONOTONIC, or forever at UINT64_MAX.
+ * Returns 0 when signalled (or spuriously woken) and ETIMEDOUT at the deadline. */
+int beam_cond_wait_until(pthread_cond_t *,pthread_mutex_t *,uint64_t deadline_ns);
+/* CLOCK_MONOTONIC in nanoseconds; UINT64_MAX if the clock fails. */
+uint64_t beam_monotonic_ns(void);
+/* Saturating now + timeout_ns. */
+uint64_t beam_deadline_after(uint64_t timeout_ns);
 BeamEngineLock beam_engine_lock(BeamEngine *);
 void beam_engine_unlock(BeamEngine *,BeamEngineLock);
 int beam_engine_held(const BeamEngine *);

@@ -112,13 +112,19 @@ TEST(RuntimeLinkage, NoLegacyRuntimeAndOnlyOwnedExecutorThreadSurface) {
     std::set<std::string> actual;
     for (auto it = std::sregex_iterator(result.standard_output.begin(), result.standard_output.end(), symbol); it != std::sregex_iterator(); ++it)
         actual.insert((*it)[1].str());
-    const std::set<std::string> expected{
+    std::set<std::string> expected{
         "pthread_mutex_init", "pthread_mutex_destroy", "pthread_mutex_lock", "pthread_mutex_unlock",
         "pthread_mutex_trylock", // a sender delivers into an idle Isolate directly
         "pthread_cond_init", "pthread_cond_destroy", "pthread_cond_signal", "pthread_cond_wait",
         "pthread_cond_broadcast", // freezes and shutdown wake every worker
         "pthread_cond_timedwait", "pthread_create", "pthread_join",
     };
+    // Timed waits run on CLOCK_MONOTONIC, the clock of world deadlines.
+#if defined(__APPLE__)
+    expected.insert("pthread_cond_timedwait_relative_np");
+#else
+    expected.insert({"pthread_condattr_init", "pthread_condattr_setclock", "pthread_condattr_destroy"});
+#endif
     EXPECT_EQ(actual, expected);
 }
 }  // namespace
