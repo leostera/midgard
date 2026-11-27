@@ -117,17 +117,20 @@ Each world keeps its own task list and round-robin cursor (today they live on
 the Engine). The Engine keeps a FIFO of ready worlds; a world is in it at most
 once (`world->queued`).
 
-A worker loop:
+A worker loop (the world lock plays the role of V8's `v8::Locker`; see
+Prior art):
 
 1. Pop a ready world under the Engine lock; if none, sleep on the Engine's
    condition until the earliest deadline of a sleeping world, or a signal.
 2. Take the world lock. Drain its inbox. Retire it if it is stopping. Run up
    to `Q` slices of its runnable tasks in round-robin order, as today's loop
-   does across all tasks.
+   does across all tasks, ending early when host control is waiting for the
+   world (`host_waiting`).
 3. Decide its next state: ready if a task is still runnable or its inbox is
    non-empty; sleeping until its earliest timer or receive deadline; or idle.
-   Auto-advancing virtual-time worlds advance to their own next deadline when
-   they have nothing runnable, as today, considering only their own work.
+   Auto-advancing virtual-time worlds advance to their own next deadline only
+   when no other world is ready or running, as today's loop advances only when
+   the whole Engine is idle; so tests across Isolates stay reproducible.
 4. Release the world lock, then record that state under the Engine lock.
 
 Anything that makes work for a world (host admission, spawn, a cross-world
@@ -204,6 +207,52 @@ and it is in no queue.
 
 Each step keeps the suite green.
 
+## Prior art: V8 and its embedders
+
+V8 solved the same problem for JavaScript, and libbeam's Isolate is modelled
+on V8's, so this design follows it closely. References below are to V8's
+public API and to workerd, an embedder that runs many Isolates on a few
+threads (`src/workerd/io/worker.c++`, `src/workerd/jsg/setup.h`,
+`src/workerd/io/async-lock-scheduler.h`).
+
+- **The Isolate is the unit of single-threaded execution.** A V8 Isolate runs
+  on one thread at a time, but not a fixed one: any thread may enter it while
+  it holds a `v8::Locker`. V8 runs no JavaScript on threads of its own; the
+  embedder decides which thread runs which Isolate. The world lock here is
+  that Locker, and the Engine's workers are the embedder's threads.
+  Alternatively, Node's `worker_threads` gives each Isolate a dedicated OS
+  thread, which is simpler but ties thread count to Isolate count; libbeam
+  hosts thousands of Isolates, so it schedules M Isolates on N workers, as
+  workerd does.
+- **Fair turns instead of lock contention.** workerd queues threads that want
+  the same Isolate in FIFO order (`AsyncLockQueue`) before they touch its real
+  lock, so they never fight over it. Here the ready queue hands each world to
+  exactly one worker, so workers never contend for a world; only host control
+  can, and it is bounded below.
+- **Work posted from other threads is drained under the lock.** workerd keeps a
+  mutex-guarded queue, safe to push from any thread, that the next holder of
+  the Isolate lock drains (`applyDeferredActions`); it double-buffers so items
+  are processed outside the queue mutex. V8's general form is the per-Isolate
+  foreground task runner (`Platform::GetForegroundTaskRunner`). The inbox is
+  that queue: senders push under the inbox mutex, and the receiver swaps the
+  list out and decodes it under its own lock.
+- **Only interruption is lock-free.** `Isolate::TerminateExecution` and
+  `RequestInterrupt` are the only Isolate calls that are safe without the lock;
+  they set a flag the running thread checks at its next safe point. Likewise a
+  host operation on a running world raises the world's `host_waiting` flag,
+  and the worker ends its quantum at the next slice boundary, so host control
+  waits at most one slice (1024 reductions) for a busy world.
+- **Messages are serialized, not shared.** `postMessage` between Isolates goes
+  through `v8::ValueSerializer`, as data crossing a binding goes through ETF.
+  V8 can also transfer an `ArrayBuffer` without copying; sharing large binaries
+  across Isolates by reference would be the equivalent, and is left for later.
+- **What V8 has that libbeam doesn't need yet.** V8's platform also runs
+  background jobs on its own worker threads: concurrent marking, sweeping and
+  compilation for one Isolate while it runs. libbeam collects each process
+  synchronously and has no JIT, so there is nothing to move off the Isolate's
+  thread. Per-process collection of a large heap could later use the same
+  workers as jobs.
+
 ## Drawbacks
 
 - Cross-Isolate interleavings become nondeterministic. Tests that need a fixed
@@ -227,5 +276,7 @@ Each step keeps the suite green.
 
 - The quantum `Q` and whether a world should yield after a fixed number of
   reductions rather than slices.
-- Whether auto-advancing virtual time should wait until no other world could
-  send to it, which would restore cross-world determinism for tests.
+- Whether a busy world elsewhere should hold back virtual-time auto-advance,
+  as it does here; that keeps tests reproducible but couples unrelated Isolates.
+- Timed worlds are re-polled each millisecond, as today. Sleeping until the
+  earliest real deadline would save wakeups with many idle Isolates.
