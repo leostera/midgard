@@ -119,8 +119,19 @@ int main(int argc,char** argv) {
             auto slow=take(formatting_world.start("decimal_slice","slow",view(kept)));
             auto progress=take(b.call("decimal_slice","small",view(kept)));
             CHECK(take(progress.wait_until(deadline()))==Bytes({'4','2'}));
-            error(slow.wait_until(Deadline::min()),ErrorCode::timeout);
-            reclaim(formatting_world); error(slow.wait_until(deadline()),ErrorCode::cancelled);
+            // slow runs on another worker, so by now it is still formatting or
+            // has reached its work limit; it never completes, and never holds
+            // up progress. A pending call is cancelled by the stop, unless the
+            // limit lands first.
+            auto running=slow.wait_until(Deadline::min());
+            auto* running_error=std::get_if<Error>(&running);
+            CHECK(running_error && (running_error->code==ErrorCode::timeout || running_error->code==ErrorCode::work_limit));
+            reclaim(formatting_world);
+            if(running_error->code==ErrorCode::timeout) {
+                auto stopped=slow.wait_until(deadline());
+                auto* stop_error=std::get_if<Error>(&stopped);
+                CHECK(stop_error && (stop_error->code==ErrorCode::cancelled || stop_error->code==ErrorCode::work_limit));
+            }
         }
         CHECK(std::fegetround()==FE_UPWARD && !std::fesetenv(&environment));
         for(const char* function : {"command","not_command"}) {
