@@ -94,7 +94,8 @@ check simply never receives the message, as on the BEAM.
 | Everything inside a world: code space, processes, heaps, atoms, PIDs, registry, timers, budgets, calls, phase, its allocation domain, its task list | the world lock |
 | Engine world list, ready queue, sleeping-world set, Engine allocation domain, worker lifecycle, raw component tasks | the Engine lock |
 | A world's inbox and the registered state of its exposed names | the world's inbox lock |
-| Reference and unique-integer counters | atomics |
+| Reference counter | the code space (references never leave a world) |
+| Unique-integer sequences (they are data, so they cross worlds) | the Engine lock |
 
 A worker executes a world only while holding its world lock. The host control
 thread takes the world lock for every operation on a world, so host control and
@@ -140,13 +141,18 @@ so a single Isolate runs the same way with one worker or many.
 
 ### Engine-wide state
 
-- References and unique integers come from atomic counters, keeping them
-  unique across the Engine without a lock.
+- References can't leave a world, so each code space numbers its own: no lock,
+  and a world's references no longer depend on what other worlds do. Unique
+  integers are data and can cross a binding, so they stay Engine-wide, drawn
+  under the Engine lock.
 - Engine-domain allocations (world records, calls, reclamations, bindings)
   take the Engine lock briefly. A worker completing a call whose handle was
   dropped already does this today.
-- A custom `LbSystemAllocator` may now be called from several threads at once
-  and must be thread-safe; the default (`malloc`) is.
+- With one worker the Engine is *serial*: every world lock is the Engine
+  mutex, so exactly one thing runs at a time, as before. The default worker
+  count is one per online CPU with the default allocator, and one with a
+  custom `LbSystemAllocator`, which then need not be thread-safe. Asking for
+  more workers with a custom allocator requires a thread-safe one.
 - Raw component tasks (`lb_task_create_binary`, used by core tests) belong to
   no world, and their code spaces allocate from the Engine domain. They run
   under the Engine lock, serialized with each other as today.

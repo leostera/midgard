@@ -82,6 +82,9 @@ struct LbCodeSpace {
     Export apply_export; /* erlang:apply/3 is an instruction, not a value BIF */
     Export apply_fun_export; /* erlang:apply/2 dispatches a retained fun */
     size_t messages; /* owned prepared/queued fragments pin atoms and namespace */
+    /* References never leave a namespace, so each one numbers its own; that
+     * keeps them free of locks and independent of other Isolates' activity. */
+    uint64_t reference_counter;
     int loading,has_fun_literals;
 };
 struct LbFunEntry;

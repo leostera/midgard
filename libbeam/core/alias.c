@@ -34,11 +34,11 @@ void lb_alias_space_destroy(LbCodeSpace *space)
 }
 static Eterm create_alias(LbProcess *p,int reply)
 {
-    LbCodeSpace *space=p->entry_module->space; LbEngine *engine=space->engine; LbAllocDomain *domain=space->domain;
+    LbCodeSpace *space=p->entry_module->space; LbAllocDomain *domain=space->domain;
     p->last_native_cost=1;
     if(!lb_work_domain_charge(domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     if(!p->world || !p->running) { p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE; }
-    if(engine->reference_counter==UINT64_MAX) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
+    if(p->entry_module->space->reference_counter==UINT64_MAX) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
     size_t needed,before=p->collections;
     if(!lb_size_add(LB_REF_WORDS,p->heap_reserved,&needed)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
     if(!lb_work_domain_charge(domain,LB_REF_WORDS+1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
@@ -58,12 +58,12 @@ static Eterm create_alias(LbProcess *p,int reply)
         return THE_NON_VALUE;
     }
     LbAlias *alias=memory; memset(alias,0,sizeof(*alias));
-    Eterm reference=lb_reference_write(p->htop,engine->reference_counter);
+    Eterm reference=lb_reference_write(p->htop,p->entry_module->space->reference_counter);
     const LbOrdinaryRef *ref=lb_reference(reference);
     memcpy(alias->reference,ref->num,sizeof(alias->reference));
     alias->space=space; alias->owner=p; alias->active=1; alias->reply=reply;
     alias->next=space->aliases; space->aliases=alias;
-    p->htop+=LB_REF_WORDS; ++engine->reference_counter;
+    p->htop+=LB_REF_WORDS; ++p->entry_module->space->reference_counter;
     return reference;
 }
 Eterm lb_bif_alias_0(LbProcess *p,Eterm *args,const Uint *pc)

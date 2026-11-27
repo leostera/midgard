@@ -49,7 +49,7 @@ static void fail_status(LbProcess *p,LbProcessStatus status)
 static Eterm schedule(LbProcess *p,Eterm *args,int start_timer,int absolute)
 {
     LbCodeSpace *space=p->entry_module->space; LbWorld *world=p->world;
-    LbEngine *engine=space->engine; LbAllocDomain *domain=space->domain;
+    LbAllocDomain *domain=space->domain;
     uint64_t milliseconds,now;
     p->last_native_cost=1;
     if(!lb_work_domain_charge(domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
@@ -61,7 +61,7 @@ static Eterm schedule(LbProcess *p,Eterm *args,int start_timer,int absolute)
         goto badarg;
     }
     if(!world || !p->running || world->phase!=LB_WORLD_RUNNING) goto refused;
-    if(engine->reference_counter==UINT64_MAX || world->next_timer_sequence==UINT64_MAX) goto limit;
+    if(space->reference_counter==UINT64_MAX || world->next_timer_sequence==UINT64_MAX) goto limit;
     if(!now_ns(world,&now)) { p->status=LB_PROCESS_ENVIRONMENT; return THE_NON_VALUE; }
     if(milliseconds>UINT64_MAX/UINT64_C(1000000)) goto limit;
     uint64_t requested_ns=milliseconds*UINT64_C(1000000);
@@ -91,7 +91,7 @@ static Eterm schedule(LbProcess *p,Eterm *args,int start_timer,int absolute)
     LbProcessStatus status=lb_process_identity(p,&sender);
     if(status!=LB_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
     Eterm *top=p->htop;
-    Eterm reference=lb_reference_write(p->htop,engine->reference_counter); p->htop+=LB_REF_WORDS;
+    Eterm reference=lb_reference_write(p->htop,space->reference_counter); p->htop+=LB_REF_WORDS;
     Eterm message_term=payload;
     if(start_timer) { message_term=TUPLE3(p->htop,am_timeout,reference,payload); p->htop+=4; }
     void *memory;
@@ -113,9 +113,10 @@ static Eterm schedule(LbProcess *p,Eterm *args,int start_timer,int absolute)
     memcpy(timer->reference,ref->num,sizeof(timer->reference));
     timer->deadline_ns=deadline_ns; timer->sequence=world->next_timer_sequence;
     timer->next=world->timers; world->timers=timer;
-    ++world->next_timer_sequence; ++engine->reference_counter;
+    ++world->next_timer_sequence; ++space->reference_counter;
     if(start_timer) p->htop=top+LB_REF_WORDS;
-    if(pthread_cond_signal(&engine->wake)) abort();
+    /* The world is running this process; it reports the new deadline to the
+     * scheduler when the worker gives it back. */
     return reference;
 badarg: p->freason=LB_EXC_BADARG; return THE_NON_VALUE;
 refused: p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE;
@@ -252,12 +253,6 @@ void lb_timer_cancel_world(LbWorld *world)
     LbTimer *timer=world->timers; world->timers=NULL;
     while(timer) { LbTimer *next=timer->next; destroy_timer(world,timer); timer=next; }
 }
-int lb_timer_engine_pending(const LbEngine *engine)
-{
-    for(const LbWorld *world=engine->worlds;world;world=world->next)
-        if(world->timers) return 1;
-    return 0;
-}
 int lb_timer_world_next_deadline(const LbWorld *world,uint64_t *out)
 {
     if(!world || !out) return 0;
@@ -313,22 +308,20 @@ static void expire_timer(LbWorld *world,LbTimer *timer)
     }
     destroy_timer(world,timer);
 }
-void lb_timer_poll_engine(LbEngine *engine)
+void lb_timer_poll_world(LbWorld *world)
 {
-    if(!lb_timer_engine_pending(engine)) return;
-    for(LbWorld *world=engine->worlds;world;world=world->next) {
-        uint64_t now;
-        if(!now_ns(world,&now)) { lb_timer_cancel_world(world); continue; }
-        for(;;) {
-            LbTimer *due=NULL;
-            for(LbTimer *timer=world->timers;timer;timer=timer->next)
-                if(timer->deadline_ns<=now && (!due || timer->deadline_ns<due->deadline_ns ||
-                   (timer->deadline_ns==due->deadline_ns && timer->sequence<due->sequence))) due=timer;
-            if(!due) break;
-            unlink_timer(world,due);
-            expire_timer(world,due);
-            if(world->phase!=LB_WORLD_RUNNING) break;
-            if(!now_ns(world,&now)) { lb_timer_cancel_world(world); break; }
-        }
+    if(!world->timers) return;
+    uint64_t now;
+    if(!now_ns(world,&now)) { lb_timer_cancel_world(world); return; }
+    for(;;) {
+        LbTimer *due=NULL;
+        for(LbTimer *timer=world->timers;timer;timer=timer->next)
+            if(timer->deadline_ns<=now && (!due || timer->deadline_ns<due->deadline_ns ||
+               (timer->deadline_ns==due->deadline_ns && timer->sequence<due->sequence))) due=timer;
+        if(!due) break;
+        unlink_timer(world,due);
+        expire_timer(world,due);
+        if(world->phase!=LB_WORLD_RUNNING) break;
+        if(!now_ns(world,&now)) { lb_timer_cancel_world(world); break; }
     }
 }

@@ -10,31 +10,58 @@
 #include "work_budget.h"
 typedef struct LbTimer LbTimer;
 typedef enum { LB_WORLD_LOADING, LB_WORLD_RUNNING, LB_WORLD_STOPPING, LB_WORLD_RECLAIMED } LbWorldPhase;
-/* A registered name other worlds may bind to; the atom belongs to this world. */
-typedef struct LbWorldExport { struct LbWorldExport *next; Eterm name; } LbWorldExport;
-/* `local` (this world's atom) names `exposed` (target's atom) in target. Engine-
- * owned control state; target is cleared when that world's control is freed. */
+/* A registered name other worlds may bind to; the atom belongs to this world.
+ * `registered` counts processes under that name, kept by the registry. */
+typedef struct LbWorldExport { struct LbWorldExport *next; Eterm name; size_t registered; } LbWorldExport;
+/* A message to an exposed name, encoded by the sender and decoded by the
+ * receiver. Engine-domain bytes outside both worlds' accounting. */
+typedef struct LbInboxMessage { struct LbInboxMessage *next; Eterm exposed; size_t size; unsigned char bytes[]; } LbInboxMessage;
+/* How other worlds reach this one. Senders on other workers hold only the
+ * inbox mutex, never this world's lock. It outlives the world while bindings
+ * name it, so a sender can always tell a stopped target from a live one.
+ * Lock order: a world lock, then an inbox mutex, then the Engine mutex. */
+typedef struct LbWorldInbox {
+    pthread_mutex_t mutex;
+    LbWorld *world; /* NULL once the world stops: nothing more is accepted */
+    LbWorldExport *exports; /* added before start, Engine-domain records */
+    LbInboxMessage *head, *tail;
+    size_t bytes;
+    size_t references; /* the world and each binding to it; Engine mutex */
+} LbWorldInbox;
+/* `local` (this world's atom) names `exposed` (target's atom) in target. */
 typedef struct LbWorldBinding {
     struct LbWorldBinding *next;
     Eterm local,exposed;
-    LbWorld *target;
+    LbWorldInbox *target;
 } LbWorldBinding;
+/* Everything inside a world is guarded by its lock: `mutex`, or the Engine
+ * mutex when the Engine is serial. A worker runs the world only while it holds
+ * that lock, and host control takes it for every operation on the world. */
 struct LbWorld {
     LbEngine *engine;
+    pthread_mutex_t mutex;
     LbAllocDomain domain;
     LbResourceLimits limits;
     LbCodeSpace *space;
     LbWorld *next;
     LbCall *calls;
     LbWorkBudget *budgets;
+    LbTask *tasks, *cursor; /* this world's processes, run round-robin */
     LbTimer *timers; /* owned delayed-message records, canceled before namespace teardown */
-    LbWorldExport *exports; /* Engine-domain control records, immutable after start */
+    LbWorldInbox *inbox;
     LbWorldBinding *bindings; /* Engine-domain control records, immutable after start */
     uint64_t virtual_monotonic_ns, virtual_epoch_ns, next_timer_sequence;
     int virtual_time, virtual_auto_advance;
     size_t references, outstanding, queued_bytes;
     LbWorldPhase phase;
     int owner_live;
+    int control_borrow; /* host control holds this world's lock */
+    /* Scheduler state, guarded by the Engine mutex. */
+    LbWorld *ready_next, *timed_next;
+    int queued, in_timed, running, woken;
+    int unlinked; /* the last reference is gone: removed from the Engine */
+    int orphan;   /* freed by the worker that took it before it was unlinked */
+    int dead;     /* final reference dropped under the world lock; freed on leave */
 };
 struct LbCall {
     LbWorld *world;
@@ -49,19 +76,33 @@ struct LbCall {
 };
 struct LbReclamation { LbWorld *world; int consumed; };
 /* Serialized host-control variants, shared with the public operations. Require
- * an active non-reentrant Engine borrow; they never interpret guest code.
+ * the world's lock or a host freeze (lb_engine_enter); they never interpret guest code.
  * Keeping publication and cancellation in one borrow exposes the genuinely
  * queued state without adding scheduler gates or timing-dependent tests. */
 LbWorldStatus lb_world_start_locked(LbWorld *,LbBytesView,LbBytesView,LbBytesView,LbCall **);
 LbWorldStatus lb_call_cancel_locked(LbCall *);
 LbWorldStatus lb_world_stop_locked(LbWorld *,LbReclamation **);
-/* These helpers run with the Engine mutex held, including on its worker.
+/* These helpers run with the world lock held, including on a worker.
  * Completion is an owned runtime operation, never an arbitrary host callback. */
 /* Worker-side lookup of a bound name; charges one unit per record visited. */
 const LbWorldBinding *lb_world_binding_find(const LbWorld *,Eterm local,Uint *cost);
+/* Whether the inbox's world is running with a process under `exposed`. */
+int lb_world_inbox_registered(LbWorldInbox *,Eterm exposed,Uint *cost);
+/* Queues a copy of the bytes for `exposed`, then delivers at once if the
+ * target is idle, or wakes it. Dropped when the target stopped or is full. */
+void lb_world_inbox_post(LbWorldInbox *,Eterm exposed,const unsigned char *,size_t);
+/* Registry hook: a process registered (+1) or unregistered (-1) `name`. */
+void lb_world_note_registered(LbWorld *,Eterm name,int delta);
+/* Scheduling, from host control or a worker: the world has work. */
+void lb_world_schedule(LbWorld *);
+/* Worker side: decode every queued inbox message into its receiver. */
+void lb_world_drain_inbox(LbWorld *);
+int lb_world_inbox_pending(LbWorld *);
+/* Engine mutex held: unlink and free a world nobody can reach any more. */
+void lb_world_free_locked(LbWorld *);
 void lb_call_complete(LbCall *,LbProcess *,LbTaskStatus);
 void lb_call_discard_completed(LbCall *);
-int lb_world_retire_step(LbEngine *);
+void lb_world_retire_step(LbWorld *);
 LbEngineStatus lb_task_create_call_locked(LbEngine *,const LbCodeEntry *,LbBytesView,LbCall *,LbTask **);
 typedef struct LbMonitor LbMonitor;
 typedef struct LbSpawnMfa LbSpawnMfa;

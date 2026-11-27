@@ -27,20 +27,31 @@ struct LbEngine {
     const BifEntry *bifs; /* immutable catalog, owned until shutdown */
     void *numeric_locale; /* Engine-owned C numeric locale for exact text parsing */
     unsigned native_ids[LB_NATIVE_COUNT];
-    size_t spaces;
-    uint64_t reference_counter; /* serialized native reference-number generator */
+    size_t spaces; /* atomic: code spaces are created and destroyed under world locks */
     /* Like references, uniqueness spans the shared runtime Engine. Separate
-     * ordinary/monotonic streams; positive changes the offset, not the stream. */
+     * ordinary/monotonic streams; positive changes the offset, not the stream.
+     * Guarded by the Engine mutex. */
     LbUniqueSequence unique_sequences[2];
     int owner_live, closed;
+    /* The Engine mutex guards the world list, the ready and timed queues, the
+     * Engine allocation domain, raw component tasks and worker lifecycle. Each
+     * world has its own lock for everything inside it; see world_internal.h.
+     * With one worker (serial) every world lock is this mutex, so the Engine
+     * runs exactly one thing at a time, as it always used to. */
     pthread_mutex_t mutex;
-    pthread_cond_t wake;
-    pthread_t worker;
-    int sync_ready, worker_started, worker_stop, control_borrow;
-    LbTask *tasks, *cursor;
+    pthread_cond_t wake;  /* workers wait here for ready worlds */
+    pthread_cond_t quiet; /* a host freeze waits here for running worlds to stop */
+    pthread_t *workers;
+    unsigned worker_count, workers_started;
+    int sync_ready, worker_started, worker_stop, control_borrow, serial, timekeeper;
+    size_t running;  /* worlds a worker has taken and not yet given back */
+    size_t freezes;  /* pending lb_engine_enter: workers take no new world */
+    LbTask *tasks, *cursor; /* raw component tasks that belong to no world */
     LbWorld *worlds;
+    LbWorld *ready, *ready_tail; /* FIFO of worlds with runnable work */
+    LbWorld *timed; /* worlds waiting only on a deadline, polled each millisecond */
 };
-LbEngineStatus lb_executor_init(LbEngine *);
+LbEngineStatus lb_executor_init(LbEngine *,unsigned worker_threads);
 void lb_executor_shutdown(LbEngine *); /* no tasks; caller does not hold mutex */
 /* Inspect under the mutex (or before a worker exists). Dispose only on host
  * control after unlock, once no remaining child can mutate the ownership graph. */
@@ -50,4 +61,10 @@ void lb_engine_release_detached(LbEngine *);
  * destruction, never logical stop. Caller obeys serialized/no-reentry contract. */
 void lb_engine_space_published(LbEngine *);
 void lb_engine_space_released(LbEngine *);
+/* Short critical sections on Engine state. Reentrant per thread: a thread that
+ * already holds the mutex (a host freeze, a serial worker, a raw task) passes. */
+typedef struct { LbEngine *previous; int locked; } LbEngineLock;
+LbEngineLock lb_engine_lock(LbEngine *);
+void lb_engine_unlock(LbEngine *,LbEngineLock);
+int lb_engine_held(const LbEngine *);
 #endif
