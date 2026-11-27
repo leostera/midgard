@@ -39,6 +39,9 @@ Eterm lb_erl_send(LbProcess *,Eterm destination,Eterm message);
  * Creation decodes those bytes into a message of `space`, interning atoms
  * there and charging the domain's borrowed budget, which the message retains. */
 LbProcessStatus lb_etf_encode_owned(LbProcess *,Eterm,unsigned char **bytes,size_t *size);
+typedef struct LbWorld LbWorld;
+/* Decodes bytes sent to an exposed name into whoever is registered under it. */
+void lb_message_deliver_bound(LbWorld *,Eterm exposed,const unsigned char *,size_t);
 LbProcessStatus lb_message_create_external(LbCodeSpace *,const unsigned char *,size_t,
                                            struct LbWorkBudget *,LbMessage **);
 /* Engine-serialized publication after delivery work is charged. Ownership

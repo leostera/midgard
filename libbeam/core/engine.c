@@ -5,10 +5,14 @@
  * A joinable worker is started lazily by actual asynchronous task admission.
  */
 #define _XOPEN_SOURCE 700
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE /* _SC_NPROCESSORS_ONLN */
+#endif
 #include "code_internal.h"
 #include "executor.h"
 #include "fun.h"
 #include <locale.h>
+#include <unistd.h>
 
 static void release_catalog(LbEngine *engine)
 {
@@ -21,12 +25,22 @@ static void release_catalog(LbEngine *engine)
 static void release_control(LbEngine *engine)
 {
     LbAllocDomain *domain=engine->domain;
-    assert(!engine->owner_live && !engine->spaces && !engine->tasks && !engine->worlds);
+    assert(!engine->owner_live && !__atomic_load_n(&engine->spaces,__ATOMIC_ACQUIRE) && !engine->tasks && !engine->worlds);
     release_catalog(engine);
     lb_release(domain,engine);
     if(lb_alloc_domain_destroy(domain)!=LB_ALLOC_OK) abort();
 }
+static unsigned default_workers(const LbSystemAllocator *allocator)
+{
+    /* A custom allocator need not be thread-safe, so it gets one worker. */
+    if(allocator) return 1;
+    long online=sysconf(_SC_NPROCESSORS_ONLN);
+    return online<1?1:online>256?256:(unsigned)online;
+}
 LbEngineStatus lb_engine_create_with_limits(const LbSystemAllocator *allocator,const LbResourceLimits *limits,LbEngine **out)
+{ return lb_engine_create_with_options(allocator,limits,NULL,out); }
+LbEngineStatus lb_engine_create_with_options(const LbSystemAllocator *allocator,const LbResourceLimits *limits,
+                                             const LbEngineOptions *options,LbEngine **out)
 {
     LbAllocDomain *domain=NULL;
     LbEngine *engine;
@@ -289,6 +303,8 @@ LbEngineStatus lb_engine_create_with_limits(const LbSystemAllocator *allocator,c
     *out=NULL;
     LbResourceLimits selected=limits?*limits:lb_resource_defaults();
     if(!lb_resource_limits_valid(selected)) return LB_ENGINE_INVALID;
+    if(options && options->worker_threads>256) return LB_ENGINE_INVALID;
+    unsigned workers=options && options->worker_threads?options->worker_threads:default_workers(allocator);
     status=lb_alloc_domain_create(allocator,&domain);
     if(status!=LB_ALLOC_OK) return status==LB_ALLOC_INVALID?LB_ENGINE_INVALID:LB_ENGINE_NO_MEMORY;
     if(lb_alloc_domain_allocate(domain,sizeof(*engine),&memory)!=LB_ALLOC_OK) {
@@ -311,7 +327,7 @@ LbEngineStatus lb_engine_create_with_limits(const LbSystemAllocator *allocator,c
         engine->native_ids[i]=natives[i].id;
         catalog[natives[i].id]=natives[i].entry;
     }
-    if(lb_executor_init(engine)!=LB_ENGINE_OK) {
+    if(lb_executor_init(engine,workers)!=LB_ENGINE_OK) {
         release_control(engine); return LB_ENGINE_NO_MEMORY;
     }
     engine->owner_live=1; *out=engine; return LB_ENGINE_OK;
@@ -328,7 +344,7 @@ LbEngineStatus lb_engine_shutdown(LbEngine *engine)
     if(!lb_engine_is_open(engine)) return LB_ENGINE_CLOSED;
     if(engine->control_borrow) return LB_ENGINE_BUSY;
     lb_engine_enter(engine);
-    if(engine->spaces || engine->tasks || engine->worlds) {
+    if(__atomic_load_n(&engine->spaces,__ATOMIC_ACQUIRE) || engine->tasks || engine->worlds) {
         lb_engine_leave(engine); return LB_ENGINE_BUSY;
     }
     engine->closed=1; /* close admission before dropping serialization to join */
@@ -347,7 +363,8 @@ void lb_engine_release(LbEngine *engine)
 }
 int lb_engine_is_detached(const LbEngine *engine)
 {
-    return !engine->owner_live && !engine->spaces && !engine->tasks && !engine->worlds && !engine->control_borrow;
+    return !engine->owner_live && !__atomic_load_n(&engine->spaces,__ATOMIC_ACQUIRE) &&
+        !engine->tasks && !engine->worlds && !engine->control_borrow;
 }
 void lb_engine_release_detached(LbEngine *engine)
 {
@@ -356,16 +373,16 @@ void lb_engine_release_detached(LbEngine *engine)
 }
 void lb_engine_space_published(LbEngine *engine)
 {
-    if(!lb_engine_is_open(engine) || engine->spaces==SIZE_MAX) abort();
-    ++engine->spaces;
+    if(!lb_engine_is_open(engine) || __atomic_add_fetch(&engine->spaces,1,__ATOMIC_ACQ_REL)==0) abort();
 }
 void lb_engine_space_released(LbEngine *engine)
 {
-    if(!engine->spaces) abort();
-    --engine->spaces;
-    /* The worker now retires world code spaces and orphan task controls. Only
-     * host leave may decide final disposal with a live worker, under its mutex,
-     * then unlock and join. No unlocked ownership reads and no worker self-join. */
-    if(!engine->worker_started && !engine->control_borrow && lb_engine_is_detached(engine))
+    if(__atomic_fetch_sub(&engine->spaces,1,__ATOMIC_ACQ_REL)==0) abort();
+    /* Workers retire world code spaces and orphan task controls. Only host
+     * leave may decide final disposal with live workers, under the mutex, then
+     * unlock and join. No unlocked ownership reads and no worker self-join;
+     * without workers only the host thread exists. */
+    if(!engine->worker_started && !lb_engine_held(engine) && !engine->control_borrow &&
+       lb_engine_is_detached(engine))
         lb_engine_release_detached(engine);
 }

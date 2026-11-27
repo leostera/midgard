@@ -10,6 +10,13 @@ build:ubsan --platform_suffix=ubsan
 build:ubsan --copt=-fsanitize=undefined
 build:ubsan --copt=-fno-sanitize-recover=all
 build:ubsan --linkopt=-fsanitize=undefined
+# ThreadSanitizer: workers run Isolates in parallel. Separate output directory.
+build:tsan --platform_suffix=tsan
+build:tsan --copt=-fsanitize=thread
+build:tsan --linkopt=-fsanitize=thread
+test:tsan --test_env=TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1
+# Instrumented code runs several times slower.
+test:tsan --test_timeout=300,1200,3600,7200
 # Coverage-guided fuzz campaigns; keep separate from the normal Bazel config.
 build:asan-libfuzzer --action_env=CC=clang
 build:asan-libfuzzer --action_env=CXX=clang++

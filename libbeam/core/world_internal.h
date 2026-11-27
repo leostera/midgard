@@ -56,6 +56,7 @@ struct LbWorld {
     LbWorldPhase phase;
     int owner_live;
     int control_borrow; /* host control holds this world's lock */
+    int host_waiting;   /* atomic: host control wants the lock; the worker yields */
     /* Scheduler state, guarded by the Engine mutex. */
     LbWorld *ready_next, *timed_next;
     int queued, in_timed, running, woken;
@@ -98,8 +99,12 @@ void lb_world_schedule(LbWorld *);
 /* Worker side: decode every queued inbox message into its receiver. */
 void lb_world_drain_inbox(LbWorld *);
 int lb_world_inbox_pending(LbWorld *);
-/* Engine mutex held: unlink and free a world nobody can reach any more. */
-void lb_world_free_locked(LbWorld *);
+/* Engine mutex held. Unlink returns whether the caller frees the world; if a
+ * worker already took it, that worker frees it. Destroy frees an unlinked world. */
+int lb_world_unlink_locked(LbWorld *);
+void lb_world_destroy_locked(LbWorld *);
+/* Host control holds the world (its lock, or a freeze). */
+int lb_world_host_borrowed(const LbWorld *);
 void lb_call_complete(LbCall *,LbProcess *,LbTaskStatus);
 void lb_call_discard_completed(LbCall *);
 void lb_world_retire_step(LbWorld *);

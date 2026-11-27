@@ -63,6 +63,7 @@ LbProcessStatus lb_registry_register(LbProcess *caller,Eterm name,Eterm pid)
     /* No allocation or interpreter re-entry after either association publishes. */
     registry->bucket[bucket(name)]=r; ++registry->count;
     target->registered=r; space->registry=registry;
+    lb_world_note_registered(target->world,name,1); /* senders in other worlds see it now */
     return LB_PROCESS_READY;
 }
 LbProcessStatus lb_registry_names(LbProcess *p,Eterm *out)
@@ -105,6 +106,7 @@ void lb_registry_remove(LbProcess *p)
     }
     if(r->next) r->next->previous=r->previous;
     if(!registry->count) abort(); p->registered=NULL; --registry->count;
+    lb_world_note_registered(p->world,r->name,-1);
     if(lb_alloc_domain_release(space->domain,r)!=LB_ALLOC_OK) abort();
     if(!registry->count) {
         space->registry=NULL;

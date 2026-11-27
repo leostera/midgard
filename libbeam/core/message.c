@@ -34,9 +34,14 @@ LbProcessStatus lb_message_deliver(LbProcess *receiver,LbMessage *message)
 /* The target world copies the data under a fresh budget of its own, as if
  * newly invoked; that family stays private to the receiver unless it messages
  * further. Any failure in the target drops the message, as delivery to a dead
- * process would: it never charges or fails the sender. */
-static void deliver_bound(LbWorld *target,LbProcess *receiver,const unsigned char *bytes,size_t size)
+ * process would: it never charges or fails the sender. Runs under the target's
+ * world lock, on whichever thread holds it. */
+void lb_message_deliver_bound(LbWorld *target,Eterm exposed,const unsigned char *bytes,size_t size)
 {
+    if(target->phase!=LB_WORLD_RUNNING) return;
+    Uint lookup=0;
+    LbProcess *receiver=lb_registry_lookup(target->space,exposed,&lookup);
+    if(!receiver || receiver->messages.mq_len==INTPTR_MAX) return;
     LbAllocDomain *domain=&target->domain; LbMessage *message=NULL;
     lb_alloc_domain_begin_operation(domain);
     LbWorkBudget *budget=lb_work_budget_create_delivery(target);
@@ -50,26 +55,26 @@ static void deliver_bound(LbWorld *target,LbProcess *receiver,const unsigned cha
     }
     lb_alloc_domain_begin_operation(domain);
 }
+/* The sender only reads the target's inbox: whether the name is registered
+ * now, then a queued copy. The target may be running on another worker. */
 static Eterm send_bound(LbProcess *sender,const LbWorldBinding *binding,Eterm term)
 {
-    LbWorld *target=binding->target; LbProcess *receiver=NULL; Uint lookup=0;
-    /* A stopped or freed target, or no process under the exposed name, is an
-     * unregistered name. The target is idle: only this sender runs. */
-    if(target && target->phase==LB_WORLD_RUNNING)
-        receiver=lb_registry_lookup(target->space,binding->exposed,&lookup);
+    Uint lookup=0;
+    int registered=lb_world_inbox_registered(binding->target,binding->exposed,&lookup);
     if(!lb_work_domain_charge(sender->entry_module->space->domain,lookup)) {
         sender->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
     }
     sender->last_native_cost+=lookup;
-    if(!receiver) { sender->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
-    if(receiver->messages.mq_len==INTPTR_MAX) { sender->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
+    /* A stopped or freed target, or no process under the exposed name, is an
+     * unregistered name. */
+    if(!registered) { sender->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
     unsigned char *bytes; size_t size;
     LbProcessStatus status=lb_etf_encode_owned(sender,term,&bytes,&size);
     if(status==LB_PROCESS_EXCEPTION) { sender->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
     if(status!=LB_PROCESS_READY) { sender->status=status; return THE_NON_VALUE; }
     /* The effect leaves this world; cancelling the sender cannot recall it. */
     lb_work_budget_escape(sender->work_active);
-    deliver_bound(target,receiver,bytes,size);
+    lb_world_inbox_post(binding->target,binding->exposed,bytes,size);
     if(lb_alloc_domain_release(sender->entry_module->space->domain,bytes)!=LB_ALLOC_OK) abort();
     return term;
 }

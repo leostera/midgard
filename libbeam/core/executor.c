@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Copyright 2026 Leandro Ostera <leandro@ostera.io>
- * Joinable Engine worker driving the existing generated BEAM interpreter.
+ * Joinable Engine workers driving the existing generated BEAM interpreter.
+ * Each world runs on one worker at a time, under its lock; different worlds
+ * run in parallel. See docs/rfds/RFD0001-multithreaded-engine.md.
  * No independent VM, tenant TLS, ambient native callbacks or process startup.
  */
 #define _POSIX_C_SOURCE 200809L
@@ -27,43 +29,77 @@ struct LbTask {
     LbTaskStatus status;
 };
 static void checked(int status) { if(status) abort(); } /* ownership invariant */
+/* The Engine whose mutex this thread holds, so short critical sections nest
+ * inside a host freeze, a serial world lock or a raw task without deadlock. */
+static _Thread_local LbEngine *held_engine;
+LbEngineLock lb_engine_lock(LbEngine *engine)
+{
+    LbEngineLock lock={held_engine,0};
+    if(held_engine!=engine) {
+        checked(pthread_mutex_lock(&engine->mutex)); held_engine=engine; lock.locked=1;
+    }
+    return lock;
+}
+void lb_engine_unlock(LbEngine *engine,LbEngineLock lock)
+{
+    if(!lock.locked) return;
+    held_engine=lock.previous; checked(pthread_mutex_unlock(&engine->mutex));
+}
+int lb_engine_held(const LbEngine *engine) { return held_engine==engine; }
+/* A host freeze: every world is at rest and none starts, so raw component
+ * code and tests may inspect or mutate any state, as with the old single mutex. */
 void lb_engine_enter(LbEngine *engine)
 {
-    checked(pthread_mutex_lock(&engine->mutex));
-    assert(!engine->control_borrow); engine->control_borrow=1;
+    LbEngineLock lock=lb_engine_lock(engine);
+    assert(lock.locked && !engine->control_borrow);
+    ++engine->freezes;
+    while(engine->running) checked(pthread_cond_wait(&engine->quiet,&engine->mutex));
+    engine->control_borrow=1; engine->freeze=lock;
 }
 void lb_engine_leave(LbEngine *engine)
 {
     int detached;
     assert(engine->control_borrow); engine->control_borrow=0;
+    --engine->freezes;
+    if(engine->worker_started) checked(pthread_cond_broadcast(&engine->wake));
     detached=lb_engine_is_detached(engine);
-    checked(pthread_mutex_unlock(&engine->mutex));
+    lb_engine_unlock(engine,engine->freeze);
     if(detached) lb_engine_release_detached(engine);
 }
-LbEngineStatus lb_executor_init(LbEngine *engine)
+LbEngineStatus lb_executor_init(LbEngine *engine,unsigned worker_threads)
 {
-    if(pthread_mutex_init(&engine->mutex,NULL)) return LB_ENGINE_NO_MEMORY;
+    void *memory;
+    if(!worker_threads || lb_alloc_domain_allocate(engine->domain,worker_threads*sizeof(pthread_t),&memory)!=LB_ALLOC_OK)
+        return LB_ENGINE_NO_MEMORY;
+    if(pthread_mutex_init(&engine->mutex,NULL)) { lb_release(engine->domain,memory); return LB_ENGINE_NO_MEMORY; }
     if(pthread_cond_init(&engine->wake,NULL)) {
-        checked(pthread_mutex_destroy(&engine->mutex)); return LB_ENGINE_NO_MEMORY;
+        checked(pthread_mutex_destroy(&engine->mutex)); lb_release(engine->domain,memory); return LB_ENGINE_NO_MEMORY;
     }
+    if(pthread_cond_init(&engine->quiet,NULL)) {
+        checked(pthread_cond_destroy(&engine->wake)); checked(pthread_mutex_destroy(&engine->mutex));
+        lb_release(engine->domain,memory); return LB_ENGINE_NO_MEMORY;
+    }
+    engine->workers=memory; engine->worker_count=worker_threads; engine->serial=worker_threads==1;
     engine->sync_ready=1; return LB_ENGINE_OK;
 }
 void lb_executor_shutdown(LbEngine *engine)
 {
     if(!engine->sync_ready) return;
-    assert(!engine->tasks);
+    assert(!engine->tasks && !engine->worlds);
     checked(pthread_mutex_lock(&engine->mutex));
     engine->worker_stop=1;
-    checked(pthread_cond_signal(&engine->wake));
+    checked(pthread_cond_broadcast(&engine->wake));
     checked(pthread_mutex_unlock(&engine->mutex));
-    if(engine->worker_started) checked(pthread_join(engine->worker,NULL));
+    for(unsigned i=0;i<engine->workers_started;++i) checked(pthread_join(engine->workers[i],NULL));
+    checked(pthread_cond_destroy(&engine->quiet));
     checked(pthread_cond_destroy(&engine->wake));
     checked(pthread_mutex_destroy(&engine->mutex));
-    engine->worker_started=0; engine->sync_ready=0;
+    lb_release(engine->domain,engine->workers); engine->workers=NULL;
+    engine->workers_started=0; engine->worker_started=0; engine->sync_ready=0;
 }
-static LbTask *runnable(LbEngine *engine)
+static LbTask *runnable(LbTask *tasks,LbTask *cursor)
 {
-    LbTask *first=engine->cursor?engine->cursor:engine->tasks,*task=first;
+    LbTask *first=cursor?cursor:tasks,*task=first;
     if(!first) return NULL;
     do {
         if(task->status==LB_TASK_PENDING) {
@@ -71,33 +107,39 @@ static LbTask *runnable(LbEngine *engine)
             if(status!=LB_PROCESS_READY) { task->process->status=status; task->process->waiting=0; }
             if(!task->process->waiting) return task;
         }
-        task=task->next?task->next:engine->tasks;
+        task=task->next?task->next:tasks;
     } while(task!=first);
     return NULL;
 }
-/* Each auto-advance Isolate moves only to its own earliest pending deadline,
- * and only after a full scheduler pass found no runnable task. */
-static int advance_idle_virtual_worlds(LbEngine *engine)
+static int sleeps_until_deadline(const LbTask *tasks)
 {
-    int advanced=0;
-    for(LbWorld *world=engine->worlds;world;world=world->next) {
-        if(!world->virtual_time || !world->virtual_auto_advance || world->phase!=LB_WORLD_RUNNING)
-            continue;
-        uint64_t next=0;
-        int found=lb_timer_world_next_deadline(world,&next);
-        for(LbTask *task=engine->tasks;task;task=task->next) {
-            LbProcess *process=task->process;
-            if(task->world==world && task->status==LB_TASK_PENDING && process && process->waiting &&
-               (process->flags&F_INSLPQUEUE) && (!found || process->receive_deadline<next)) {
-                next=process->receive_deadline; found=1;
-            }
-        }
-        if(found && next>world->virtual_monotonic_ns) {
-            world->virtual_monotonic_ns=next;
-            advanced=1;
+    for(const LbTask *task=tasks;task;task=task->next)
+        if(task->status==LB_TASK_PENDING && task->process->waiting && (task->process->flags&F_INSLPQUEUE)) return 1;
+    return 0;
+}
+/* An auto-advance Isolate moves only to its own earliest pending deadline, and
+ * only when nothing else in the Engine could run first: no other world is
+ * ready or running. So time moves exactly as it did on one shared worker. */
+static int advance_idle_virtual_world(LbWorld *world)
+{
+    if(!world->virtual_time || !world->virtual_auto_advance || world->phase!=LB_WORLD_RUNNING) return 0;
+    uint64_t next=0;
+    int found=lb_timer_world_next_deadline(world,&next);
+    for(LbTask *task=world->tasks;task;task=task->next) {
+        LbProcess *process=task->process;
+        if(task->status==LB_TASK_PENDING && process && process->waiting &&
+           (process->flags&F_INSLPQUEUE) && (!found || process->receive_deadline<next)) {
+            next=process->receive_deadline; found=1;
         }
     }
-    return advanced;
+    if(!found || next<=world->virtual_monotonic_ns) return 0;
+    LbEngine *engine=world->engine;
+    LbEngineLock lock=lb_engine_lock(engine);
+    int alone=!engine->ready && engine->running==1;
+    lb_engine_unlock(engine,lock);
+    if(!alone) return 0;
+    world->virtual_monotonic_ns=next;
+    return 1;
 }
 typedef enum { NO_FAILURE, MEMORY_FAILURE, WORK_FAILURE, ALLOCATION_FAILURE } TaskFailure;
 static TaskFailure finish_task(LbTask *task,LbTaskStatus status)
@@ -157,10 +199,10 @@ void lb_task_cancel_family_locked(LbWorkBudget *budget,LbTaskStatus originating_
      * namespaces. Monitored dependants receive infrastructure failure, not DOWN. */
     if(budget->escaped && originating_status!=LB_TASK_NO_MEMORY) lb_world_close_for_limit_locked(world);
     else {
-        LbTask *task=world->engine->tasks,*next;
+        LbTask *task=world->tasks,*next;
         while(task) {
             next=task->next;
-            if(task->world==world && task->status==LB_TASK_PENDING && task->process->work_birth==budget)
+            if(task->status==LB_TASK_PENDING && task->process->work_birth==budget)
                 finish_task(task,LB_TASK_CANCELLED);
             task=next;
         }
@@ -221,47 +263,186 @@ static void step(LbTask *task)
     }
     lb_work_budget_release(owner);
 }
+/* --- Scheduling. The ready, timed and world lists are under the Engine mutex. */
+typedef enum { WORLD_IDLE, WORLD_TIMED, WORLD_READY } WorldState;
+enum { SERIAL_QUANTUM=1, PARALLEL_QUANTUM=16 }; /* slices of up to 1024 reductions */
+static void enqueue_locked(LbEngine *engine,LbWorld *world)
+{
+    if(world->unlinked || world->queued) return;
+    if(world->running) { world->woken=1; return; } /* its worker requeues it */
+    world->queued=1; world->ready_next=NULL;
+    if(engine->ready_tail) engine->ready_tail->ready_next=world; else engine->ready=world;
+    engine->ready_tail=world;
+    checked(pthread_cond_signal(&engine->wake));
+}
+void lb_world_schedule(LbWorld *world)
+{
+    LbEngine *engine=world->engine;
+    LbEngineLock lock=lb_engine_lock(engine);
+    enqueue_locked(engine,world);
+    lb_engine_unlock(engine,lock);
+}
+static LbWorld *pop_ready(LbEngine *engine)
+{
+    LbWorld *world=engine->ready;
+    if(!world) return NULL;
+    engine->ready=world->ready_next; if(!engine->ready) engine->ready_tail=NULL;
+    world->ready_next=NULL; world->queued=0; return world;
+}
+static void add_timed(LbEngine *engine,LbWorld *world)
+{
+    if(world->in_timed) return;
+    world->in_timed=1; world->timed_next=engine->timed; engine->timed=world;
+}
+static void flush_timed(LbEngine *engine)
+{
+    LbWorld *world=engine->timed; engine->timed=NULL;
+    while(world) {
+        LbWorld *next=world->timed_next;
+        world->timed_next=NULL; world->in_timed=0; enqueue_locked(engine,world);
+        world=next;
+    }
+}
+/* Engine mutex held: no worker can take the world after this. Returns whether
+ * the caller frees it; a worker that already took it frees it instead. */
+int lb_world_unlink_locked(LbWorld *world)
+{
+    LbEngine *engine=world->engine; LbWorld **link;
+    for(link=&engine->worlds;*link && *link!=world;link=&(*link)->next) {}
+    if(!*link) abort();
+    *link=world->next;
+    if(world->queued) {
+        LbWorld *previous=NULL;
+        for(link=&engine->ready;*link!=world;link=&(*link)->ready_next) previous=*link;
+        *link=world->ready_next; if(engine->ready_tail==world) engine->ready_tail=previous;
+        world->queued=0;
+    }
+    if(world->in_timed) {
+        for(link=&engine->timed;*link!=world;link=&(*link)->timed_next) {}
+        *link=world->timed_next; world->in_timed=0;
+    }
+    world->unlinked=1;
+    if(world->running) { world->orphan=1; return 0; }
+    return 1;
+}
+static WorldState world_state(LbWorld *world)
+{
+    if(world->phase==LB_WORLD_STOPPING || lb_world_inbox_pending(world)) return WORLD_READY;
+    if(runnable(world->tasks,world->cursor)) return WORLD_READY;
+    if(world->timers || sleeps_until_deadline(world->tasks)) return WORLD_TIMED;
+    return WORLD_IDLE;
+}
+/* World lock held. Runs up to a quantum of slices, round-robin over its tasks,
+ * and yields early when host control is waiting for the lock. */
+static WorldState run_world(LbEngine *engine,LbWorld *world)
+{
+    unsigned quantum=engine->serial?SERIAL_QUANTUM:PARALLEL_QUANTUM;
+    lb_world_drain_inbox(world);
+    for(unsigned slice=0;slice<quantum;) {
+        lb_timer_poll_world(world);
+        if(world->phase==LB_WORLD_STOPPING) { lb_world_retire_step(world); ++slice; continue; }
+        LbTask *task=runnable(world->tasks,world->cursor);
+        if(!task) {
+            if(advance_idle_virtual_world(world)) continue;
+            break;
+        }
+        world->cursor=task->next?task->next:world->tasks;
+        step(task); ++slice;
+        if(__atomic_load_n(&world->host_waiting,__ATOMIC_ACQUIRE)) break;
+    }
+    return world_state(world);
+}
+/* Engine mutex held on entry and exit. In a serial Engine the world lock is
+ * that mutex, so the world runs without letting go of it. */
+static void run(LbEngine *engine,LbWorld *world)
+{
+    world->running=1; ++engine->running;
+    LbEngineLock held={NULL,1};
+    if(!engine->serial) {
+        lb_engine_unlock(engine,held);
+        checked(pthread_mutex_lock(&world->mutex));
+    }
+    WorldState state=world->orphan?WORLD_IDLE:run_world(engine,world);
+    if(!engine->serial) {
+        checked(pthread_mutex_unlock(&world->mutex));
+        held=lb_engine_lock(engine);
+    }
+    world->running=0; --engine->running;
+    if(engine->freezes && !engine->running) checked(pthread_cond_broadcast(&engine->quiet));
+    if(world->orphan) { lb_world_destroy_locked(world); return; }
+    int woken=world->woken; world->woken=0;
+    if(state==WORLD_READY || woken) enqueue_locked(engine,world);
+    else if(state==WORLD_TIMED) add_timed(engine,world);
+}
+/* Raw component tasks belong to no world; they run under the Engine mutex. */
+static int step_raw(LbEngine *engine)
+{
+    LbTask *task=runnable(engine->tasks,engine->cursor);
+    if(!task) return 0;
+    engine->cursor=task->next?task->next:engine->tasks;
+    step(task); return 1;
+}
+static int poll_due(uint64_t *next_poll)
+{
+    struct timespec now;
+    if(clock_gettime(CLOCK_MONOTONIC,&now)) return 1;
+    uint64_t ms=(uint64_t)now.tv_sec*1000u+(uint64_t)now.tv_nsec/1000000u;
+    if(ms<*next_poll) return 0;
+    *next_poll=ms+1; return 1;
+}
+/* Nothing is ready. One worker sleeps a millisecond for the timed worlds and
+ * raw tasks, as the single worker always did; the rest wait for work. */
+static void idle(LbEngine *engine,uint64_t *next_poll)
+{
+    int raw_timed=sleeps_until_deadline(engine->tasks);
+    if((!engine->timed && !raw_timed) || engine->timekeeper) {
+        checked(pthread_cond_wait(&engine->wake,&engine->mutex)); return;
+    }
+    struct timespec until;
+    if(clock_gettime(CLOCK_REALTIME,&until)) {
+        for(LbTask *pending=engine->tasks;pending;pending=pending->next)
+            if(pending->status==LB_TASK_PENDING && (pending->process->flags&F_INSLPQUEUE)) {
+                pending->process->status=LB_PROCESS_ENVIRONMENT; pending->process->waiting=0;
+            }
+        *next_poll=0; return;
+    }
+    until.tv_nsec+=1000000;
+    if(until.tv_nsec>=1000000000) { ++until.tv_sec; until.tv_nsec-=1000000000; }
+    engine->timekeeper=1;
+    int result=pthread_cond_timedwait(&engine->wake,&engine->mutex,&until);
+    if(result!=ETIMEDOUT) checked(result);
+    engine->timekeeper=0; *next_poll=0;
+}
 static void *worker_main(void *context)
 {
-    LbEngine *engine=context;
-    checked(pthread_mutex_lock(&engine->mutex));
+    LbEngine *engine=context; uint64_t next_poll=0;
+    LbEngineLock lock=lb_engine_lock(engine);
     while(!engine->worker_stop) {
-        lb_timer_poll_engine(engine);
-        int retired=lb_world_retire_step(engine);
-        LbTask *task=runnable(engine);
-        if(!task && !retired && advance_idle_virtual_worlds(engine)) continue;
-        if(!task && !retired) {
-            int timed=0;
-            for(LbTask *pending=engine->tasks;pending;pending=pending->next)
-                if(pending->status==LB_TASK_PENDING && (pending->process->flags&F_INSLPQUEUE)) timed=1;
-            if(lb_timer_engine_pending(engine)) timed=1;
-            if(timed) {
-                struct timespec until;
-                if(clock_gettime(CLOCK_REALTIME,&until)) {
-                    for(LbTask *pending=engine->tasks;pending;pending=pending->next)
-                        if(pending->status==LB_TASK_PENDING && (pending->process->flags&F_INSLPQUEUE)) {
-                            pending->process->status=LB_PROCESS_ENVIRONMENT; pending->process->waiting=0;
-                        }
-                    continue;
-                }
-                until.tv_nsec+=1000000;
-                if(until.tv_nsec>=1000000000) { ++until.tv_sec; until.tv_nsec-=1000000000; }
-                int result=pthread_cond_timedwait(&engine->wake,&engine->mutex,&until);
-                if(result!=ETIMEDOUT) checked(result);
-            } else checked(pthread_cond_wait(&engine->wake,&engine->mutex));
-            continue;
+        if(engine->freezes) { checked(pthread_cond_wait(&engine->wake,&engine->mutex)); continue; }
+        if(engine->timed && poll_due(&next_poll)) flush_timed(engine);
+        LbWorld *world=NULL;
+        if(!step_raw(engine) && !(world=pop_ready(engine))) { idle(engine,&next_poll); continue; }
+        if(world) run(engine,world);
+        if(engine->serial || !world) {
+            /* No task/process pointer is used across this unlocked dispatch boundary.
+             * Host cancellation/removal can now retire it physically. */
+            lb_engine_unlock(engine,lock);
+            sched_yield(); /* host control gets an opportunity between bounded chunks */
+            lock=lb_engine_lock(engine);
         }
-        if(task) {
-            engine->cursor=task->next?task->next:engine->tasks;
-            step(task);
-        }
-        /* No task/process pointer is used across this unlocked dispatch boundary.
-         * Host cancellation/removal can now retire it physically. */
-        checked(pthread_mutex_unlock(&engine->mutex));
-        sched_yield(); /* host control gets an opportunity between bounded chunks */
-        checked(pthread_mutex_lock(&engine->mutex));
     }
-    checked(pthread_mutex_unlock(&engine->mutex)); return NULL;
+    lb_engine_unlock(engine,lock); return NULL;
+}
+/* Engine mutex held. Workers start with the first task, as the single lazy
+ * worker did; a partial start still runs, on fewer threads. */
+static int start_workers(LbEngine *engine)
+{
+    if(engine->worker_started) return 1;
+    while(engine->workers_started<engine->worker_count &&
+          !pthread_create(&engine->workers[engine->workers_started],NULL,worker_main,engine))
+        ++engine->workers_started;
+    if(!engine->workers_started) return 0;
+    engine->worker_started=1; return 1;
 }
 static LbEngineStatus create_locked(LbEngine *engine,const LbCodeEntry *entry,
                                     const void *bytes,size_t size,LbCall *completion,LbTask **out)
@@ -288,16 +469,20 @@ static LbEngineStatus create_locked(LbEngine *engine,const LbCodeEntry *entry,
         lb_work_process_abort(&lease); lb_release(domain,task); return status;
     }
     lb_work_process_publish(task->process,&lease);
-    if(!engine->worker_started) {
-        if(pthread_create(&engine->worker,NULL,worker_main,engine)) {
-            lb_process_destroy(task->process); lb_release(domain,task); return LB_ENGINE_NO_MEMORY;
-        }
-        engine->worker_started=1;
-    }
+    LbEngineLock lock=lb_engine_lock(engine);
+    int started=start_workers(engine);
+    lb_engine_unlock(engine,lock);
+    if(!started) { lb_process_destroy(task->process); lb_release(domain,task); return LB_ENGINE_NO_MEMORY; }
     /* No fallible work after publication; the worker cannot see partial state. */
     task->process->world=task->world;
-    task->next=engine->tasks; engine->tasks=task;
-    checked(pthread_cond_signal(&engine->wake)); *out=task; return LB_ENGINE_OK;
+    if(task->world) {
+        task->next=task->world->tasks; task->world->tasks=task;
+        lb_world_schedule(task->world);
+    } else {
+        task->next=engine->tasks; engine->tasks=task;
+        checked(pthread_cond_signal(&engine->wake));
+    }
+    *out=task; return LB_ENGINE_OK;
 }
 LbEngineStatus lb_task_create_binary(LbEngine *engine,const LbCodeEntry *entry,
                                      const void *bytes,size_t size,LbTask **out)
@@ -312,7 +497,7 @@ LbEngineStatus lb_task_create_binary(LbEngine *engine,const LbCodeEntry *entry,
 LbEngineStatus lb_task_create_call_locked(LbEngine *engine,const LbCodeEntry *entry,
                                          LbBytesView input,LbCall *call,LbTask **out)
 {
-    assert(engine->control_borrow && call->world->engine==engine);
+    assert(lb_world_host_borrowed(call->world) && call->world->engine==engine);
     return create_locked(engine,entry,input.data,input.size,call,out);
 }
 /* Internal serialized spawn publication, not a host interpreter or a native
@@ -351,8 +536,8 @@ static LbProcessStatus spawn_locked(LbWorld *world,LbProcess *parent,const Spawn
     task->process->world=world; task->process->group_leader=leader;
     if(link) lb_link_publish(link,task->process);
     if(monitor) lb_monitor_publish(monitor,task->process);
-    task->next=engine->tasks; engine->tasks=task;
-    checked(pthread_cond_signal(&engine->wake)); return LB_PROCESS_READY;
+    task->next=world->tasks; world->tasks=task;
+    lb_world_schedule(world); return LB_PROCESS_READY;
 }
 LbProcessStatus lb_task_spawn_fun_monitored_locked(LbWorld *world,LbProcess *parent,Eterm fun,LbMonitor *monitor,Eterm *out)
 {
@@ -398,10 +583,10 @@ LbProcessStatus lb_task_spawn_result_locked(LbWorld *world,LbTask *source,Eterm 
 }
 void lb_task_cancel_world_children_locked(LbWorld *world)
 {
-    LbTask *task=world->engine->tasks,*next;
+    LbTask *task=world->tasks,*next;
     while(task) {
         next=task->next;
-        if(task->background && task->world==world) lb_task_cancel_locked(task);
+        if(task->background) lb_task_cancel_locked(task);
         task=next;
     }
 }
@@ -447,10 +632,12 @@ void lb_task_release_locked(LbTask *task)
     if(!task) return;
     engine=task->engine;
     if(task->completion && task->status==LB_TASK_PENDING) abort();
-    for(link=&engine->tasks;*link && *link!=task;link=&(*link)->next) {}
+    LbTask **tasks=task->world?&task->world->tasks:&engine->tasks;
+    LbTask **cursor=task->world?&task->world->cursor:&engine->cursor;
+    for(link=tasks;*link && *link!=task;link=&(*link)->next) {}
     if(!*link) abort();
     *link=task->next;
-    if(engine->cursor==task) engine->cursor=task->next?task->next:engine->tasks;
+    if(*cursor==task) *cursor=task->next?task->next:*tasks;
     if(task->process) lb_process_destroy(task->process);
     lb_release(task->domain,task);
 }

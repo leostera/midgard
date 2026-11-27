@@ -398,7 +398,7 @@ Eterm lb_bif_self_0(LbProcess *p,Eterm *args,const BeamInstr *instruction)
  * The reference counter and heap top commit only after fallible work ends. */
 static Eterm monitor_process(LbProcess *p,Eterm type,Eterm target,Eterm tag)
 {
-    LbCodeSpace *space=p->entry_module->space; LbEngine *engine=space->engine;
+    LbCodeSpace *space=p->entry_module->space;
     LbAllocDomain *domain=space->domain; Eterm name=NIL;
     p->last_native_cost=1;
     if(!lb_work_domain_charge(domain,1)) goto work;
@@ -608,7 +608,6 @@ Eterm lb_bif_spawn_monitor_4(LbProcess *p,Eterm *args,const BeamInstr *instructi
         Eterm denied=lb_process_deny_capability(p,&failure); (void)denied;
         p->last_native_cost+=validation_cost; return THE_NON_VALUE;
     }
-    LbEngine *engine=p->entry_module->space->engine;
     if(p->entry_module->space->reference_counter==UINT64_MAX) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
     size_t need,before=p->collections;
     if(!lb_size_add(LB_REF_WORDS+3,p->heap_reserved,&need)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
@@ -656,7 +655,6 @@ Eterm lb_bif_spawn_monitor_2(LbProcess *p,Eterm *args,const BeamInstr *instructi
         p->last_native_cost+=validation_cost; return THE_NON_VALUE;
     }
     if(!p->world || !p->running) { p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE; }
-    LbEngine *engine=p->entry_module->space->engine;
     if(p->entry_module->space->reference_counter==UINT64_MAX) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
     size_t need,before=p->collections;
     if(!lb_size_add(LB_REF_WORDS+3,p->heap_reserved,&need)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
@@ -952,7 +950,6 @@ Eterm lb_bif_spawn_monitor_3(LbProcess *p,Eterm *args,const BeamInstr *pc)
     (void)pc; LbSpawnMfa start;
     if(!spawn_mfa_input(p,args,&start)) return THE_NON_VALUE;
     LbAllocDomain *domain=p->entry_module->space->domain;
-    LbEngine *engine=p->entry_module->space->engine;
     if(p->entry_module->space->reference_counter==UINT64_MAX) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
     size_t need,before=p->collections;
     if(!lb_size_add(LB_REF_WORDS+3,p->heap_reserved,&need)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
@@ -1028,7 +1025,6 @@ Eterm lb_bif_spawn_opt_2(LbProcess *p,Eterm *args,const BeamInstr *instruction)
         if(status!=LB_PROCESS_READY) { lb_link_discard(link); p->status=status==LB_PROCESS_INVALID?LB_PROCESS_REFUSED:status; return THE_NON_VALUE; }
         return pid;
     }
-    LbEngine *engine=p->entry_module->space->engine;
     if(p->entry_module->space->reference_counter==UINT64_MAX) goto limit;
     size_t need,before=p->collections;
     if(!lb_size_add(LB_REF_WORDS+3,p->heap_reserved,&need)) goto limit;
@@ -1157,7 +1153,6 @@ Eterm lb_bif_spawn_opt_4(LbProcess *p,Eterm *args,const BeamInstr *instruction)
     if(!monitored) goto refused; /* positive spawn_opt/4 result is always {Pid,Ref} */
     if(!p->world || !p->running) goto refused;
     if(args[0]!=am_erlang || args[1]!=am_apply || length!=2) {
-        LbEngine *engine=p->entry_module->space->engine;
         if(p->entry_module->space->reference_counter==UINT64_MAX) goto limit;
         size_t need,before=p->collections,live=(size_t)(args-p->reg)+4;
         if(!lb_size_add(LB_REF_WORDS+3,p->heap_reserved,&need) || !lb_heap_reserve(p,need,live)) goto memory;
@@ -1180,7 +1175,6 @@ Eterm lb_bif_spawn_opt_4(LbProcess *p,Eterm *args,const BeamInstr *instruction)
     Eterm *first=list_val(args[2]),*second=list_val(first[1]);
     const LbFun *fun=lb_fun(first[0]);
     if(!is_nil(second[0]) || !fun || lb_fun_arity(fun)!=0) goto refused;
-    LbEngine *engine=p->entry_module->space->engine;
     if(p->entry_module->space->reference_counter==UINT64_MAX) goto limit;
     size_t need,before=p->collections;
     if(!lb_size_add(LB_REF_WORDS+3,p->heap_reserved,&need) || !lb_heap_reserve(p,need,(size_t)(args-p->reg)+4)) goto memory;
@@ -1354,7 +1348,6 @@ Eterm lb_bif_error_3(LbProcess *p,Eterm *args,const BeamInstr *instruction)
 Eterm lb_bif_make_ref_0(LbProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)args; (void)instruction;
-    LbEngine *engine=p->entry_module->space->engine;
     p->last_native_cost=1;
     /* Refuse generation wrap, rather than equating a fresh ref with an old
      * value that can still exist. Failure neither consumes an ID nor publishes. */

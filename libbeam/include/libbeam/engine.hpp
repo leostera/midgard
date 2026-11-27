@@ -43,10 +43,16 @@ struct ResourceLimits {
     std::size_t memory_limit_bytes = 256u * 1024u * 1024u;
     std::uint64_t invocation_work_limit = 10'000'000;
 };
+struct EngineOptions {
+    // Worker threads that run Isolates. Each Isolate runs on one worker at a
+    // time; different Isolates run in parallel. Zero means one per online CPU.
+    // One runs a single thing at a time, as earlier versions did.
+    unsigned worker_threads = 0;
+};
 struct VirtualTimeOptions {
     // Unix epoch in milliseconds. Virtual monotonic time starts at zero.
     std::uint64_t epoch_milliseconds = 0;
-    // When enabled, advance to the next timer only after the worker has no runnable work.
+    // When enabled, advance to the next timer only when the Engine has no other runnable work.
     bool auto_advance = false;
 };
 struct ResourceOverrides {
@@ -167,7 +173,7 @@ public:
     Engine& operator=(const Engine&) = delete;
     ~Engine();
 
-    static Result<Engine> create(ResourceLimits = {});
+    static Result<Engine> create(ResourceLimits = {}, EngineOptions = {});
     Result<Isolate> create_isolate(ResourceOverrides = {}); // Fresh world, not a pooled tenant context.
     // Requires reclaimed isolates and released handles; otherwise returns busy.
     // Success includes thread joins and engine resource release, without exit().

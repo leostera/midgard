@@ -41,6 +41,27 @@ an Apple M4 Pro / macOS 26.6.2, using an optimized libbeam build and OTP 29. Sta
 only; no application or module workload was included. Treat these as indicative
 measurements, not a cross-machine guarantee.
 
+## Isolates run in parallel
+
+An Engine runs its Isolates on a pool of worker threads, one per online CPU by default. Each
+Isolate runs on one worker at a time, so the code inside it is single-threaded; different
+Isolates run at the same time. In a local run, four CPU-bound Isolates on four workers finished
+in about the time of one, and about three times faster than on one worker
+(`//libbeam:parallel_engine_test`).
+
+```cpp
+libbeam::EngineOptions options;
+options.worker_threads = 1; // one thing at a time, as earlier versions ran
+auto serial = std::get<libbeam::Engine>(libbeam::Engine::create({}, options));
+```
+
+Like V8's, this Isolate is the unit of single-threaded execution: a worker holds an Isolate's
+lock while it runs it, as a V8 embedder holds a `v8::Locker`. Host control on an Isolate takes
+the same lock; a busy Isolate yields to it within one slice. The design, and how it compares
+with V8 and workerd, is in [RFD0001](docs/rfds/RFD0001-multithreaded-engine.md). Through the C
+API, a custom allocator gets one worker unless more are requested, in which case it must be
+thread-safe.
+
 ## Finite resource budgets
 
 Isolates have configurable finite resource limits. Defaults are **256 MiB** of
@@ -61,9 +82,10 @@ options.virtual_time = libbeam::VirtualTimeOptions{946684800000, true}; // epoch
 auto isolate = std::get<libbeam::Isolate>(engine.create_isolate(options));
 ```
 
-Advancement is per Isolate and never moves backwards. With `auto_advance`, the worker jumps
-that Isolate's clock to its next receive or timer deadline only after finding no runnable guest
-work, so a call blocked on a timer can complete without wall-clock sleeping. Leave it off when
+Advancement is per Isolate and never moves backwards. With `auto_advance`, a worker jumps
+that Isolate's clock to its next receive or timer deadline only when no Isolate in the Engine
+has runnable guest work, so a call blocked on a timer can complete without wall-clock sleeping,
+and tests across Isolates advance in a reproducible order. Leave it off when
 tests need to inspect state before a deadline, and use `Isolate::advance_time()` explicitly.
 Isolates without `virtual_time` retain host-clock behavior; calls to `advance_time` on them fail.
 Host-side `Call::wait_until` deadlines remain real timeouts. This prototype controls clocks and
@@ -85,8 +107,9 @@ service has registered as `my_service`. When no process is registered, or the se
 stopped, the name behaves as unregistered and the send raises `badarg`. The client can't
 `register/2` a bound name.
 
-The message is copied into the service's namespace at send time, and its atoms are interned
-there. Messages carry data only: atoms, numbers, binaries, lists, tuples, and maps of up to 32
+The message is copied into the service's namespace, and its atoms are interned there. The
+service may be running on another worker; the client then queues the encoded message and the
+service decodes it before it next runs. Messages from one sender arrive in send order. Messages carry data only: atoms, numbers, binaries, lists, tuples, and maps of up to 32
 keys. A PID, reference, fun or port means nothing in another Isolate, so sending one raises
 `badarg`. Replies travel through a binding in the other direction (the service binds a name the
 client exposes), and bindings in both directions don't keep either Isolate alive.

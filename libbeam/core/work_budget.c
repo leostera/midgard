@@ -18,7 +18,7 @@ static LbWorkBudget *create(LbWorld *world)
 }
 LbWorkBudget *lb_work_budget_create(LbWorld *world)
 {
-    assert(!world || world->engine->control_borrow); // Only an independently admitted host invocation creates credit.
+    assert(!world || lb_world_host_borrowed(world)); // Only an independently admitted host invocation creates credit.
     return create(world);
 }
 LbWorkBudget *lb_work_budget_create_delivery(LbWorld *world) { return create(world); }

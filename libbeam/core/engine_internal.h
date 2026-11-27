@@ -20,6 +20,9 @@ typedef struct { Eterm module,name; int arity; LbBifFn f; BifKind kind; } BifEnt
 #define LB_NATIVE_COUNT 279 /* 247 local implementations, 31 denials, one compatibility exception */
 #define LB_NATIVE_EXTENSION_COUNT 58u
 typedef struct { Uint low,high; int exhausted; } LbUniqueSequence;
+/* Short critical sections on Engine state. Reentrant per thread: a thread that
+ * already holds the mutex (a host freeze, a serial worker, a raw task) passes. */
+typedef struct { LbEngine *previous; int locked; } LbEngineLock;
 struct LbEngine {
     LbAllocDomain *domain;
     LbResourceLimits limits;
@@ -46,6 +49,7 @@ struct LbEngine {
     int sync_ready, worker_started, worker_stop, control_borrow, serial, timekeeper;
     size_t running;  /* worlds a worker has taken and not yet given back */
     size_t freezes;  /* pending lb_engine_enter: workers take no new world */
+    LbEngineLock freeze; /* the host's hold during lb_engine_enter */
     LbTask *tasks, *cursor; /* raw component tasks that belong to no world */
     LbWorld *worlds;
     LbWorld *ready, *ready_tail; /* FIFO of worlds with runnable work */
@@ -61,9 +65,6 @@ void lb_engine_release_detached(LbEngine *);
  * destruction, never logical stop. Caller obeys serialized/no-reentry contract. */
 void lb_engine_space_published(LbEngine *);
 void lb_engine_space_released(LbEngine *);
-/* Short critical sections on Engine state. Reentrant per thread: a thread that
- * already holds the mutex (a host freeze, a serial worker, a raw task) passes. */
-typedef struct { LbEngine *previous; int locked; } LbEngineLock;
 LbEngineLock lb_engine_lock(LbEngine *);
 void lb_engine_unlock(LbEngine *,LbEngineLock);
 int lb_engine_held(const LbEngine *);

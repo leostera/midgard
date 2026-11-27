@@ -110,7 +110,7 @@ Reclamation::Reclamation(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 Reclamation::Reclamation(Reclamation&&) noexcept = default;
 Reclamation::~Reclamation() = default;
 
-Result<Engine> Engine::create(ResourceLimits limits) {
+Result<Engine> Engine::create(ResourceLimits limits, EngineOptions options) {
     // Preserved subtractive-experiment limitation (not this factory):
     // erl_prepare_shared_runtime now stops before diagnostic world tables.
     // Its remaining backend/thread-library state still prevents safe unwind.
@@ -120,7 +120,10 @@ Result<Engine> Engine::create(ResourceLimits limits) {
             return Error{ErrorCode::invalid_argument, "resource limits must be finite and positive"};
         auto impl = std::make_unique<Impl>();
         const LbResourceLimits selected{limits.memory_limit_bytes, limits.invocation_work_limit};
-        const auto status = lb_engine_create_with_limits(nullptr, &selected, &impl->runtime);
+        if (options.worker_threads > 256)
+            return Error{ErrorCode::invalid_argument, "at most 256 worker threads"};
+        const LbEngineOptions engine_options{options.worker_threads};
+        const auto status = lb_engine_create_with_options(nullptr, &selected, &engine_options, &impl->runtime);
         if (status == LB_ENGINE_NO_MEMORY)
             return Error{ErrorCode::limit, "out of memory"};
         if (status != LB_ENGINE_OK)

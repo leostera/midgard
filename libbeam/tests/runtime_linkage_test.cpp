@@ -114,7 +114,9 @@ TEST(RuntimeLinkage, NoLegacyRuntimeAndOnlyOwnedExecutorThreadSurface) {
         actual.insert((*it)[1].str());
     const std::set<std::string> expected{
         "pthread_mutex_init", "pthread_mutex_destroy", "pthread_mutex_lock", "pthread_mutex_unlock",
+        "pthread_mutex_trylock", // a sender delivers into an idle Isolate directly
         "pthread_cond_init", "pthread_cond_destroy", "pthread_cond_signal", "pthread_cond_wait",
+        "pthread_cond_broadcast", // freezes and shutdown wake every worker
         "pthread_cond_timedwait", "pthread_create", "pthread_join",
     };
     EXPECT_EQ(actual, expected);

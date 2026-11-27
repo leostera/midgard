@@ -52,7 +52,7 @@ LbCodeStatus lb_code_space_create_in_domain(LbEngine *engine,LbAllocDomain *doma
     if(!out) return LB_CODE_INVALID;
     *out=NULL; if(!engine || !domain) return LB_CODE_INVALID;
     if(!lb_engine_is_open(engine)) return LB_CODE_CLOSED;
-    if(engine->spaces==SIZE_MAX) return LB_CODE_LIMIT;
+    if(__atomic_load_n(&engine->spaces,__ATOMIC_ACQUIRE)==SIZE_MAX) return LB_CODE_LIMIT;
     if(lb_alloc_domain_allocate(domain,sizeof(*space),&memory)!=LB_ALLOC_OK) return LB_CODE_NO_MEMORY;
     space=memory; memset(space,0,sizeof(*space)); space->engine=engine; space->domain=domain;
     space->node_name=am_Noname;

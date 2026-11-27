@@ -89,7 +89,7 @@ static void native_failure(void)
         CHECK(lb_engine_create(&cb,&engine)==LB_ENGINE_NO_MEMORY && !engine);
         CHECK(!m.live && !m.bytes && !mutexes && !conditions && !workers);
         fail_native=0; CHECK(lb_engine_create(&cb,&engine)==LB_ENGINE_OK);
-        CHECK(mutexes==1 && conditions==1 && !workers);
+        CHECK(mutexes==1 && conditions==2 && !workers);
         CHECK(lb_engine_shutdown(engine)==LB_ENGINE_OK && !mutexes && !conditions);
         lb_engine_release(engine); CHECK(!m.live && !m.bytes);
     }
@@ -189,7 +189,7 @@ static void execute(const char *path,int retain_cancelled)
     /* The control borrow defers final Engine destruction until after unlock. */
     lb_engine_leave(engine);
     if(retain_cancelled) {
-        CHECK(workers==1 && mutexes==1 && conditions==1);
+        CHECK(workers==1 && mutexes==1 && conditions==2);
         CHECK(lb_task_status(busy)==LB_TASK_CANCELLED); lb_task_release(busy);
     }
     CHECK(!m.live && !m.bytes && !mutexes && !conditions && !workers);

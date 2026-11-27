@@ -158,9 +158,8 @@ static void fun_consumers(LbCodeSpace *space,LbCodeModule *module,LbCodeModule *
 }
 static void references(LbCodeSpace *space,LbCodeModule *module,Memory *m)
 {
-    LbEngine *engine=space->engine;
     LbCodeEntry *ref=entry(space,module,"reference",0),*pair=entry(space,module,"reference_pair",0);
-    LbProcess *p=create(pair); uint64_t first=engine->reference_counter;
+    LbProcess *p=create(pair); uint64_t first=space->reference_counter;
     CHECK(finish(p)==LB_PROCESS_DONE); Eterm *tuple=tuple_val(lb_process_result(p));
     CHECK(arityval(tuple[0])==2); const LbOrdinaryRef *a=lb_reference(tuple[1]),*b=lb_reference(tuple[2]);
     CHECK(a && b && a->num[0]==(first&0x3ffff) && b->num[0]==((first+1)&0x3ffff));
@@ -194,24 +193,24 @@ static void references(LbCodeSpace *space,LbCodeModule *module,Memory *m)
     for(size_t fail=0;fail<2;++fail) {
         p=create(ref);
         while(p->htop<p->stop-S_RESERVED-2) *p->htop++=NIL;
-        uint64_t before=engine->reference_counter;
+        uint64_t before=space->reference_counter;
         if(fail) m->fail=m->calls+1;
         CHECK(finish(p)==(fail?LB_PROCESS_NO_MEMORY:LB_PROCESS_DONE));
-        CHECK(engine->reference_counter==before+(fail?0:1));
+        CHECK(space->reference_counter==before+(fail?0:1));
         if(!fail) CHECK(p->collections && lb_reference(lb_process_result(p)));
         m->fail=0; lb_process_destroy(p);
     }
     const uint64_t boundaries[]={UINT64_C(0x3ffff),UINT64_C(0x40000),UINT64_C(0xffffffff),UINT64_C(0x100000000),UINT64_MAX-1};
-    uint64_t saved=engine->reference_counter;
+    uint64_t saved=space->reference_counter;
     for(size_t i=0;i<5;++i) {
-        engine->reference_counter=boundaries[i]; p=create(ref); CHECK(finish(p)==LB_PROCESS_DONE);
+        space->reference_counter=boundaries[i]; p=create(ref); CHECK(finish(p)==LB_PROCESS_DONE);
         a=lb_reference(lb_process_result(p));
         CHECK(a->num[0]==(boundaries[i]&0x3ffff) && a->num[1]==((boundaries[i]&0xfffc0000)|1) && a->num[2]==(boundaries[i]>>32));
         lb_process_destroy(p);
     }
     p=create(ref); size_t calls=m->calls; CHECK(finish(p)==LB_PROCESS_LIMIT && m->calls==calls);
-    CHECK(engine->reference_counter==UINT64_MAX && lb_process_exception(p)==THE_NON_VALUE); lb_process_destroy(p);
-    engine->reference_counter=saved; /* test-only injection; all generated refs destroyed */
+    CHECK(space->reference_counter==UINT64_MAX && lb_process_exception(p)==THE_NON_VALUE); lb_process_destroy(p);
+    space->reference_counter=saved; /* test-only injection; all generated refs destroyed */
     lb_code_entry_release(ref); lb_code_entry_release(pair);
 }
 static void fun_load_failures(LbCodeSpace *space,const char *path,Memory *m)

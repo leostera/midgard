@@ -1,7 +1,7 @@
 # RFD0001 - Multithreaded Engine
 
 - Feature Name: `multithreaded-engine`
-- Status: Draft
+- Status: Implemented
 - Author: Leandro Ostera
 - Start Date: 2026-11-27
 - Updated: 2026-11-27
@@ -79,8 +79,10 @@ Isolates' slices may interleave in any order, or run at the same time.
 Messages between two given processes, including across a binding, keep their
 send order.
 
-A send to a bound name puts the message in the target's inbox and returns. The
-target copies it into its own memory the next time it runs. If the name has no
+A send to a bound name copies the message into the target's memory before it
+returns when the target is idle, as it always did. When the target is running
+on another worker, the send queues the encoded message in the target's inbox
+and returns, and the target decodes it before it next runs. If the name has no
 registered process at the moment of the send, or the target has stopped, the
 send raises badarg, as today. A process that unregisters or dies after that
 check simply never receives the message, as on the BEAM.
@@ -166,14 +168,18 @@ A send to a bound name runs in the sender's world:
 2. Encode the term (data only, as today) and append the bytes to the inbox,
    unless the inbox already holds its byte cap, in which case the message is
    dropped: the receiver is overloaded, and the sender is not failed.
-3. Mark the target ready.
+3. Try the target's world lock without waiting. If it is free, the target is
+   idle: decode now and mark it ready, so the message is in its memory when
+   the send returns. Otherwise mark it ready, and it decodes on its next run.
+   A trylock never waits, so holding two world locks here cannot deadlock.
 
-The target drains its inbox when it next runs, under its own lock: it looks up
+Otherwise the target drains its inbox when it next runs, under its own lock: it looks up
 the exposed name again, creates a delivery budget, decodes into a message of
 its namespace and publishes it, exactly as `deliver_bound` does today. Inbox
 bytes are held outside both worlds' accounted memory, bounded by the cap
 (1 MiB, the same as a world's call queue), and are freed at drain or when the
-target stops. The registry keeps the "registered" flag of exposed names
+target stops. A stopping world lets go of its inbox, so a stopped world keeps
+only its control record; bindings to it keep the inbox until they go. The registry keeps the "registered" flag of exposed names
 current under the inbox lock, so step 1 never needs the target's world lock.
 
 ### Shutdown and reclamation
@@ -208,10 +214,31 @@ and it is in no queue.
 1. Move task lists and cursors into worlds, with a ready queue and one worker.
    Behavior is unchanged.
 2. Deliver cross-world messages through inboxes, still on one worker.
-3. Add world locks, atomics, and N workers; make it the default; add the
+3. Add world locks and N workers; make it the default; add the
    ThreadSanitizer configuration and the parallel tests.
 
-Each step keeps the suite green.
+Each step keeps the suite green. In the event the three landed as one change,
+because the lock discipline only holds once all of it is in place.
+
+## Implementation notes
+
+- A world's quantum is one slice (up to 1024 reductions) on a serial Engine,
+  matching the old interleaving, and 16 slices with more workers, so a busy
+  world doesn't bounce between cores every slice.
+- `lb_engine_enter` is a *host freeze*: it waits until no world is running and
+  keeps workers from taking one, so raw component code and tests can still
+  inspect any state, as they did under the single mutex.
+- The Engine mutex is reentrant per thread, so its short critical sections
+  nest inside a freeze, a serial world lock or a raw task.
+- `//libbeam:parallel_engine_test` checks parallelism, ordering across
+  bindings, stopping a target mid-flood, host latency against a busy world,
+  and the serial option. In a local dbg run, four CPU-bound Isolates took
+  5.9 s on four workers, 18.1 s on one, and one alone took 4.5 s.
+- `bazel test --config=tsan //libbeam/...` passes with no reports.
+- Found while testing: `lb_alloc_domain_release` scans the domain's live blocks
+  to reject unknown pointers, so freeing is linear in live blocks, and
+  draining a mailbox of N queued messages is quadratic. Senders on other
+  workers make long mailboxes more likely. Not changed here.
 
 ## Prior art: V8 and its embedders
 
