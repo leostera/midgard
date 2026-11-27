@@ -4788,12 +4788,14 @@ OpCase(move_src_window3_yxxx):
 OpCase(move_src_window4_yxxxx):
 {
   Eterm first=I[1],second=I[2]; BeamInstr next_pf=BeamCodeAddr(I[3]);
+  /* The operand packer ("33P222Ppp") puts Y, D1 and D2 in I[1], then D3 and
+   * D4 in I[2], as for move_window4. */
   Eterm* src=&yb(first&BEAM_TIGHT_MASK);
   Eterm s1=src[0],s2=src[1],s3=src[2],s4=src[3];
   xb((first>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK)=s1;
-  xb(second&BEAM_TIGHT_MASK)=s2;
-  xb((second>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK)=s3;
-  xb((second>>(2*BEAM_TIGHT_SHIFT)))=s4;
+  xb((first>>(2*BEAM_TIGHT_SHIFT))&BEAM_TIGHT_MASK)=s2;
+  xb(second&BEAM_TIGHT_MASK)=s3;
+  xb(second>>BEAM_TIGHT_SHIFT)=s4;
   I+=3; ASSERT(VALID_INSTR(next_pf)); GotoPF(next_pf);
 }
 
