@@ -19,8 +19,9 @@ tick(Period, Count, Late, Max) ->
     Before = erlang:monotonic_time(microsecond),
     receive
         {ticks, From} ->
+            %% Max restarts at each read, so it covers one measured window.
             From ! {ticks, Count, Late, Max},
-            tick(Period, Count, Late, Max)
+            tick(Period, Count, Late, 0)
     after Period ->
         Lateness = erlang:monotonic_time(microsecond) - Before - Period * 1000,
         tick(Period, Count + 1, Late + Lateness, max(Max, Lateness))

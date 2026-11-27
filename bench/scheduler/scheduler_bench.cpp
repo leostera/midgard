@@ -473,6 +473,8 @@ int main(int argc, char** argv) {
         .num("efficiency_cores", sysctl_unsigned("hw.perflevel1.physicalcpu"))
         .str("os", shell("sw_vers -productVersion"))
         .str("load_average_at_start", shell("sysctl -n vm.loadavg"))
+        // Low Power Mode (powermode 1) coalesces timers more aggressively.
+        .str("power_mode", shell("pmset -g 2>/dev/null | awk '/powermode|lowpowermode/ {print $2}'"))
         .raw("config", Json()
             .raw("suites", words(config.suites)).raw("workers", list(config.workers))
             .raw("in_flight", list(config.in_flight)).raw("timer_isolates", list(config.timer_isolates))
