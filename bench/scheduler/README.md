@@ -17,12 +17,12 @@ load and configuration.
 bazel run --config=release //bench:scheduler_bench                    # all suites, host blocks
 bazel run --config=release //bench:scheduler_bench -- --host-wait=spin
 bazel run --config=release //bench:scheduler_bench -- --suites=echo --workers=1,12 --in-flight=64
-uv run --with matplotlib bench/scheduler/report.py bench/results/baseline-*.json
+uv run --with matplotlib bench/scheduler/report.py OUT_DIR before-*.json after-*.json
 ```
 
 Results go to `bench/results/scheduler-<UTC time>.json` unless you pass
-`--out`. `report.py` writes `SUMMARY.md` and the charts next to its first
-input.
+`--out`. `report.py` groups runs by commit, and writes `SUMMARY.md` and the
+charts to `OUT_DIR`.
 
 ## What it measures
 
@@ -87,6 +87,47 @@ that one worker rescans every 1 ms, whether or not a deadline is due.
 **Cross-Isolate messaging doesn't scale.** One pair does 79k round trips/s on
 1.9 cores. Eight pairs together do 72k, or 9k each, while burning 7.7 cores.
 Every delivery goes through the shared ready queue and the Engine mutex.
+
+## RFD0002 phase 1: `24c6b543` → `05406ab6`
+
+The files are in [`results/rfd0002/`](../results/rfd0002/SUMMARY.md). Each
+commit has 3 block runs and 2 spin runs, made on one machine in one sitting
+(Low Power Mode, load average 4–7). `24c6b543` has the same scheduler as
+`0f894fcc`. `05406ab6` was then reworded to `f15105a5`, with an identical
+tree, so the results keep the hash they were measured at.
+
+| metric | `24c6b543` | `05406ab6` | target | met |
+|---|---:|---:|---:|:---:|
+| no-op call, 1 in flight, host blocks, p50 | 1.54 ms | 3.9 µs | ≤ 50 µs | yes |
+| no-op calls, 64 in flight, 12 workers | 129k/s | 293k/s | ≥ 500k/s, never below the 2-worker figure (423k) | no |
+| timer lateness, 1000 Isolates, mean | 1.14 ms | 0.18 ms | ≤ 0.2 ms | yes |
+| idle CPU, 1000 Isolates ticking every 10 ms | 5.4 cores | 2.3–2.7 cores | ≤ 1 core | no |
+| ping-pong, 8 pairs vs 1 pair | 0.9× | 0.6× (but 1 pair is 3.7× faster) | ≥ 4× | no |
+| CPU-bound, 12 workers vs 1 | 9.5× | 10.9× | ≥ 9× | yes |
+
+![No-op calls](../results/rfd0002/echo-throughput.svg)
+![Timers](../results/rfd0002/timers.svg)
+![Ping-pong](../results/rfd0002/ping-scaling.svg)
+
+What's left is mostly the one Engine mutex. Every push, pop and park still
+takes it, so short calls stop scaling past 2 workers, and 8 ping pairs
+contend for it. OTP itself keeps 1000 such processes ticking on 0.15 cores,
+which shows how much there is to win. Those targets are RFD0002 phase 2:
+per-worker run queues.
+
+**The CPU suite's absolute calls/s depend on code layout.** `05406ab6` does
+376 calls/s on 1 worker, against 561 at `24c6b543`. Yet the same source with
+an unused 64-byte function added to `executor.c`, which moves the interpreter
+by 0x44 bytes, does 533–563. So does a build that only changes
+`MAX_SPINNERS`. The worker is equally busy in all of them. Compare CPU
+builds by their scaling ratio, or across a few layouts, not by calls/s from
+one binary.
+
+**A quantum is usually one slice.** On 1 worker the cpu suite ran 197,800
+quanta for 197,752 slices. A world ends its quantum when a host waits for its
+lock, and a host blocked on the oldest call still polls the rest. That
+predates RFD0002. It caps how long a world keeps its core, and costs two lock
+round trips per 128 reductions.
 
 ## Targets for the next scheduler
 
