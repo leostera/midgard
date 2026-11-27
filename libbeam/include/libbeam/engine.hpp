@@ -130,6 +130,19 @@ public:
     // Advances an opted-in virtual clock and wakes the runtime worker. Real-time isolates refuse.
     Status advance_time(std::chrono::milliseconds);
 
+    // Cross-isolate names, configured before start. expose publishes one of this
+    // isolate's registered names to other isolates of the same Engine. bind makes
+    // `local` here name `exposed` in `target`: send(local, Msg) copies Msg into
+    // target's namespace and delivers it to whichever process target has
+    // registered as `exposed`, or raises badarg like an unregistered name.
+    // Messages carry data only (atoms, numbers, binaries, lists, tuples, maps of
+    // up to 32 keys); PIDs, references, funs and ports raise badarg in the sender.
+    // The receiving isolate pays for each delivery under a fresh invocation work
+    // budget, and drops a message it lacks memory for. A binding never keeps
+    // its target alive: once target stops, the name is unregistered.
+    Status expose(std::string_view name);
+    Status bind(std::string_view local, const Isolate& target, std::string_view exposed);
+
     // Atomically enters running state and admits the initial binary arity-one
     // invocation. A failed admission leaves the isolate loaded, not half-started.
     Result<Call> start(std::string_view module, std::string_view function, ByteView);

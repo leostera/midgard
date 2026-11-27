@@ -7,22 +7,71 @@
 #include "receive_marker.h"
 #include "process_internal.h"
 #include "alias.h"
+#include "registry.h"
+#include "world_internal.h"
 
 /* Publish an already-owned message at the serialized delivery boundary.
  * Caller accounts delivery work before entering; failed publication retains
  * caller ownership and cannot wake the receiver or escape a causal family. */
-LbProcessStatus lb_message_deliver(LbProcess *receiver,LbMessage *message)
+static LbProcessStatus publish(LbProcess *receiver,LbMessage *message)
 {
     if(!receiver || !message || receiver->entry_module->space!=message->space) return LB_PROCESS_INVALID;
     LbProcessStatus status=lb_message_queue_append(&receiver->messages,message);
     if(status!=LB_PROCESS_READY) return status;
-    lb_work_cross_effect(message->budget,receiver->work_birth);
     if(receiver->hibernating) {
         receiver->hibernating=0;
         receiver->flags&=~(F_INSLPQUEUE|F_TIMO);
     }
     receiver->waiting=0;
     return LB_PROCESS_READY;
+}
+LbProcessStatus lb_message_deliver(LbProcess *receiver,LbMessage *message)
+{
+    LbProcessStatus status=publish(receiver,message);
+    if(status==LB_PROCESS_READY) lb_work_cross_effect(message->budget,receiver->work_birth);
+    return status;
+}
+/* The target world copies the data under a fresh budget of its own, as if
+ * newly invoked; that family stays private to the receiver unless it messages
+ * further. Any failure in the target drops the message, as delivery to a dead
+ * process would: it never charges or fails the sender. */
+static void deliver_bound(LbWorld *target,LbProcess *receiver,const unsigned char *bytes,size_t size)
+{
+    LbAllocDomain *domain=&target->domain; LbMessage *message=NULL;
+    lb_alloc_domain_begin_operation(domain);
+    LbWorkBudget *budget=lb_work_budget_create_delivery(target);
+    if(budget) {
+        lb_work_domain_borrow(domain,budget);
+        if(lb_message_create_external(target->space,bytes,size,budget,&message)==LB_PROCESS_READY &&
+           publish(receiver,message)!=LB_PROCESS_READY) lb_message_destroy(message);
+        lb_work_domain_borrow(domain,NULL);
+        lb_work_domain_clear_failure(domain);
+        lb_work_budget_release(budget);
+    }
+    lb_alloc_domain_begin_operation(domain);
+}
+static Eterm send_bound(LbProcess *sender,const LbWorldBinding *binding,Eterm term)
+{
+    LbWorld *target=binding->target; LbProcess *receiver=NULL; Uint lookup=0;
+    /* A stopped or freed target, or no process under the exposed name, is an
+     * unregistered name. The target is idle: only this sender runs. */
+    if(target && target->phase==LB_WORLD_RUNNING)
+        receiver=lb_registry_lookup(target->space,binding->exposed,&lookup);
+    if(!lb_work_domain_charge(sender->entry_module->space->domain,lookup)) {
+        sender->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
+    }
+    sender->last_native_cost+=lookup;
+    if(!receiver) { sender->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
+    if(receiver->messages.mq_len==INTPTR_MAX) { sender->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
+    unsigned char *bytes; size_t size;
+    LbProcessStatus status=lb_etf_encode_owned(sender,term,&bytes,&size);
+    if(status==LB_PROCESS_EXCEPTION) { sender->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
+    if(status!=LB_PROCESS_READY) { sender->status=status; return THE_NON_VALUE; }
+    /* The effect leaves this world; cancelling the sender cannot recall it. */
+    lb_work_budget_escape(sender->work_active);
+    deliver_bound(target,receiver,bytes,size);
+    if(lb_alloc_domain_release(sender->entry_module->space->domain,bytes)!=LB_ALLOC_OK) abort();
+    return term;
 }
 /* Selected native do_send local-PID branch: dead PIDs drop the message and
  * return it; live receivers own a self-contained copy before queue mutation.
@@ -44,6 +93,10 @@ Eterm lb_erl_send(LbProcess *sender,Eterm destination,Eterm term)
         }
     }
     if(!sender->world || !sender->running) { sender->status=LB_PROCESS_REFUSED; return THE_NON_VALUE; }
+    if(is_atom(destination)) {
+        const LbWorldBinding *binding=lb_world_binding_find(sender->world,destination,&sender->last_native_cost);
+        if(binding) return send_bound(sender,binding,term);
+    }
     LbProcess *receiver=alias?alias->owner:is_atom(destination)?lb_registry_lookup(space,destination,&sender->last_native_cost):lb_pid_lookup(space->pids,destination);
     if(lb_alloc_domain_failure(space->domain)==LB_ALLOC_WORK_LIMIT) {
         sender->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE;

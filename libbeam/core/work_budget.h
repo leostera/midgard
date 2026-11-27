@@ -18,6 +18,9 @@ typedef struct {
  * Creation uses the resolved world policy, not a newly replenished world counter.
  * Each task/message/call lease must be retained before its effect is published. */
 LbWorkBudget *lb_work_budget_create(LbWorld *);
+/* The other independently admitted source of credit: one message delivered from
+ * another world, charged like a new invocation of the receiving world. */
+LbWorkBudget *lb_work_budget_create_delivery(LbWorld *);
 LbAllocStatus lb_work_budget_retain(LbWorkBudget *);
 void lb_work_budget_release(LbWorkBudget *);
 /* NULL denotes an explicitly unmetered component/management operation, not a

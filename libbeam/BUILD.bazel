@@ -8694,3 +8694,25 @@ cc_test(
   deps = ["core_writable_init_test_main"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
+
+genrule(
+    name = "isolate_bindings_fixtures",
+    srcs = ["tests/fixtures/binding_service.erl", "tests/fixtures/binding_client.erl"],
+    tools = ["@libbeam_host//:otp", "@libbeam_host//:otp/bin/erlc"],
+    outs = ["fixtures/isolate_bindings/binding_service.beam", "fixtures/isolate_bindings/binding_client.beam"],
+    cmd = "ERL_FLAGS='+S 1:1 +SDcpu 1:1 +SDio 1 +A 0' $(location @libbeam_host//:otp/bin/erlc) +deterministic -o $$(dirname $(location fixtures/isolate_bindings/binding_service.beam)) $(SRCS)",
+)
+
+cc_test(
+    name = "isolate_bindings_test",
+    size = "small",
+    args = [
+        "$(rootpath fixtures/isolate_bindings/binding_service.beam)",
+        "$(rootpath fixtures/isolate_bindings/binding_client.beam)",
+    ],
+    data = ["fixtures/isolate_bindings/binding_service.beam", "fixtures/isolate_bindings/binding_client.beam"],
+    srcs = ["tests/isolate_bindings_test.cpp", "tests/test_process.hpp"],
+    copts = ["-std=c++17"],
+    deps = [":libbeam", "@googletest//:gtest"],
+    linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
+)

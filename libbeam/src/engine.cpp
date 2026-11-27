@@ -190,6 +190,28 @@ Status Engine::shutdown(Deadline deadline) {
         }
     } catch (const std::bad_alloc&) { return Error{ErrorCode::limit, {}}; }
 }
+Status Isolate::expose(std::string_view exposed) {
+    if (!usable(impl_)) return invalid_handle();
+    const auto status = lb_world_expose(impl_->runtime, name(exposed));
+    if (status == LB_WORLD_OK) return std::nullopt;
+    if (status == LB_WORLD_INVALID_STATE)
+        return Error{ErrorCode::invalid_state, "names are exposed before start, once each"};
+    if (status == LB_WORLD_INVALID) return Error{ErrorCode::invalid_argument, "invalid exposed name"};
+    return world_error(status);
+}
+Status Isolate::bind(std::string_view local, const Isolate& target, std::string_view exposed) {
+    if (!usable(impl_) || !usable(target.impl_)) return invalid_handle();
+    const auto status = lb_world_bind(impl_->runtime, name(local), target.impl_->runtime, name(exposed));
+    if (status == LB_WORLD_OK) return std::nullopt;
+    if (status == LB_WORLD_NOT_FOUND)
+        return Error{ErrorCode::invalid_argument, "target Isolate does not expose " + diagnostic_name(
+            reinterpret_cast<const unsigned char*>(exposed.data()), exposed.size())};
+    if (status == LB_WORLD_INVALID_STATE)
+        return Error{ErrorCode::invalid_state, "names are bound before start, once each"};
+    if (status == LB_WORLD_INVALID)
+        return Error{ErrorCode::invalid_argument, "bind needs another Isolate of the same Engine and valid names"};
+    return world_error(status);
+}
 Status Isolate::load_module(ByteView input) {
     try {
         if (!usable(impl_)) return invalid_handle();

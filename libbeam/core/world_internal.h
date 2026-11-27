@@ -10,6 +10,15 @@
 #include "work_budget.h"
 typedef struct LbTimer LbTimer;
 typedef enum { LB_WORLD_LOADING, LB_WORLD_RUNNING, LB_WORLD_STOPPING, LB_WORLD_RECLAIMED } LbWorldPhase;
+/* A registered name other worlds may bind to; the atom belongs to this world. */
+typedef struct LbWorldExport { struct LbWorldExport *next; Eterm name; } LbWorldExport;
+/* `local` (this world's atom) names `exposed` (target's atom) in target. Engine-
+ * owned control state; target is cleared when that world's control is freed. */
+typedef struct LbWorldBinding {
+    struct LbWorldBinding *next;
+    Eterm local,exposed;
+    LbWorld *target;
+} LbWorldBinding;
 struct LbWorld {
     LbEngine *engine;
     LbAllocDomain domain;
@@ -19,6 +28,8 @@ struct LbWorld {
     LbCall *calls;
     LbWorkBudget *budgets;
     LbTimer *timers; /* owned delayed-message records, canceled before namespace teardown */
+    LbWorldExport *exports; /* Engine-domain control records, immutable after start */
+    LbWorldBinding *bindings; /* Engine-domain control records, immutable after start */
     uint64_t virtual_monotonic_ns, virtual_epoch_ns, next_timer_sequence;
     int virtual_time, virtual_auto_advance;
     size_t references, outstanding, queued_bytes;
@@ -46,6 +57,8 @@ LbWorldStatus lb_call_cancel_locked(LbCall *);
 LbWorldStatus lb_world_stop_locked(LbWorld *,LbReclamation **);
 /* These helpers run with the Engine mutex held, including on its worker.
  * Completion is an owned runtime operation, never an arbitrary host callback. */
+/* Worker-side lookup of a bound name; charges one unit per record visited. */
+const LbWorldBinding *lb_world_binding_find(const LbWorld *,Eterm local,Uint *cost);
 void lb_call_complete(LbCall *,LbProcess *,LbTaskStatus);
 void lb_call_discard_completed(LbCall *);
 int lb_world_retire_step(LbEngine *);

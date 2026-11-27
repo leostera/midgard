@@ -23,6 +23,23 @@ static LbWorldStatus code_status(LbCodeStatus status)
     }
 }
 static int closed(const LbWorld *world) { return world->phase>=LB_WORLD_STOPPING; }
+static void release_names(LbWorld *world)
+{
+    LbEngine *engine=world->engine;
+    /* Bindings never retain their target, so cycles cannot keep worlds alive;
+     * instead a freed world unhooks every binding that still names it. */
+    for(LbWorld *other=engine->worlds;other;other=other->next)
+        for(LbWorldBinding *binding=other->bindings;binding;binding=binding->next)
+            if(binding->target==world) binding->target=NULL;
+    while(world->exports) {
+        LbWorldExport *next=world->exports->next;
+        lb_release(engine->domain,world->exports); world->exports=next;
+    }
+    while(world->bindings) {
+        LbWorldBinding *next=world->bindings->next;
+        lb_release(engine->domain,world->bindings); world->bindings=next;
+    }
+}
 static void world_unref(LbWorld *world)
 {
     LbEngine *engine=world->engine;
@@ -34,6 +51,7 @@ static void world_unref(LbWorld *world)
     for(link=&engine->worlds;*link && *link!=world;link=&(*link)->next) {}
     if(!*link) abort();
     *link=world->next;
+    release_names(world);
     if(lb_alloc_domain_destroy(&world->domain)!=LB_ALLOC_OK) abort();
     lb_release(engine->domain,world);
     /* Host callers still hold the Engine control borrow. Worker completion
@@ -165,6 +183,69 @@ LbWorldStatus lb_world_load_report(LbWorld *world,LbBytesView bytes,LbWorldLoadR
 LbWorldStatus lb_world_load(LbWorld *world,LbBytesView bytes)
 {
     return lb_world_load_report(world,bytes,NULL);
+}
+static LbWorldStatus atom_status(LbAtomStatus status)
+{
+    switch(status) {
+    case LB_ATOM_OK: return LB_WORLD_OK;
+    case LB_ATOM_NO_MEMORY: return LB_WORLD_NO_MEMORY;
+    case LB_ATOM_LIMIT: return LB_WORLD_LIMIT;
+    case LB_ATOM_NOT_FOUND: return LB_WORLD_NOT_FOUND;
+    default: return LB_WORLD_INVALID;
+    }
+}
+static int exposes(const LbWorld *world,Eterm name)
+{
+    for(const LbWorldExport *entry=world->exports;entry;entry=entry->next) if(entry->name==name) return 1;
+    return 0;
+}
+const LbWorldBinding *lb_world_binding_find(const LbWorld *world,Eterm local,Uint *cost)
+{
+    for(const LbWorldBinding *binding=world?world->bindings:NULL;binding;binding=binding->next) {
+        if(cost && *cost<UINTPTR_MAX) ++*cost;
+        if(binding->local==local) return binding;
+    }
+    return NULL;
+}
+LbWorldStatus lb_world_expose(LbWorld *world,LbBytesView name)
+{
+    if(!world || !name.data || !name.size) return LB_WORLD_INVALID;
+    LbEngine *engine=world->engine; LbWorldStatus status; Eterm atom; void *memory;
+    lb_engine_enter(engine);
+    if(closed(world)) status=LB_WORLD_CLOSED;
+    else if(world->phase!=LB_WORLD_LOADING) status=LB_WORLD_INVALID_STATE;
+    else if((status=atom_status(lb_atoms_intern(world->space->atoms,name.data,name.size,&atom)))!=LB_WORLD_OK) {}
+    else if(atom==am_undefined) status=LB_WORLD_INVALID;
+    else if(exposes(world,atom)) status=LB_WORLD_INVALID_STATE;
+    else if(lb_alloc_domain_allocate(engine->domain,sizeof(LbWorldExport),&memory)!=LB_ALLOC_OK) status=LB_WORLD_NO_MEMORY;
+    else {
+        LbWorldExport *entry=memory; entry->name=atom; entry->next=world->exports;
+        world->exports=entry; status=LB_WORLD_OK;
+    }
+    lb_engine_leave(engine); return status;
+}
+LbWorldStatus lb_world_bind(LbWorld *world,LbBytesView local,LbWorld *target,LbBytesView exposed)
+{
+    if(!world || !target || world==target || !local.data || !local.size || !exposed.data || !exposed.size)
+        return LB_WORLD_INVALID;
+    /* Delivery runs on the one worker that serializes both worlds. */
+    if(world->engine!=target->engine) return LB_WORLD_INVALID;
+    LbEngine *engine=world->engine; LbWorldStatus status; Eterm name,atom; void *memory;
+    lb_engine_enter(engine);
+    if(closed(world) || closed(target)) status=LB_WORLD_CLOSED;
+    else if(world->phase!=LB_WORLD_LOADING) status=LB_WORLD_INVALID_STATE;
+    else if(lb_atoms_find(target->space->atoms,exposed.data,exposed.size,&name)!=LB_ATOM_OK ||
+            !exposes(target,name)) status=LB_WORLD_NOT_FOUND;
+    else if((status=atom_status(lb_atoms_intern(world->space->atoms,local.data,local.size,&atom)))!=LB_WORLD_OK) {}
+    else if(atom==am_undefined) status=LB_WORLD_INVALID;
+    else if(lb_world_binding_find(world,atom,NULL)) status=LB_WORLD_INVALID_STATE;
+    else if(lb_alloc_domain_allocate(engine->domain,sizeof(LbWorldBinding),&memory)!=LB_ALLOC_OK) status=LB_WORLD_NO_MEMORY;
+    else {
+        LbWorldBinding *binding=memory;
+        *binding=(LbWorldBinding){world->bindings,atom,name,target};
+        world->bindings=binding; status=LB_WORLD_OK;
+    }
+    lb_engine_leave(engine); return status;
 }
 static LbWorldStatus resolve(LbWorld *world,LbBytesView module,LbBytesView function,LbCodeEntry **entry)
 {

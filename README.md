@@ -70,6 +70,32 @@ Host-side `Call::wait_until` deadlines remain real timeouts. This prototype cont
 timer ordering; it does not seed Erlang randomness or claim full deterministic process
 scheduling/replay.
 
+## Sending messages between Isolates
+
+Isolates of one Engine can message each other by name. Before start, a service Isolate exposes
+one of its registered names, and a client binds a name of its own to it:
+
+```cpp
+service.expose("my_service");
+client.bind("my_service", service, "my_service"); // local name, target, exposed name
+```
+
+In the client, `my_service ! Msg` (or `erlang:send/2`) delivers `Msg` to whichever process the
+service has registered as `my_service`. When no process is registered, or the service has
+stopped, the name behaves as unregistered and the send raises `badarg`. The client can't
+`register/2` a bound name.
+
+The message is copied into the service's namespace at send time, and its atoms are interned
+there. Messages carry data only: atoms, numbers, binaries, lists, tuples, and maps of up to 32
+keys. A PID, reference, fun or port means nothing in another Isolate, so sending one raises
+`badarg`. Replies travel through a binding in the other direction (the service binds a name the
+client exposes), and bindings in both directions don't keep either Isolate alive.
+
+The service pays for what it receives. Each delivered message is held in the service's
+accounted memory and handled under a fresh invocation work budget, so a message whose handling
+exhausts it kills only the process that received it. A message the service lacks memory for is
+dropped, as one sent to a dead process would be; it never fails the client.
+
 libbeam is built additively from selected BEAM components, rather than by stripping
 a whole OTP runtime down. It implements a selected BEAM profile—not a full OTP node—and
 grants no ambient filesystem, network, port, distribution, host-control, or

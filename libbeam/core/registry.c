@@ -7,6 +7,7 @@
  */
 #include "registry.h"
 #include "process_internal.h"
+#include "world_internal.h"
 #define REGISTRY_BUCKETS 64
 struct LbRegisteredProcess {
     struct LbRegisteredProcess *next;
@@ -40,6 +41,8 @@ LbProcessStatus lb_registry_register(LbProcess *caller,Eterm name,Eterm pid)
     if(!is_atom(name) || name==am_undefined || !is_internal_pid(pid)) return LB_PROCESS_EXCEPTION;
     LbProcess *target=lb_pid_lookup(space->pids,pid);
     if(!target || target->registered || lb_registry_lookup(space,name,&caller->last_native_cost)) return LB_PROCESS_EXCEPTION;
+    /* A bound name already means a process in another world. */
+    if(lb_world_binding_find(caller->world,name,&caller->last_native_cost)) return LB_PROCESS_EXCEPTION;
     if(lb_alloc_domain_failure(space->domain)==LB_ALLOC_WORK_LIMIT) return LB_PROCESS_WORK_LIMIT;
     LbRegistry *registry=space->registry; int fresh=!registry; void *memory;
     if(fresh) {

@@ -11,6 +11,7 @@
 #include "bit_copy.h"
 #include "flatmap.h"
 #include "big.h"
+#include "message.h"
 #include <string.h>
 
 static int charge(LbProcess *p,uint64_t work)
@@ -18,12 +19,18 @@ static int charge(LbProcess *p,uint64_t work)
     if(!lb_work_domain_charge(p->entry_module->space->domain,work)) { p->status=LB_PROCESS_WORK_LIMIT; return 0; }
     p->last_native_cost+=work; return 1;
 }
-static int bind_atoms(LbProcess *p,LbBeamProgram *arena)
+static int charge_domain(LbAllocDomain *domain,Uint *cost,uint64_t work)
+{
+    if(!lb_work_domain_charge(domain,work)) return 0;
+    *cost+=work; return 1;
+}
+/* Callers map failure from the domain and arena status. */
+static int bind_atoms(LbAllocDomain *domain,Uint *cost,LbBeamProgram *arena)
 {
     if(!arena->name_count) return 1;
     size_t count=arena->name_count,at=0; uint64_t name_bytes=0;
     for(LbNamePatch *patch=arena->names;patch;patch=patch->next) {
-        if(!charge(p,1)) return 0;
+        if(!charge_domain(domain,cost,1)) return 0;
         name_bytes+=patch->name.size;
     }
     /* Reserve worst-case existing/staged hash-chain comparison work, atom
@@ -32,7 +39,7 @@ static int bind_atoms(LbProcess *p,LbBeamProgram *arena)
     uint64_t atoms=lb_atoms_count(arena->atoms),extra=count+8;
     uint64_t work=2*(atoms+count+1)*(name_bytes+count)+64*(atoms+count+1)
         +extra*(4*(uint64_t)arena->block_count+extra+16);
-    if(!charge(p,work)) return 0;
+    if(!charge_domain(domain,cost,work)) return 0;
     LbBeamBytes *names=lb_palloc(arena,count,sizeof(*names));
     Eterm *terms=lb_palloc(arena,count,sizeof(*terms));
     if(!names || !terms) return 0;
@@ -85,7 +92,7 @@ Eterm lb_bif_binary_to_term_1(LbProcess *p,Eterm *args,const BeamInstr *pc)
     /* Resource identities and compressed ETF remain outside this initial data
      * profile. In particular, no unresolved export fun can escape the arena. */
     if(arena->external_fun_count) { lb_pfail(arena,LB_BEAM_UNSUPPORTED); goto failed; }
-    if(!bind_atoms(p,arena) || !lb_pvalidate_maps(arena,p)) goto failed;
+    if(!bind_atoms(domain,&p->last_native_cost,arena) || !lb_pvalidate_maps(arena,p)) goto failed;
     size_t words,need,collections=p->collections;
     if(!lb_flat_size(domain,decoded,&words)) goto failed;
     if(words>LB_MAX_BINARY_BYTES/sizeof(Eterm) || !lb_size_add(words,p->heap_reserved,&need)) {
@@ -361,3 +368,75 @@ Eterm lb_bif_term_to_binary_1(LbProcess *p,Eterm *args,const BeamInstr *pc)
 { (void)pc; return term_to_binary(p,args,1); }
 Eterm lb_bif_term_to_binary_2(LbProcess *p,Eterm *args,const BeamInstr *pc)
 { (void)pc; return term_to_binary(p,args,2); }
+
+LbProcessStatus lb_etf_encode_owned(LbProcess *p,Eterm term,unsigned char **bytes,size_t *size)
+{
+    LbEtfWriter writer={.process=p,.domain=p->entry_module->space->domain,.failure=LB_ALLOC_NO_MEMORY};
+    *bytes=NULL; *size=0;
+    if(writer_byte(&writer,131) && encode_term(&writer,term,0)) {
+        *bytes=writer.bytes; *size=writer.length; return LB_PROCESS_READY;
+    }
+    if(writer.bytes && lb_alloc_domain_release(writer.domain,writer.bytes)!=LB_ALLOC_OK) abort();
+    if(writer.refused) return LB_PROCESS_EXCEPTION;
+    return writer.failure==LB_ALLOC_WORK_LIMIT?LB_PROCESS_WORK_LIMIT:
+        writer.failure==LB_ALLOC_LIMIT?LB_PROCESS_LIMIT:
+        writer.failure==LB_ALLOC_INVALID?LB_PROCESS_INVALID:LB_PROCESS_NO_MEMORY;
+}
+LbProcessStatus lb_message_create_external(LbCodeSpace *space,const unsigned char *bytes,size_t size,
+                                           LbWorkBudget *budget,LbMessage **out)
+{
+    if(!out) return LB_PROCESS_INVALID;
+    *out=NULL;
+    if(!space || !bytes || !size) return LB_PROCESS_INVALID;
+    if(space->loading) return LB_PROCESS_REFUSED;
+    if(space->messages==SIZE_MAX) return LB_PROCESS_LIMIT;
+    LbAllocDomain *domain=space->domain; LbBeamProgram *arena=NULL; LbMessage *message=NULL;
+    void *memory; Eterm decoded=THE_NON_VALUE; Uint cost=0; size_t words,fragment_bytes;
+    LbProcessStatus status=LB_PROCESS_NO_MEMORY;
+    if(!charge_domain(domain,&cost,lb_work_bulk_units(size)+4*(uint64_t)domain->block_count+16)) goto failed;
+    if(lb_alloc_domain_allocate(domain,sizeof(*arena),&memory)!=LB_ALLOC_OK) goto failed;
+    arena=memory; memset(arena,0,sizeof(*arena)); arena->domain=domain; arena->atoms=space->atoms;
+    LbBeamReader reader={bytes,size,0};
+    /* The bytes come from lb_etf_encode_owned, so they hold data only. Atoms
+     * intern into this namespace; the arena meters no map comparisons, whose
+     * cost the bulk charge above already bounds by size. */
+    if(!lb_pdecode_etf(arena,&reader,&decoded,LB_ETF_TEMPORARY) || reader.pos!=size) goto failed;
+    if(arena->external_fun_count) { status=LB_PROCESS_REFUSED; goto done; }
+    if(!bind_atoms(domain,&cost,arena) || !lb_pvalidate_maps(arena,NULL)) goto failed;
+    if(!lb_flat_size(domain,decoded,&words)) goto failed;
+    if(words>LB_MAX_BINARY_BYTES/sizeof(Eterm) || !lb_size_mul(words,sizeof(Eterm),&fragment_bytes) ||
+       !lb_size_add(offsetof(LbHeapFragment,mem),fragment_bytes,&fragment_bytes)) { status=LB_PROCESS_LIMIT; goto done; }
+    if(!charge_domain(domain,&cost,words+lb_work_bulk_units(words))) goto failed;
+    if(lb_alloc_domain_allocate(domain,sizeof(LbMessage),&memory)!=LB_ALLOC_OK) goto failed;
+    message=memory; memset(message,0,sizeof(*message)); message->space=space;
+    message->m[0]=message->m[1]=message->m[2]=NIL;
+    if(lb_work_budget_retain(budget)!=LB_ALLOC_OK) { lb_release(domain,message); message=NULL; status=LB_PROCESS_LIMIT; goto done; }
+    message->budget=budget; ++space->messages; /* destroy now rolls back */
+    if(words) {
+        if(lb_alloc_domain_allocate(domain,fragment_bytes,&memory)!=LB_ALLOC_OK) goto failed;
+        LbHeapFragment *fragment=memory;
+        memset(fragment,0,offsetof(LbHeapFragment,mem)); fragment->alloc_size=words;
+        message->data.heap_frag=fragment; Eterm *top=fragment->mem;
+        Eterm copied=lb_copy_flat(decoded,&top,&fragment->off_heap);
+        if(is_non_value(copied)) goto failed;
+        if(top!=fragment->mem+words) abort();
+        fragment->used_size=words; message->m[0]=copied;
+    } else message->m[0]=decoded;
+    /* No fallible operation follows publication of new atom identities. */
+    lb_program_commit(arena);
+    *out=message; message=NULL; status=LB_PROCESS_READY; goto done;
+failed:
+    {
+        LbAllocStatus cause=lb_alloc_domain_failure(domain);
+        status=cause==LB_ALLOC_WORK_LIMIT?LB_PROCESS_WORK_LIMIT:
+            cause==LB_ALLOC_LIMIT?LB_PROCESS_LIMIT:
+            arena && arena->error.status==LB_BEAM_UNSUPPORTED?LB_PROCESS_REFUSED:LB_PROCESS_NO_MEMORY;
+    }
+done:
+    lb_message_destroy(message);
+    if(arena) {
+        lb_atoms_abort(arena->transaction); arena->transaction=NULL;
+        lb_beam_program_destroy(arena);
+    }
+    return status;
+}

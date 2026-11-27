@@ -33,6 +33,14 @@ _Static_assert(offsetof(LbMessage,space)==5*sizeof(Eterm),"native message refere
 LbProcessStatus lb_message_create(LbCodeSpace *,Eterm,LbMessage **,Uint *cost);
 void lb_message_destroy(LbMessage *);
 Eterm lb_erl_send(LbProcess *,Eterm destination,Eterm message);
+/* Cross-world transfer. Encoding owns ETF bytes in the sender's domain;
+ * EXCEPTION means the term holds something with no meaning in another world
+ * (PID, reference, fun, port, or a map too large for the data profile).
+ * Creation decodes those bytes into a message of `space`, interning atoms
+ * there and charging the domain's borrowed budget, which the message retains. */
+LbProcessStatus lb_etf_encode_owned(LbProcess *,Eterm,unsigned char **bytes,size_t *size);
+LbProcessStatus lb_message_create_external(LbCodeSpace *,const unsigned char *,size_t,
+                                           struct LbWorkBudget *,LbMessage **);
 /* Engine-serialized publication after delivery work is charged. Ownership
  * transfers only on success; this never interprets guest code. */
 LbProcessStatus lb_message_deliver(LbProcess *,LbMessage *);

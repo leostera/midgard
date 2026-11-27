@@ -4,11 +4,10 @@
 #include "work_budget_internal.h"
 #include "world_internal.h"
 #include "process_internal.h"
-LbWorkBudget *lb_work_budget_create(LbWorld *world)
+static LbWorkBudget *create(LbWorld *world)
 {
     void *memory;
     if(!world || world->phase>=LB_WORLD_STOPPING || !world->limits.invocation_work) return NULL;
-    assert(world->engine->control_borrow); // Only an independently admitted host invocation creates credit.
     if(lb_alloc_domain_allocate(&world->domain,sizeof(LbWorkBudget),&memory)!=LB_ALLOC_OK) return NULL;
     LbWorkBudget *budget=memory; memset(budget,0,sizeof(*budget));
     budget->world=world; budget->domain=&world->domain; budget->references=1;
@@ -17,6 +16,12 @@ LbWorkBudget *lb_work_budget_create(LbWorld *world)
     if(budget->next) budget->next->previous=budget;
     world->budgets=budget; return budget;
 }
+LbWorkBudget *lb_work_budget_create(LbWorld *world)
+{
+    assert(!world || world->engine->control_borrow); // Only an independently admitted host invocation creates credit.
+    return create(world);
+}
+LbWorkBudget *lb_work_budget_create_delivery(LbWorld *world) { return create(world); }
 LbAllocStatus lb_work_budget_retain(LbWorkBudget *budget)
 {
     if(!budget) return LB_ALLOC_OK;

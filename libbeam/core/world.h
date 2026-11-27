@@ -45,6 +45,17 @@ LbWorldStatus lb_world_load_batch_report(LbWorld *,const LbBytesView *,size_t,Lb
 LbWorldStatus lb_world_load_batch_report_with_policy(LbWorld *,const LbBytesView *,size_t,
                                                      LbWorldOnLoadPolicy,LbWorldLoadReport *);
 LbWorldStatus lb_world_load(LbWorld *,LbBytesView);
+/* Cross-world names, configured while loading and before start.
+ * Expose publishes one of this world's registered names to other worlds of the
+ * same Engine. Bind makes `local` in this world name `exposed` in `target`:
+ * send(local, Msg) copies Msg's data into a message of target's namespace and
+ * delivers it to whichever process target has registered as `exposed`, or
+ * raises badarg as for an unregistered name. Messages carry data only; PIDs,
+ * references, funs and ports have no meaning in another world and raise badarg.
+ * A binding never keeps its target alive: a stopped target behaves as an
+ * unregistered name. */
+LbWorldStatus lb_world_expose(LbWorld *,LbBytesView name);
+LbWorldStatus lb_world_bind(LbWorld *,LbBytesView local,LbWorld *target,LbBytesView exposed);
 LbWorldStatus lb_world_start(LbWorld *,LbBytesView module,LbBytesView function,LbBytesView input,LbCall **);
 LbWorldStatus lb_world_call(LbWorld *,LbBytesView module,LbBytesView function,LbBytesView input,LbCall **);
 LbWorldStatus lb_world_stop(LbWorld *,LbReclamation **);
