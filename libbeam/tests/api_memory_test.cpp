@@ -34,10 +34,10 @@ int main(int argc,char** argv) {
         auto engine=take(Engine::create({1,10'000'000}));
         auto refused=engine.create_isolate();
         CHECK(std::holds_alternative<Error>(refused) && std::get<Error>(refused).code==ErrorCode::memory_limit);
-        auto invalid=engine.create_isolate({0,{}});
+        auto invalid=engine.create_isolate({0,{},{}});
         CHECK(std::holds_alternative<Error>(invalid) && std::get<Error>(invalid).code==ErrorCode::invalid_argument);
         {
-            auto raised=take(engine.create_isolate({256u*1024u*1024u,{}}));
+            auto raised=take(engine.create_isolate({256u*1024u*1024u,{},{}}));
             auto usage=take(raised.resource_usage());
             CHECK(usage.limits.memory_limit_bytes==256u*1024u*1024u && usage.memory_current>0);
             CHECK(usage.memory_current<=usage.memory_peak && usage.memory_peak<=usage.limits.memory_limit_bytes);
@@ -59,8 +59,8 @@ int main(int argc,char** argv) {
         stop(probe);
     }
     {
-        auto exact=take(engine.create_isolate({exact_peak,{}}));
-        auto lower=take(engine.create_isolate({exact_peak-1,{}}));
+        auto exact=take(engine.create_isolate({exact_peak,{},{}}));
+        auto lower=take(engine.create_isolate({exact_peak-1,{},{}}));
         auto peer=take(engine.create_isolate());
         CHECK(!exact.load_module(view(code)) && !lower.load_module(view(code)) && !peer.load_module(view(code)));
         auto growing=take(exact.start("memory_slice","grow",view(input)));

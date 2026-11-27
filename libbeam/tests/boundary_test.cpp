@@ -235,7 +235,7 @@ TEST_F(Boundary, DeniedLibraryCannotRunNativeConstructor) {
     EXPECT_FALSE(std::filesystem::exists(path));
 }
 class WorkBoundary : public Boundary {
-    ResourceOverrides limits() const override { return {std::nullopt, 20000}; }
+    ResourceOverrides limits() const override { return {std::nullopt, 20000, std::nullopt}; }
 };
 TEST_F(WorkBoundary, PrivateWorkExhaustionIsNotCatchableAndAfterDoesNotRun) {
     failure("work_catch", ErrorCode::work_limit, "invocation work limit exceeded");
@@ -250,7 +250,7 @@ TEST_F(WorkBoundary, DescendantTimerWorkIsChargedToWaitingCaller) {
     failure("child_timer_work", ErrorCode::work_limit, "invocation work limit exceeded");
 }
 class MemoryBoundary : public Boundary {
-    ResourceOverrides limits() const override { return {8u * 1024u * 1024u, std::nullopt}; }
+    ResourceOverrides limits() const override { return {8u * 1024u * 1024u, std::nullopt, std::nullopt}; }
 };
 TEST_F(MemoryBoundary, AccountedMemoryExhaustionIsDistinctAndNotCatchable) {
     const std::string count("\x83\x62\x00\x0f\x42\x40", 6); // ETF integer 1,000,000

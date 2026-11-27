@@ -25,7 +25,7 @@ int main(void)
 {
     LbEngine *engine; LbWorld *world,*maximum;
     CHECK(lb_engine_create(NULL,&engine)==LB_ENGINE_OK);
-    LbResourceOverrides limits={0,1,0,5};
+    LbResourceOverrides limits={.has_work=1,.invocation_work=5};
     CHECK(lb_world_create_with_overrides(engine,&limits,&world)==LB_WORLD_OK);
     limits.invocation_work=UINT64_MAX;
     CHECK(lb_world_create_with_overrides(engine,&limits,&maximum)==LB_WORLD_OK);

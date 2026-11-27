@@ -158,7 +158,7 @@ int main(int argc,char **argv)
     CHECK(lb_process_collect_live(p,0,1) && p->heap!=old && p->collections==1); check_input(p);
     lb_engine_leave(engine);
     size_t peak=usage(probe).peak; destroy(probe,p); stop(probe);
-    LbResourceOverrides limits={1,0,peak,0}; LbWorld *exact,*lower;
+    LbResourceOverrides limits={.has_memory=1,.memory_bytes=peak}; LbWorld *exact,*lower;
     CHECK(lb_world_create_with_overrides(engine,&limits,&exact)==LB_WORLD_OK);
     --limits.memory_bytes;
     CHECK(lb_world_create_with_overrides(engine,&limits,&lower)==LB_WORLD_OK);
