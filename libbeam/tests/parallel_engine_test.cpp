@@ -3,6 +3,7 @@
 // An Engine runs different Isolates in parallel, each on one worker at a time.
 #include <libbeam/engine.hpp>
 #include "test_process.hpp"
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -201,6 +202,30 @@ TEST(ParallelEngine, BlockingWaitWakesOnCompletion) {
             for (int i = 0; i < 200; ++i) EXPECT_EQ(wait(take(one.call("parallel_work", "noop", {}))), "");
             const auto elapsed = Clock::now() - began;
             EXPECT_LT(elapsed, std::chrono::milliseconds(50)) << workers << " workers";
+            reclaim(one);
+        }
+        EXPECT_FALSE(engine.shutdown(deadline()));
+    }
+}
+
+// A receive timeout fires at its deadline: workers sleep until the earliest
+// deadline instead of polling, and on Darwin the timekeeper's timer opts out
+// of coalescing, which otherwise adds milliseconds to a 20 ms sleep.
+TEST(ParallelEngine, TimersFireOnTime) {
+    if (sanitized) GTEST_SKIP() << "timing under a sanitizer is meaningless";
+    for (unsigned workers : {1u, 4u}) {
+        auto engine = engine_with(workers);
+        {
+            auto one = isolate(engine);
+            EXPECT_EQ(start(one, "noop"), "");
+            std::vector<long> late;
+            for (int i = 0; i < 10; ++i) {
+                const auto slept = std::stol(wait(take(one.call("parallel_work", "nap", view(bytes("20"))))));
+                EXPECT_GE(slept, 20000);
+                late.push_back(slept - 20000);
+            }
+            std::sort(late.begin(), late.end());
+            EXPECT_LT(late[5], 1000) << "median lateness (us), " << workers << " workers";
             reclaim(one);
         }
         EXPECT_FALSE(engine.shutdown(deadline()));

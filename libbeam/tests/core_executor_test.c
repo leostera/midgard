@@ -189,7 +189,7 @@ static void execute(const char *path,int retain_cancelled)
     /* The control borrow defers final Engine destruction until after unlock. */
     beam_engine_leave(engine);
     if(retain_cancelled) {
-        CHECK(workers==1 && mutexes==1 && conditions==2);
+        CHECK(workers==1 && mutexes==1 && conditions==3); /* wake, quiet and the worker's own */
         CHECK(beam_task_status(busy)==BEAM_TASK_CANCELLED); beam_task_release(busy);
     }
     CHECK(!m.live && !m.bytes && !mutexes && !conditions && !workers);

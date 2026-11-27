@@ -61,9 +61,15 @@ struct BeamWorld {
      * the world lock, until a call settles or the world is reclaimed. */
     pthread_cond_t settled;
     size_t host_sleepers;
-    /* Scheduler state, guarded by the Engine mutex. */
-    BeamWorld *ready_next, *timed_next;
-    int queued, in_timed, running, woken;
+    /* Scheduler state, guarded by the Engine mutex. `queued` is where the
+     * world waits: nowhere, the shared ready queue, or a worker's handoff
+     * slot (`slot`). A timed world sits in the deadline heap at `timed_index`
+     * until `wake_at`; an auto-advance one in the virtual FIFO. */
+    BeamWorld *ready_next, *virtual_next;
+    struct BeamWorker *slot;
+    uint64_t wake_at;
+    size_t timed_index;
+    int queued, in_timed, in_virtual, running, woken;
     int unlinked; /* the last reference is gone: removed from the Engine */
     int orphan;   /* freed by the worker that took it before it was unlinked */
     int dead;     /* final reference dropped under the world lock; freed on leave */

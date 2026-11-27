@@ -23,6 +23,18 @@ typedef struct { Uint low,high; int exhausted; } BeamUniqueSequence;
 /* Short critical sections on Engine state. Reentrant per thread: a thread that
  * already holds the mutex (a host freeze, a serial worker, a raw task) passes. */
 typedef struct { BeamEngine *previous; int locked; } BeamEngineLock;
+/* One worker thread. It sleeps on its own condition variable, so whoever has
+ * work wakes exactly one worker. Guarded by the Engine mutex. */
+typedef struct BeamWorker {
+    BeamEngine *engine;
+    pthread_t thread;
+    pthread_cond_t wake;
+    struct BeamWorker *idle_next; /* on the idle stack while parked */
+    BeamWorld *next;   /* handoff slot: a world this worker woke, run before the shared queue */
+    unsigned streak;   /* handoffs taken in a row while the shared queue waited */
+    int parked;        /* on the idle stack, waiting without a deadline */
+    int signalled;     /* woken by wake_one: clears engine->waking when it resumes */
+} BeamWorker;
 struct BeamEngine {
     BeamAllocDomain *domain;
     BeamResourceLimits limits;
@@ -42,19 +54,47 @@ struct BeamEngine {
      * With one worker (serial) every world lock is this mutex, so the Engine
      * runs exactly one thing at a time, as it always used to. */
     pthread_mutex_t mutex;
-    pthread_cond_t wake;  /* workers wait here for ready worlds */
+    pthread_cond_t wake;  /* workers wait here while a host freeze lasts */
     pthread_cond_t quiet; /* a host freeze waits here for running worlds to stop */
-    pthread_t *workers;
+    BeamWorker *workers;
     unsigned worker_count, workers_started;
-    int sync_ready, worker_started, worker_stop, control_borrow, serial, timekeeper;
+    int sync_ready, worker_started, worker_stop, control_borrow, serial;
+    /* Parked workers, most recently parked first, and whether one of them has
+     * been woken and not yet looked for work: then nobody wakes another. */
+    BeamWorker *idle;
+    int waking;
+    /* Workers spinning for work before they park, like OTP's schedulers:
+     * while one spins, nobody pays a wakeup. A spinner watches two atomics,
+     * bumped and set under this mutex: work_hint changes whenever work is
+     * queued, and next_deadline is the deadline heap's earliest wake_at. */
+    unsigned spinning;
+    unsigned work_hint;
+    uint64_t next_deadline;
+    /* The one worker sleeping until the earliest deadline, and that deadline.
+     * On Darwin it sleeps in kevent on `timer_queue`: a NOTE_CRITICAL timer
+     * fires within tens of microseconds, where every other wait there gets
+     * milliseconds of coalescing slack. An EVFILT_USER event wakes it early. */
+    BeamWorker *timekeeper;
+    uint64_t timekeeper_until;
+    int timer_queue;
     size_t running;  /* worlds a worker has taken and not yet given back */
+    size_t slotted;  /* worlds waiting in a worker's handoff slot */
     size_t freezes;  /* pending beam_engine_enter: workers take no new world */
     BeamEngineLock freeze; /* the host's hold during beam_engine_enter */
     BeamTask *tasks, *cursor; /* raw component tasks that belong to no world */
     BeamWorld *worlds;
     BeamWorld *ready, *ready_tail; /* FIFO of worlds with runnable work */
-    BeamWorld *timed; /* worlds waiting only on a deadline, polled each millisecond */
+    /* Worlds waiting only on a real deadline: a min-heap by wake_at. Its
+     * capacity covers every world (reserved at creation), so scheduling never
+     * allocates. */
+    BeamWorld **timed;
+    size_t timed_count, timed_capacity, timed_reserved;
+    /* Auto-advance virtual worlds waiting for the Engine to go idle, FIFO. */
+    BeamWorld *virtual_head, *virtual_tail;
 };
+/* Engine mutex held. Reserve or return one world's place in the deadline heap. */
+int beam_engine_reserve_world_locked(BeamEngine *);
+void beam_engine_unreserve_world_locked(BeamEngine *);
 BeamEngineStatus beam_executor_init(BeamEngine *,unsigned worker_threads);
 void beam_executor_shutdown(BeamEngine *); /* no tasks; caller does not hold mutex */
 /* Inspect under the mutex (or before a worker exists). Dispose only on host

@@ -117,13 +117,14 @@ TEST(RuntimeLinkage, NoLegacyRuntimeAndOnlyOwnedExecutorThreadSurface) {
         "pthread_mutex_trylock", // a sender delivers into an idle Isolate directly
         "pthread_cond_init", "pthread_cond_destroy", "pthread_cond_signal", "pthread_cond_wait",
         "pthread_cond_broadcast", // freezes and shutdown wake every worker
-        "pthread_cond_timedwait", "pthread_create", "pthread_join",
+        "pthread_create", "pthread_join",
     };
     // Timed waits run on CLOCK_MONOTONIC, the clock of world deadlines.
 #if defined(__APPLE__)
     expected.insert("pthread_cond_timedwait_relative_np");
 #else
-    expected.insert({"pthread_condattr_init", "pthread_condattr_setclock", "pthread_condattr_destroy"});
+    expected.insert({"pthread_cond_timedwait", "pthread_condattr_init", "pthread_condattr_setclock",
+                     "pthread_condattr_destroy"});
 #endif
     EXPECT_EQ(actual, expected);
 }

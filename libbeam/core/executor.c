@@ -20,6 +20,10 @@
 #if defined(__APPLE__)
 /* Darwin's monotonic relative wait, hidden by _POSIX_C_SOURCE. */
 int pthread_cond_timedwait_relative_np(pthread_cond_t *,pthread_mutex_t *,const struct timespec *);
+#include <sys/types.h>
+#include <sys/event.h>
+#include <unistd.h>
+enum { TIMEKEEPER_WAKE=1, TIMEKEEPER_DEADLINE=2 }; /* kqueue idents */
 #endif
 
 struct BeamTask {
@@ -76,6 +80,9 @@ int beam_cond_wait_until(pthread_cond_t *cond,pthread_mutex_t *mutex,uint64_t de
 /* The Engine whose mutex this thread holds, so short critical sections nest
  * inside a host freeze, a serial world lock or a raw task without deadlock. */
 static _Thread_local BeamEngine *held_engine;
+static void wake_one(BeamEngine *);
+static void signal_worker(BeamEngine *,BeamWorker *);
+static void hint_work(BeamEngine *);
 BeamEngineLock beam_engine_lock(BeamEngine *engine)
 {
     BeamEngineLock lock={held_engine,0};
@@ -105,7 +112,10 @@ void beam_engine_leave(BeamEngine *engine)
     int detached;
     assert(engine->control_borrow); engine->control_borrow=0;
     --engine->freezes;
-    if(engine->worker_started) checked(pthread_cond_broadcast(&engine->wake));
+    if(engine->worker_started) {
+        checked(pthread_cond_broadcast(&engine->wake));
+        wake_one(engine); /* raw component tasks may have become runnable */
+    }
     detached=beam_engine_is_detached(engine);
     beam_engine_unlock(engine,engine->freeze);
     if(detached) beam_engine_release_detached(engine);
@@ -113,16 +123,26 @@ void beam_engine_leave(BeamEngine *engine)
 BeamEngineStatus beam_executor_init(BeamEngine *engine,unsigned worker_threads)
 {
     void *memory;
-    if(!worker_threads || beam_alloc_domain_allocate(engine->domain,worker_threads*sizeof(pthread_t),&memory)!=BEAM_ALLOC_OK)
+    if(!worker_threads || beam_alloc_domain_allocate(engine->domain,worker_threads*sizeof(BeamWorker),&memory)!=BEAM_ALLOC_OK)
         return BEAM_ENGINE_NO_MEMORY;
-    if(pthread_mutex_init(&engine->mutex,NULL)) { beam_release(engine->domain,memory); return BEAM_ENGINE_NO_MEMORY; }
-    if(pthread_cond_init(&engine->wake,NULL)) {
-        checked(pthread_mutex_destroy(&engine->mutex)); beam_release(engine->domain,memory); return BEAM_ENGINE_NO_MEMORY;
+    BeamWorker *workers=memory; memset(workers,0,worker_threads*sizeof(BeamWorker));
+    for(unsigned i=0;i<worker_threads;++i) workers[i].engine=engine; /* conditions start with each thread */
+    int ready=!pthread_mutex_init(&engine->mutex,NULL);
+    if(ready && pthread_cond_init(&engine->wake,NULL)) { checked(pthread_mutex_destroy(&engine->mutex)); ready=0; }
+    if(ready && pthread_cond_init(&engine->quiet,NULL)) {
+        checked(pthread_cond_destroy(&engine->wake)); checked(pthread_mutex_destroy(&engine->mutex)); ready=0;
     }
-    if(pthread_cond_init(&engine->quiet,NULL)) {
-        checked(pthread_cond_destroy(&engine->wake)); checked(pthread_mutex_destroy(&engine->mutex));
-        beam_release(engine->domain,memory); return BEAM_ENGINE_NO_MEMORY;
+    if(!ready) { beam_release(engine->domain,memory); return BEAM_ENGINE_NO_MEMORY; }
+    engine->timer_queue=-1; engine->next_deadline=UINT64_MAX;
+#if defined(__APPLE__)
+    /* Without the queue the timekeeper falls back to its condition variable. */
+    engine->timer_queue=kqueue();
+    if(engine->timer_queue>=0) {
+        struct kevent wake;
+        EV_SET(&wake,TIMEKEEPER_WAKE,EVFILT_USER,EV_ADD|EV_CLEAR,0,0,NULL);
+        if(kevent(engine->timer_queue,&wake,1,NULL,0,NULL)) { close(engine->timer_queue); engine->timer_queue=-1; }
     }
+#endif
     engine->workers=memory; engine->worker_count=worker_threads; engine->serial=worker_threads==1;
     engine->sync_ready=1; return BEAM_ENGINE_OK;
 }
@@ -131,10 +151,20 @@ void beam_executor_shutdown(BeamEngine *engine)
     if(!engine->sync_ready) return;
     assert(!engine->tasks && !engine->worlds);
     checked(pthread_mutex_lock(&engine->mutex));
-    engine->worker_stop=1;
+    engine->worker_stop=1; hint_work(engine);
     checked(pthread_cond_broadcast(&engine->wake));
+    for(unsigned i=0;i<engine->workers_started;++i) {
+        engine->workers[i].parked=0; signal_worker(engine,&engine->workers[i]);
+    }
+    engine->idle=NULL;
     checked(pthread_mutex_unlock(&engine->mutex));
-    for(unsigned i=0;i<engine->workers_started;++i) checked(pthread_join(engine->workers[i],NULL));
+    for(unsigned i=0;i<engine->workers_started;++i) checked(pthread_join(engine->workers[i].thread,NULL));
+    for(unsigned i=0;i<engine->workers_started;++i) checked(pthread_cond_destroy(&engine->workers[i].wake));
+    if(engine->timed) { beam_release(engine->domain,engine->timed); engine->timed=NULL; }
+    engine->timed_capacity=0;
+#if defined(__APPLE__)
+    if(engine->timer_queue>=0) { close(engine->timer_queue); engine->timer_queue=-1; }
+#endif
     checked(pthread_cond_destroy(&engine->quiet));
     checked(pthread_cond_destroy(&engine->wake));
     checked(pthread_mutex_destroy(&engine->mutex));
@@ -179,7 +209,7 @@ static int advance_idle_virtual_world(BeamWorld *world)
     if(!found || next<=world->virtual_monotonic_ns) return 0;
     BeamEngine *engine=world->engine;
     BeamEngineLock lock=beam_engine_lock(engine);
-    int alone=!engine->ready && engine->running==1;
+    int alone=!engine->ready && !engine->slotted && engine->running==1;
     beam_engine_unlock(engine,lock);
     if(!alone) return 0;
     world->virtual_monotonic_ns=next;
@@ -307,17 +337,78 @@ static void step(BeamTask *task)
     }
     beam_work_budget_release(owner);
 }
-/* --- Scheduling. The ready, timed and world lists are under the Engine mutex. */
-typedef enum { WORLD_IDLE, WORLD_TIMED, WORLD_READY } WorldState;
+/* --- Scheduling (RFD0002). The ready queue, handoff slots, deadline heap,
+ * virtual FIFO and idle stack are all under the Engine mutex. Nothing polls:
+ * a worker sleeps until someone gives it work, or, as the timekeeper, until
+ * the earliest deadline. */
+typedef enum { WORLD_IDLE, WORLD_TIMED, WORLD_VIRTUAL, WORLD_READY } WorldState;
 enum { SERIAL_QUANTUM=1, PARALLEL_QUANTUM=16 }; /* slices of up to 1024 reductions */
+enum { NOT_QUEUED, QUEUED_READY, QUEUED_SLOT };
+enum { HANDOFF_STREAK=8 }; /* handoffs in a row while the shared queue waits */
+/* The timekeeper wakes this long after the earliest deadline and releases
+ * every world due by then: one wakeup for a burst of deadlines, as Linux's
+ * default timer slack does for any sleep. */
+enum { TIMER_SLACK_NS=100000 };
+static _Thread_local BeamWorker *current_worker;
+
+/* Wakes a worker wherever it sleeps: its condition variable, or the timer
+ * queue if it is the Darwin timekeeper. */
+static void signal_worker(BeamEngine *engine,BeamWorker *worker)
+{
+#if defined(__APPLE__)
+    if(worker==engine->timekeeper && engine->timer_queue>=0) {
+        struct kevent trigger;
+        EV_SET(&trigger,TIMEKEEPER_WAKE,EVFILT_USER,0,NOTE_TRIGGER,0,NULL);
+       
+        if(kevent(engine->timer_queue,&trigger,1,NULL,0,NULL)) abort();
+        return;
+    }
+#endif
+    checked(pthread_cond_signal(&worker->wake));
+}
+/* Wakes one parked worker, unless one is already on its way: the woken worker
+ * wakes the next if it finds more work than it can take. */
+static void hint_work(BeamEngine *engine)
+{ __atomic_add_fetch(&engine->work_hint,1,__ATOMIC_RELEASE); }
+static void wake_one(BeamEngine *engine)
+{
+    hint_work(engine); /* a spinner takes it without a wakeup */
+    if(engine->waking || engine->spinning) return;
+    BeamWorker *worker=engine->idle;
+    if(worker) { engine->idle=worker->idle_next; worker->idle_next=NULL; worker->parked=0; }
+    else if(engine->timekeeper) worker=engine->timekeeper;
+    else return;
+    worker->signalled=1; engine->waking=1;
+    signal_worker(engine,worker);
+}
+static void push_ready(BeamEngine *engine,BeamWorld *world)
+{
+    hint_work(engine);
+    world->queued=QUEUED_READY; world->ready_next=NULL;
+    if(engine->ready_tail) engine->ready_tail->ready_next=world; else engine->ready=world;
+    engine->ready_tail=world;
+}
+static void unslot(BeamEngine *engine,BeamWorld *world)
+{
+    world->slot->next=NULL; world->slot=NULL; world->queued=NOT_QUEUED; --engine->slotted;
+}
+static void heap_remove(BeamEngine *,BeamWorld *);
 static void enqueue_locked(BeamEngine *engine,BeamWorld *world)
 {
     if(world->unlinked || world->queued) return;
     if(world->running) { world->woken=1; return; } /* its worker requeues it */
-    world->queued=1; world->ready_next=NULL;
-    if(engine->ready_tail) engine->ready_tail->ready_next=world; else engine->ready=world;
-    engine->ready_tail=world;
-    checked(pthread_cond_signal(&engine->wake));
+    /* Woken before its deadline: it runs now and finds its next deadline then. */
+    if(world->in_timed) heap_remove(engine,world);
+    BeamWorker *self=current_worker;
+    if(self && self->engine==engine) {
+        /* A world woken by the world this worker runs goes next on this
+         * worker: talking worlds share a core instead of waking another. */
+        BeamWorld *displaced=self->next;
+        if(displaced) { unslot(engine,displaced); push_ready(engine,displaced); wake_one(engine); }
+        self->next=world; world->slot=self; world->queued=QUEUED_SLOT; ++engine->slotted;
+        return;
+    }
+    push_ready(engine,world); wake_one(engine);
 }
 void beam_world_schedule(BeamWorld *world)
 {
@@ -331,21 +422,127 @@ static BeamWorld *pop_ready(BeamEngine *engine)
     BeamWorld *world=engine->ready;
     if(!world) return NULL;
     engine->ready=world->ready_next; if(!engine->ready) engine->ready_tail=NULL;
-    world->ready_next=NULL; world->queued=0; return world;
+    world->ready_next=NULL; world->queued=NOT_QUEUED; return world;
 }
-static void add_timed(BeamEngine *engine,BeamWorld *world)
+/* The handoff slot first, unless it has had its share while the shared queue waited. */
+static BeamWorld *take_work(BeamEngine *engine,BeamWorker *self)
 {
-    if(world->in_timed) return;
-    world->in_timed=1; world->timed_next=engine->timed; engine->timed=world;
-}
-static void flush_timed(BeamEngine *engine)
-{
-    BeamWorld *world=engine->timed; engine->timed=NULL;
-    while(world) {
-        BeamWorld *next=world->timed_next;
-        world->timed_next=NULL; world->in_timed=0; enqueue_locked(engine,world);
-        world=next;
+    BeamWorld *world=self->next;
+    if(world && (self->streak<HANDOFF_STREAK || !engine->ready)) {
+        unslot(engine,world); ++self->streak; return world;
     }
+    if(world) { unslot(engine,world); push_ready(engine,world); }
+    self->streak=0;
+    return pop_ready(engine);
+}
+/* --- The deadline heap: a binary min-heap of worlds by wake_at. */
+int beam_engine_reserve_world_locked(BeamEngine *engine)
+{
+    if(engine->timed_reserved==engine->timed_capacity) {
+        size_t capacity=engine->timed_capacity?engine->timed_capacity*2:16;
+        void *memory;
+        if(capacity>SIZE_MAX/sizeof(BeamWorld *) ||
+           beam_alloc_domain_allocate(engine->domain,capacity*sizeof(BeamWorld *),&memory)!=BEAM_ALLOC_OK) return 0;
+        if(engine->timed_count) memcpy(memory,engine->timed,engine->timed_count*sizeof(BeamWorld *));
+        if(engine->timed) beam_release(engine->domain,engine->timed);
+        engine->timed=memory; engine->timed_capacity=capacity;
+    }
+    ++engine->timed_reserved; return 1;
+}
+void beam_engine_unreserve_world_locked(BeamEngine *engine)
+{
+    if(!engine->timed_reserved) abort();
+    /* With no worlds left the heap goes too, so the Engine's memory balances. */
+    if(!--engine->timed_reserved && engine->timed) {
+        if(engine->timed_count) abort();
+        beam_release(engine->domain,engine->timed); engine->timed=NULL; engine->timed_capacity=0;
+    }
+}
+static void heap_set(BeamEngine *engine,size_t index,BeamWorld *world)
+{ engine->timed[index]=world; world->timed_index=index; }
+static void heap_up(BeamEngine *engine,size_t index)
+{
+    BeamWorld *world=engine->timed[index];
+    while(index) {
+        size_t parent=(index-1)/2;
+        if(engine->timed[parent]->wake_at<=world->wake_at) break;
+        heap_set(engine,index,engine->timed[parent]); index=parent;
+    }
+    heap_set(engine,index,world);
+}
+static void heap_down(BeamEngine *engine,size_t index)
+{
+    BeamWorld *world=engine->timed[index];
+    for(;;) {
+        size_t child=index*2+1;
+        if(child>=engine->timed_count) break;
+        if(child+1<engine->timed_count && engine->timed[child+1]->wake_at<engine->timed[child]->wake_at) ++child;
+        if(engine->timed[child]->wake_at>=world->wake_at) break;
+        heap_set(engine,index,engine->timed[child]); index=child;
+    }
+    heap_set(engine,index,world);
+}
+static void publish_deadline(BeamEngine *engine)
+{
+    __atomic_store_n(&engine->next_deadline,engine->timed_count?engine->timed[0]->wake_at:UINT64_MAX,__ATOMIC_RELEASE);
+}
+static void heap_remove(BeamEngine *engine,BeamWorld *world)
+{
+    size_t index=world->timed_index;
+    BeamWorld *last=engine->timed[--engine->timed_count];
+    world->in_timed=0;
+    if(last!=world) {
+        heap_set(engine,index,last);
+        heap_up(engine,index); heap_down(engine,last->timed_index);
+    }
+    publish_deadline(engine);
+}
+static void add_timed(BeamEngine *engine,BeamWorld *world,uint64_t wake_at)
+{
+    if(world->in_timed) abort();
+    if(engine->timed_count==engine->timed_capacity) abort(); /* reserved per world */
+    world->wake_at=wake_at; world->in_timed=1;
+    heap_set(engine,engine->timed_count++,world); heap_up(engine,world->timed_index);
+    publish_deadline(engine);
+    /* The timekeeper sleeps until the earliest deadline; tell it about an
+     * earlier one. Without a timekeeper, a parked worker becomes one. */
+    if(engine->timekeeper) {
+        if(wake_at<engine->timekeeper_until) signal_worker(engine,engine->timekeeper);
+    } else if(engine->idle) wake_one(engine);
+}
+/* Moves every world whose deadline has passed to the ready queue. */
+static void release_due(BeamEngine *engine)
+{
+    if(!engine->timed_count) return;
+    uint64_t now=beam_monotonic_ns();
+    size_t released=0;
+    while(engine->timed_count && engine->timed[0]->wake_at<=now) {
+        BeamWorld *world=engine->timed[0];
+        heap_remove(engine,world); push_ready(engine,world); ++released;
+    }
+    if(released>1) wake_one(engine); /* this worker takes one; others take the rest */
+}
+static void add_virtual(BeamEngine *engine,BeamWorld *world)
+{
+    if(world->in_virtual) return;
+    world->in_virtual=1; world->virtual_next=NULL;
+    if(engine->virtual_tail) engine->virtual_tail->virtual_next=world; else engine->virtual_head=world;
+    engine->virtual_tail=world;
+}
+/* Virtual time moves only while the whole Engine is idle: one waiting world at
+ * a time, when nothing is ready, slotted or running. */
+static int release_virtual(BeamEngine *engine)
+{
+    if(engine->ready || engine->slotted || engine->running) return 0;
+    while(engine->virtual_head) {
+        BeamWorld *world=engine->virtual_head;
+        engine->virtual_head=world->virtual_next; if(!engine->virtual_head) engine->virtual_tail=NULL;
+        world->virtual_next=NULL; world->in_virtual=0;
+        /* A message may have scheduled it meanwhile; it rejoins after running. */
+        if(world->queued || world->running) continue;
+        push_ready(engine,world); return 1;
+    }
+    return 0;
 }
 /* Engine mutex held: no worker can take the world after this. Returns whether
  * the caller frees it; a worker that already took it frees it instead. */
@@ -355,30 +552,50 @@ int beam_world_unlink_locked(BeamWorld *world)
     for(link=&engine->worlds;*link && *link!=world;link=&(*link)->next) {}
     if(!*link) abort();
     *link=world->next;
-    if(world->queued) {
+    if(world->queued==QUEUED_READY) {
         BeamWorld *previous=NULL;
         for(link=&engine->ready;*link!=world;link=&(*link)->ready_next) previous=*link;
         *link=world->ready_next; if(engine->ready_tail==world) engine->ready_tail=previous;
-        world->queued=0;
+        world->queued=NOT_QUEUED;
+    } else if(world->queued==QUEUED_SLOT) unslot(engine,world);
+    if(world->in_timed) heap_remove(engine,world);
+    if(world->in_virtual) {
+        BeamWorld *previous=NULL;
+        for(link=&engine->virtual_head;*link!=world;link=&(*link)->virtual_next) previous=*link;
+        *link=world->virtual_next; if(engine->virtual_tail==world) engine->virtual_tail=previous;
+        world->in_virtual=0;
     }
-    if(world->in_timed) {
-        for(link=&engine->timed;*link!=world;link=&(*link)->timed_next) {}
-        *link=world->timed_next; world->in_timed=0;
-    }
+    beam_engine_unreserve_world_locked(engine);
     world->unlinked=1;
     if(world->running) { world->orphan=1; return 0; }
     return 1;
 }
-static WorldState world_state(BeamWorld *world)
+/* World lock held. The earliest real deadline among its timers and the
+ * receive timeouts its processes wait on. */
+static int world_deadline(BeamWorld *world,uint64_t *out)
+{
+    int found=beam_timer_world_next_deadline(world,out);
+    for(BeamTask *task=world->tasks;task;task=task->next) {
+        BeamProcess *process=task->process;
+        if(task->status==BEAM_TASK_PENDING && process && process->waiting &&
+           (process->flags&F_INSLPQUEUE) && (!found || process->receive_deadline<*out)) {
+            *out=process->receive_deadline; found=1;
+        }
+    }
+    return found;
+}
+static WorldState world_state(BeamWorld *world,uint64_t *wake_at)
 {
     if(world->phase==BEAM_WORLD_STOPPING || beam_world_inbox_pending(world)) return WORLD_READY;
     if(runnable(world->tasks,world->cursor)) return WORLD_READY;
-    if(world->timers || sleeps_until_deadline(world->tasks)) return WORLD_TIMED;
-    return WORLD_IDLE;
+    if(!world->timers && !sleeps_until_deadline(world->tasks)) return WORLD_IDLE;
+    /* Manual virtual time moves only on advance_time, which schedules the world. */
+    if(world->virtual_time) return world->virtual_auto_advance?WORLD_VIRTUAL:WORLD_IDLE;
+    return world_deadline(world,wake_at)?WORLD_TIMED:WORLD_IDLE;
 }
 /* World lock held. Runs up to a quantum of slices, round-robin over its tasks,
  * and yields early when host control is waiting for the lock. */
-static WorldState run_world(BeamEngine *engine,BeamWorld *world)
+static WorldState run_world(BeamEngine *engine,BeamWorld *world,uint64_t *wake_at)
 {
     unsigned quantum=engine->serial?SERIAL_QUANTUM:PARALLEL_QUANTUM;
     beam_world_drain_inbox(world);
@@ -394,7 +611,7 @@ static WorldState run_world(BeamEngine *engine,BeamWorld *world)
         step(task); ++slice;
         if(__atomic_load_n(&world->host_waiting,__ATOMIC_ACQUIRE)) break;
     }
-    return world_state(world);
+    return world_state(world,wake_at);
 }
 /* Engine mutex held on entry and exit. In a serial Engine the world lock is
  * that mutex, so the world runs without letting go of it. */
@@ -404,9 +621,14 @@ static void run(BeamEngine *engine,BeamWorld *world)
     BeamEngineLock held={NULL,1};
     if(!engine->serial) {
         beam_engine_unlock(engine,held);
+        /* Host control first. A world it is waiting for ended its quantum
+         * early; retaking the lock now would win against the host every time,
+         * since mutexes are not fair. The host holds it only for an operation. */
+        while(__atomic_load_n(&world->host_waiting,__ATOMIC_ACQUIRE)) sched_yield();
         checked(pthread_mutex_lock(&world->mutex));
     }
-    WorldState state=world->orphan?WORLD_IDLE:run_world(engine,world);
+    uint64_t wake_at=0;
+    WorldState state=world->orphan?WORLD_IDLE:run_world(engine,world,&wake_at);
     if(!engine->serial) {
         checked(pthread_mutex_unlock(&world->mutex));
         held=beam_engine_lock(engine);
@@ -415,8 +637,15 @@ static void run(BeamEngine *engine,BeamWorld *world)
     if(engine->freezes && !engine->running) checked(pthread_cond_broadcast(&engine->quiet));
     if(world->orphan) { beam_world_destroy_locked(world); return; }
     int woken=world->woken; world->woken=0;
-    if(state==WORLD_READY || woken) enqueue_locked(engine,world);
-    else if(state==WORLD_TIMED) add_timed(engine,world);
+    if(state==WORLD_READY || woken) {
+        /* Back of the shared queue, not this worker's slot: a world that used
+         * its quantum doesn't get another ahead of everyone else. */
+        int others=engine->ready!=NULL;
+        push_ready(engine,world);
+        if(others) wake_one(engine);
+    }
+    else if(state==WORLD_TIMED) add_timed(engine,world,wake_at);
+    else if(state==WORLD_VIRTUAL) add_virtual(engine,world);
 }
 /* Raw component tasks belong to no world; they run under the Engine mutex. */
 static int step_raw(BeamEngine *engine)
@@ -426,55 +655,115 @@ static int step_raw(BeamEngine *engine)
     engine->cursor=task->next?task->next:engine->tasks;
     step(task); return 1;
 }
-static int poll_due(uint64_t *next_poll)
+/* The earliest deadline a raw task waits on; only component tests use them. */
+static int raw_deadline(const BeamEngine *engine,uint64_t *out)
 {
-    struct timespec now;
-    if(clock_gettime(CLOCK_MONOTONIC,&now)) return 1;
-    uint64_t ms=(uint64_t)now.tv_sec*1000u+(uint64_t)now.tv_nsec/1000000u;
-    if(ms<*next_poll) return 0;
-    *next_poll=ms+1; return 1;
+    int found=0;
+    for(const BeamTask *task=engine->tasks;task;task=task->next)
+        if(task->status==BEAM_TASK_PENDING && task->process->waiting && (task->process->flags&F_INSLPQUEUE) &&
+           (!found || task->process->receive_deadline<*out)) { *out=task->process->receive_deadline; found=1; }
+    return found;
 }
-/* Nothing is ready. One worker sleeps a millisecond for the timed worlds and
- * raw tasks, as the single worker always did; the rest wait for work. */
-static void idle(BeamEngine *engine,uint64_t *next_poll)
+enum { SPIN_NS=10000, MAX_SPINNERS=1 };
+static inline void cpu_relax(void)
 {
-    int raw_timed=sleeps_until_deadline(engine->tasks);
-    if((!engine->timed && !raw_timed) || engine->timekeeper) {
-        checked(pthread_cond_wait(&engine->wake,&engine->mutex)); return;
+#if defined(__aarch64__)
+    __asm__ __volatile__("yield");
+#elif defined(__x86_64__) || defined(__i386__)
+    __builtin_ia32_pause();
+#endif
+}
+/* Engine mutex held on entry and exit. One worker at a time watches for new
+ * work for up to SPIN_NS without the mutex, so work that follows within
+ * microseconds (a host's next call) costs no wakeup. Deadlines are the
+ * timekeeper's. Returns whether work arrived, checked again under the mutex:
+ * work queued as the spin ended saw a spinner and woke nobody. */
+static int spin(BeamEngine *engine)
+{
+    if(engine->spinning>=MAX_SPINNERS) return 0;
+    unsigned hint=__atomic_load_n(&engine->work_hint,__ATOMIC_ACQUIRE);
+    ++engine->spinning;
+    checked(pthread_mutex_unlock(&engine->mutex));
+    uint64_t start=beam_monotonic_ns(),now=start;
+    while(now-start<SPIN_NS && __atomic_load_n(&engine->work_hint,__ATOMIC_ACQUIRE)==hint) {
+        for(int i=0;i<16;++i) cpu_relax();
+        now=beam_monotonic_ns();
     }
-    struct timespec until;
-    if(clock_gettime(CLOCK_REALTIME,&until)) {
-        for(BeamTask *pending=engine->tasks;pending;pending=pending->next)
-            if(pending->status==BEAM_TASK_PENDING && (pending->process->flags&F_INSLPQUEUE)) {
-                pending->process->status=BEAM_PROCESS_ENVIRONMENT; pending->process->waiting=0;
+    checked(pthread_mutex_lock(&engine->mutex));
+    --engine->spinning;
+    return __atomic_load_n(&engine->work_hint,__ATOMIC_ACQUIRE)!=hint;
+}
+/* Nothing to run. With deadlines pending and no timekeeper, this worker sleeps
+ * until the earliest; otherwise it parks until someone gives it work. */
+static void park(BeamEngine *engine,BeamWorker *self)
+{
+    uint64_t until=UINT64_MAX,raw=0;
+    if(engine->timed_count) until=engine->timed[0]->wake_at;
+    if(raw_deadline(engine,&raw) && raw<until) until=raw;
+    if(until<UINT64_MAX-TIMER_SLACK_NS) until+=TIMER_SLACK_NS;
+    if(until!=UINT64_MAX && !engine->timekeeper) {
+        engine->timekeeper=self; engine->timekeeper_until=until;
+#if defined(__APPLE__)
+        if(engine->timer_queue>=0) {
+            uint64_t now=beam_monotonic_ns();
+            if(now<until) {
+                struct kevent deadline,event;
+                EV_SET(&deadline,TIMEKEEPER_DEADLINE,EVFILT_TIMER,EV_ADD|EV_ONESHOT,
+                       NOTE_CRITICAL|NOTE_NSECONDS,(intptr_t)(until-now),NULL);
+                checked(pthread_mutex_unlock(&engine->mutex));
+                /* A wake posted meanwhile stays pending on the queue: none is lost. */
+                int events=kevent(engine->timer_queue,&deadline,1,&event,1,NULL);
+                checked(pthread_mutex_lock(&engine->mutex));
+                if(events<0 && errno!=EINTR) abort();
             }
-        *next_poll=0; return;
+        } else
+#endif
+        beam_cond_wait_until(&self->wake,&engine->mutex,until);
+        if(engine->timekeeper==self) engine->timekeeper=NULL;
+        return;
     }
-    until.tv_nsec+=1000000;
-    if(until.tv_nsec>=1000000000) { ++until.tv_sec; until.tv_nsec-=1000000000; }
-    engine->timekeeper=1;
-    int result=pthread_cond_timedwait(&engine->wake,&engine->mutex,&until);
-    if(result!=ETIMEDOUT) checked(result);
-    engine->timekeeper=0; *next_poll=0;
+    self->parked=1; self->idle_next=engine->idle; engine->idle=self;
+    while(self->parked && !engine->worker_stop) checked(pthread_cond_wait(&self->wake,&engine->mutex));
 }
 static void *worker_main(void *context)
 {
-    BeamEngine *engine=context; uint64_t next_poll=0;
+    BeamWorker *self=context; BeamEngine *engine=self->engine;
+    current_worker=self;
     BeamEngineLock lock=beam_engine_lock(engine);
     while(!engine->worker_stop) {
         if(engine->freezes) { checked(pthread_cond_wait(&engine->wake,&engine->mutex)); continue; }
-        if(engine->timed && poll_due(&next_poll)) flush_timed(engine);
-        BeamWorld *world=NULL;
-        if(!step_raw(engine) && !(world=pop_ready(engine))) { idle(engine,&next_poll); continue; }
-        if(world) run(engine,world);
-        if(engine->serial || !world) {
+        release_due(engine);
+        BeamWorld *world=take_work(engine,self);
+        if(!world && release_virtual(engine)) world=pop_ready(engine);
+        if(self->signalled) {
+            /* The wakeup that was on its way has arrived. */
+            self->signalled=0; engine->waking=0;
+        }
+        /* Pass the work on if there's more than this worker takes. */
+        if(world && engine->ready) wake_one(engine);
+        if(world) {
+            run(engine,world);
+            if(engine->serial) {
+                /* The serial world lock is this mutex: let host control in
+                 * between bounded chunks, as the single worker always did. */
+                beam_engine_unlock(engine,lock); sched_yield(); lock=beam_engine_lock(engine);
+            }
+            continue;
+        }
+        if(step_raw(engine)) {
             /* No task/process pointer is used across this unlocked dispatch boundary.
              * Host cancellation/removal can now retire it physically. */
             beam_engine_unlock(engine,lock);
             sched_yield(); /* host control gets an opportunity between bounded chunks */
             lock=beam_engine_lock(engine);
+            continue;
         }
+        /* Spin first: work that arrives within microseconds costs no wakeup.
+         * Park only when a spin saw nothing. */
+        if(spin(engine)) continue;
+        park(engine,self);
     }
+    current_worker=NULL;
     beam_engine_unlock(engine,lock); return NULL;
 }
 /* Engine mutex held. Workers start with the first task, as the single lazy
@@ -482,9 +771,12 @@ static void *worker_main(void *context)
 static int start_workers(BeamEngine *engine)
 {
     if(engine->worker_started) return 1;
-    while(engine->workers_started<engine->worker_count &&
-          !pthread_create(&engine->workers[engine->workers_started],NULL,worker_main,engine))
+    while(engine->workers_started<engine->worker_count) {
+        BeamWorker *worker=&engine->workers[engine->workers_started];
+        if(beam_cond_init_monotonic(&worker->wake)) break;
+        if(pthread_create(&worker->thread,NULL,worker_main,worker)) { checked(pthread_cond_destroy(&worker->wake)); break; }
         ++engine->workers_started;
+    }
     if(!engine->workers_started) return 0;
     engine->worker_started=1; return 1;
 }
@@ -524,7 +816,7 @@ static BeamEngineStatus create_locked(BeamEngine *engine,const BeamCodeEntry *en
         beam_world_schedule(task->world);
     } else {
         task->next=engine->tasks; engine->tasks=task;
-        checked(pthread_cond_signal(&engine->wake));
+        wake_one(engine);
     }
     *out=task; return BEAM_ENGINE_OK;
 }

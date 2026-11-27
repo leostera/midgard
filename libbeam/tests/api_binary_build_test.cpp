@@ -40,7 +40,10 @@ int main(int argc,char** argv) {
         auto badarg=take(b.call("binary_construct_slice","utf8",view(input))); failure(badarg,ErrorCode::exception,"guest exception");
         Bytes maximum(65536,0x31); auto oversized=take(b.call("binary_construct_slice","decorate",view(maximum)));
         failure(oversized,ErrorCode::limit,"transport limit exceeded");
-        reclaim(a); CHECK(std::get<Error>(loop.wait_until(deadline())).code==ErrorCode::cancelled);
+        // The loop runs on its own worker meanwhile, so it can spend its work
+        // limit before the stop lands; either way it never completes.
+        reclaim(a); { const auto code=std::get<Error>(loop.wait_until(deadline())).code;
+                      CHECK(code==ErrorCode::cancelled || code==ErrorCode::work_limit); }
         auto after=take(b.call("binary_construct_slice","decorate",view(input))); CHECK(take(after.wait_until(deadline()))==expected);
         auto replacement=take(engine.create_isolate()); CHECK(!replacement.load_module(view(code)));
         auto fresh=take(replacement.start("binary_construct_slice","append",view(input))); auto appended=input; appended.push_back(33);

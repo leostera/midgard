@@ -1,7 +1,7 @@
 # RFD0002 - Event-driven scheduling
 
 - Feature Name: `event-driven-scheduling`
-- Status: Discussion
+- Status: Phase 1 implemented
 - Author: Leandro Ostera
 - Start Date: 2026-11-27
 - Updated: 2026-11-27
@@ -110,14 +110,24 @@ Virtual time doesn't follow the real clock:
 
 **Timekeeper.** A worker that parks while the heap is non-empty, and finds no
 other timekeeper, becomes the timekeeper. It sleeps until the heap's top
-`wake_at` instead of indefinitely. Its condition variable uses
-`CLOCK_MONOTONIC`: `pthread_condattr_setclock` on Linux, and
-`pthread_cond_timedwait_relative_np` on Darwin, which lacks it. Inserting a
-deadline earlier than the timekeeper's wakes the timekeeper. Without a
-timekeeper, it wakes an idle worker to become one. A worker between worlds
-also releases due worlds itself when the heap's top is due. It only reads the
-clock while the heap is non-empty. Raw component tasks, which belong to no
-world, keep their per-task scan; only tests use them.
+`wake_at` plus a 100 µs slack, then releases every world due by then, so a
+burst of deadlines costs one wakeup. Linux applies the same slack to any
+sleep by default. Inserting a deadline earlier than the timekeeper's wakes
+the timekeeper. Without a timekeeper, it wakes an idle worker to become one.
+A worker between worlds also releases due worlds itself when the heap's top
+is due. It only reads the clock while the heap is non-empty. Raw component
+tasks, which belong to no world, keep their per-task scan; only tests use
+them.
+
+On Linux the timekeeper waits on its condition variable, set to
+`CLOCK_MONOTONIC` with `pthread_condattr_setclock`. Darwin coalesces every
+ordinary timed wait (condition variables, `nanosleep`, `mach_wait_until`,
+plain `kevent` timeouts), and at any QoS. In Low Power Mode a 10 ms sleep
+woke 3 ms late on average and up to 5 ms late. So on Darwin the timekeeper
+sleeps in `kevent` on an Engine-owned kqueue instead. A one-shot
+`EVFILT_TIMER` with `NOTE_CRITICAL` fires within tens of microseconds, and an
+`EVFILT_USER` event wakes it early. That event stays pending until consumed,
+so a wakeup posted before the timekeeper sleeps is never lost.
 
 **Targeted wakeups.** Each worker has a `BeamWorker` record with a condition
 variable, its idle link and its `next` slot. Parked workers form a LIFO stack,
@@ -128,6 +138,22 @@ flight (`engine->waking`). The woken worker clears `waking` once it takes a
 world, and wakes the next parked worker if more work is queued. So a burst
 ramps up one worker at a time, and no syscall is made for a worker that is
 already awake.
+
+**Spinning.** Before parking, one worker at a time spins for up to 10 µs
+without the Engine mutex. It watches `work_hint`, an atomic counter bumped
+whenever work is queued. While it spins, nobody pays for a wakeup: a host
+that submits its next call within microseconds hands it straight to the
+spinner, as OTP's schedulers do. After the spin, the worker checks the hint
+again under the mutex. Work queued just as the spin ended saw a spinner and
+woke nobody, so it must not be missed. Measured, a second spinner and longer
+spins cost more idle CPU than they saved. Turning spinning off made timers
+cost more, since each burst then paid for wakeups instead.
+
+**Host control first.** A world that a host is waiting to lock ends its
+quantum early (`host_waiting`, as RFD0001 set out). Mutexes aren't fair, so
+a worker that put the world back and immediately took it again would win
+against the host every time. A worker doesn't lock a world while
+`host_waiting` is set. The host holds the world only for one operation.
 
 **Handoff.** When a worker makes another world ready (a message, a bound
 send, a spawn result), that world goes into the worker's own `next` slot, and
@@ -170,9 +196,11 @@ Engine.
 ## Rollout
 
 1. Host waits (`beam_call_wait`, `beam_reclamation_wait`, `settled`).
-2. The deadline heap and the timekeeper, replacing the 1 ms poll.
-3. Per-worker condition variables, the idle stack and the handoff slot.
-4. Measure. Phase 2 only if the Engine mutex still limits the goals.
+2. Per-worker condition variables, the idle stack, spinning and the handoff
+   slot, plus the deadline heap and the timekeeper, replacing the 1 ms poll.
+   They landed together, because the timekeeper sleeps on its worker's
+   condition variable.
+3. Measure. Phase 2 only if the Engine mutex still limits the goals.
 
 Each step is its own commit, with its benchmark numbers in the message.
 

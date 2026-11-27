@@ -275,6 +275,11 @@ BeamWorldStatus beam_world_create_with_overrides(BeamEngine *engine,const BeamRe
     if(beam_alloc_domain_allocate(engine->domain,sizeof(*world),&memory)!=BEAM_ALLOC_OK) {
         beam_engine_unlock(engine,lock); beam_engine_unlock(engine,serial); return BEAM_WORLD_NO_MEMORY;
     }
+    /* Its place in the deadline heap, so scheduling it never allocates. */
+    if(!beam_engine_reserve_world_locked(engine)) {
+        beam_release(engine->domain,memory);
+        beam_engine_unlock(engine,lock); beam_engine_unlock(engine,serial); return BEAM_WORLD_NO_MEMORY;
+    }
     world=memory; memset(world,0,sizeof(*world)); world->engine=engine; world->limits=limits;
     if(overrides && overrides->has_virtual_time) {
         world->virtual_time=1;
@@ -282,6 +287,7 @@ BeamWorldStatus beam_world_create_with_overrides(BeamEngine *engine,const BeamRe
         world->virtual_epoch_ns=overrides->virtual_epoch_ms*UINT64_C(1000000);
     }
     if(beam_alloc_scope_init(engine->domain,&world->domain,limits.memory_bytes)!=BEAM_ALLOC_OK) {
+        beam_engine_unreserve_world_locked(engine);
         beam_release(engine->domain,world); beam_engine_unlock(engine,lock); beam_engine_unlock(engine,serial);
         return BEAM_WORLD_RESOURCE_LIMIT;
     }
@@ -293,6 +299,7 @@ BeamWorldStatus beam_world_create_with_overrides(BeamEngine *engine,const BeamRe
     }
     if(!mutex_ready) {
         lock=beam_engine_lock(engine);
+        beam_engine_unreserve_world_locked(engine);
         if(beam_alloc_domain_destroy(&world->domain)!=BEAM_ALLOC_OK) abort();
         beam_release(engine->domain,world); beam_engine_unlock(engine,lock); beam_engine_unlock(engine,serial);
         return BEAM_WORLD_NO_MEMORY;
@@ -305,6 +312,7 @@ BeamWorldStatus beam_world_create_with_overrides(BeamEngine *engine,const BeamRe
         BeamWorldStatus result=memory_status(world,code_status(status));
         if(world->space && beam_code_space_destroy(world->space)!=BEAM_CODE_OK) abort();
         lock=beam_engine_lock(engine);
+        beam_engine_unreserve_world_locked(engine);
         if(world->inbox) inbox_release_locked(engine,world->inbox);
         if(beam_alloc_domain_destroy(&world->domain)!=BEAM_ALLOC_OK) abort();
         if(pthread_cond_destroy(&world->settled)) abort();
