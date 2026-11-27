@@ -6,7 +6,7 @@
 #include "time_unit.h"
 #include <time.h>
 
-int lb_world_clock_ns(const LbWorld *world,int realtime,uint64_t *out)
+int beam_world_clock_ns(const BeamWorld *world,int realtime,uint64_t *out)
 {
     if(!out) return 0;
     if(world && world->virtual_time) {
@@ -21,8 +21,8 @@ int lb_world_clock_ns(const LbWorld *world,int realtime,uint64_t *out)
     struct timespec now;
     clockid_t clock=realtime?CLOCK_REALTIME:CLOCK_MONOTONIC;
     if(clock_gettime(clock,&now) || now.tv_sec<0 || now.tv_nsec<0 ||
-       (uint64_t)now.tv_nsec>=LB_NATIVE_TIME_UNITS_PER_SECOND ||
-       (uint64_t)now.tv_sec>(UINT64_MAX-(uint64_t)now.tv_nsec)/LB_NATIVE_TIME_UNITS_PER_SECOND) return 0;
-    *out=(uint64_t)now.tv_sec*LB_NATIVE_TIME_UNITS_PER_SECOND+(uint64_t)now.tv_nsec;
+       (uint64_t)now.tv_nsec>=BEAM_NATIVE_TIME_UNITS_PER_SECOND ||
+       (uint64_t)now.tv_sec>(UINT64_MAX-(uint64_t)now.tv_nsec)/BEAM_NATIVE_TIME_UNITS_PER_SECOND) return 0;
+    *out=(uint64_t)now.tv_sec*BEAM_NATIVE_TIME_UNITS_PER_SECOND+(uint64_t)now.tv_nsec;
     return 1;
 }

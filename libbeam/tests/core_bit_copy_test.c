@@ -35,7 +35,7 @@ static void offsets(void)
         for(so=0;so<16;++so) for(d=0;d<16;++d) for(n=0;n<=257;++n) {
             fill(actual,sizeof(actual),(unsigned)(91+pattern)); memcpy(expected,actual,sizeof(actual));
             oracle(source,so,expected,d,n);
-            CHECK(lb_bits_copy(source,sizeof(source),so,actual,sizeof(actual),d,n));
+            CHECK(beam_bits_copy(source,sizeof(source),so,actual,sizeof(actual),d,n));
             CHECK(!memcmp(actual,expected,sizeof(actual)) && !memcmp(source,saved,sizeof(source)));
         }
     }
@@ -43,9 +43,9 @@ static void offsets(void)
     {
         size_t size=65539; unsigned char *s=malloc(size),*a=malloc(size),*e=malloc(size);
         CHECK(s && a && e); fill(s,size,71); fill(a,size,99); memcpy(e,a,size);
-        oracle(s,11,e,9,65536*8); CHECK(lb_bits_copy(s,size,11,a,size,9,65536*8));
+        oracle(s,11,e,9,65536*8); CHECK(beam_bits_copy(s,size,11,a,size,9,65536*8));
         CHECK(!memcmp(a,e,size));
-        CHECK(lb_bits_copy(s,size,0,a,size,0,size*8) && !memcmp(a,s,size));
+        CHECK(beam_bits_copy(s,size,0,a,size,0,size*8) && !memcmp(a,s,size));
         free(e); free(a); free(s);
     }
 }
@@ -54,25 +54,25 @@ static void refused(void)
     unsigned char data[32],saved[32],other[32],other_saved[32];
     fill(data,sizeof(data),39); memcpy(saved,data,sizeof(data));
     fill(other,sizeof(other),87); memcpy(other_saved,other,sizeof(other));
-    CHECK(lb_bits_copy(NULL,0,0,NULL,0,0,0));
-    CHECK(!lb_bits_copy(NULL,1,0,data,sizeof(data),0,1));
-    CHECK(!lb_bits_copy(data,sizeof(data),0,NULL,1,0,1));
-    CHECK(!lb_bits_copy(data,sizeof(data),0,other,sizeof(other),SIZE_MAX,1));
-    CHECK(!lb_bits_copy(data,sizeof(data),SIZE_MAX,other,sizeof(other),0,1));
-    CHECK(!lb_bits_copy(other,sizeof(other),0,data,sizeof(data),0,SIZE_MAX));
-    CHECK(!lb_bits_copy(other,SIZE_MAX,0,data,sizeof(data),0,1));
-    CHECK(!lb_bits_copy(other,sizeof(other),0,data,SIZE_MAX,0,1));
-    CHECK(!lb_bits_copy(other,sizeof(other),256,data,sizeof(data),0,1));
-    CHECK(!lb_bits_copy(other,sizeof(other),0,data,sizeof(data),256,1));
-    CHECK(!lb_bits_copy(other,sizeof(other),257,data,sizeof(data),0,0));
-    CHECK(lb_bits_copy(data,sizeof(data),0,data,sizeof(data),0,8));
-    CHECK(!lb_bits_copy(data,sizeof(data),0,data,sizeof(data),1,2));
-    CHECK(!lb_bits_copy(data,sizeof(data),0,data,sizeof(data),8,9));
-    CHECK(!lb_bits_copy(data,sizeof(data),8,data,sizeof(data),0,9));
+    CHECK(beam_bits_copy(NULL,0,0,NULL,0,0,0));
+    CHECK(!beam_bits_copy(NULL,1,0,data,sizeof(data),0,1));
+    CHECK(!beam_bits_copy(data,sizeof(data),0,NULL,1,0,1));
+    CHECK(!beam_bits_copy(data,sizeof(data),0,other,sizeof(other),SIZE_MAX,1));
+    CHECK(!beam_bits_copy(data,sizeof(data),SIZE_MAX,other,sizeof(other),0,1));
+    CHECK(!beam_bits_copy(other,sizeof(other),0,data,sizeof(data),0,SIZE_MAX));
+    CHECK(!beam_bits_copy(other,SIZE_MAX,0,data,sizeof(data),0,1));
+    CHECK(!beam_bits_copy(other,sizeof(other),0,data,SIZE_MAX,0,1));
+    CHECK(!beam_bits_copy(other,sizeof(other),256,data,sizeof(data),0,1));
+    CHECK(!beam_bits_copy(other,sizeof(other),0,data,sizeof(data),256,1));
+    CHECK(!beam_bits_copy(other,sizeof(other),257,data,sizeof(data),0,0));
+    CHECK(beam_bits_copy(data,sizeof(data),0,data,sizeof(data),0,8));
+    CHECK(!beam_bits_copy(data,sizeof(data),0,data,sizeof(data),1,2));
+    CHECK(!beam_bits_copy(data,sizeof(data),0,data,sizeof(data),8,9));
+    CHECK(!beam_bits_copy(data,sizeof(data),8,data,sizeof(data),0,9));
     CHECK(!memcmp(data,saved,sizeof(data)) && !memcmp(other,other_saved,sizeof(other)));
     /* Disjoint byte intervals in the same allocation are permitted. */
-    CHECK(lb_bits_copy(data,sizeof(data),0,data,sizeof(data),8,8)); CHECK(data[1]==saved[0]);
-    CHECK(lb_bits_copy(data,sizeof(data),256,data,sizeof(data),256,0));
+    CHECK(beam_bits_copy(data,sizeof(data),0,data,sizeof(data),8,8)); CHECK(data[1]==saved[0]);
+    CHECK(beam_bits_copy(data,sizeof(data),256,data,sizeof(data),256,0));
 }
 static void shared_case(size_t source,size_t destination,size_t bits)
 {
@@ -82,7 +82,7 @@ static void shared_case(size_t source,size_t destination,size_t bits)
     fill(data,sizeof(data),(unsigned)(source+destination+bits));
     memcpy(saved,data,sizeof(data)); memcpy(expected,data,sizeof(data));
     if(allowed) oracle(saved,source,expected,destination,bits);
-    CHECK(lb_bits_copy(data+sb,sizeof(data)-sb,source-sb*8,
+    CHECK(beam_bits_copy(data+sb,sizeof(data)-sb,source-sb*8,
                        data+db,sizeof(data)-db,destination-db*8,bits)==allowed);
     CHECK(!memcmp(data,expected,sizeof(data)));
 }
@@ -105,10 +105,10 @@ static void shared_storage(void)
         CHECK(data && saved && expected); fill(data,bytes,13);
         memcpy(saved,data,bytes); memcpy(expected,data,bytes);
         oracle(saved,offset,expected,offset+bits,bits);
-        CHECK(lb_bits_copy(data,bytes,offset,data,bytes,offset+bits,bits) && !memcmp(data,expected,bytes));
+        CHECK(beam_bits_copy(data,bytes,offset,data,bytes,offset+bits,bits) && !memcmp(data,expected,bytes));
         memcpy(data,saved,bytes); memcpy(expected,saved,bytes);
         oracle(saved,offset+bits,expected,offset,bits);
-        CHECK(lb_bits_copy(data,bytes,offset+bits,data,bytes,offset,bits) && !memcmp(data,expected,bytes));
+        CHECK(beam_bits_copy(data,bytes,offset+bits,data,bytes,offset,bits) && !memcmp(data,expected,bytes));
         free(expected); free(saved); free(data);
     }
 }
@@ -127,7 +127,7 @@ static void guard_pages(void)
         unsigned char expected[40];
         fill(s,sb,187); fill(out,db,85); memcpy(expected,out,db);
         oracle(s,so,expected,d,n);
-        CHECK(lb_bits_copy(s,sb,so,out,db,d,n));
+        CHECK(beam_bits_copy(s,sb,so,out,db,d,n));
         CHECK(!memcmp(out,expected,db));
     }
     CHECK(!munmap(source,(size_t)page*3) && !munmap(destination,(size_t)page*3));

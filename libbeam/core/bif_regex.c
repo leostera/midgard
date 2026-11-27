@@ -6,25 +6,25 @@
 #include "binary.h"
 #include "work_budget.h"
 
-static Eterm badarg(LbProcess *p)
+static Eterm badarg(BeamProcess *p)
 {
-    p->freason=LB_EXC_BADARG;
+    p->freason=BEAM_EXC_BADARG;
     return THE_NON_VALUE;
 }
 
-static int charge(LbProcess *p,size_t units)
+static int charge(BeamProcess *p,size_t units)
 {
-    if(!lb_work_domain_charge(p->entry_module->space->domain,(uint64_t)units)) {
-        p->status=LB_PROCESS_WORK_LIMIT;
+    if(!beam_work_domain_charge(p->entry_module->space->domain,(uint64_t)units)) {
+        p->status=BEAM_PROCESS_WORK_LIMIT;
         return 0;
     }
     p->last_native_cost+=(uint64_t)units;
     return 1;
 }
 
-static int binary_view(Eterm term,LbBitstringView *view,const unsigned char **bytes,size_t *length)
+static int binary_view(Eterm term,BeamBitstringView *view,const unsigned char **bytes,size_t *length)
 {
-    if(!lb_bitstring_view(term,view) || view->bit_size%8 || view->bit_offset%8) return 0;
+    if(!beam_bitstring_view(term,view) || view->bit_size%8 || view->bit_offset%8) return 0;
     *bytes=view->data+view->bit_offset/8;
     *length=view->bit_size/8;
     return 1;
@@ -32,7 +32,7 @@ static int binary_view(Eterm term,LbBitstringView *view,const unsigned char **by
 
 static int pattern_kind(Eterm source)
 {
-    LbBitstringView view;
+    BeamBitstringView view;
     const unsigned char *bytes;
     size_t length;
     static const unsigned char uppercase[]="\\A[A-Z]+\\z";
@@ -59,25 +59,25 @@ static int supported_options(Eterm options)
     return 1;
 }
 
-Eterm lb_bif_re_import_1(LbProcess *p,Eterm *args,const BeamInstr *pc)
+Eterm beam_bif_re_import_1(BeamProcess *p,Eterm *args,const BeamInstr *pc)
 {
     (void)pc;
     p->last_native_cost=0;
-    if(args!=p->reg) { p->status=LB_PROCESS_INVALID; return THE_NON_VALUE; }
+    if(args!=p->reg) { p->status=BEAM_PROCESS_INVALID; return THE_NON_VALUE; }
     if(!charge(p,1)) return THE_NON_VALUE;
     Eterm exported=args[0];
     if(!is_tuple(exported) || arityval(*tuple_val(exported))!=5 ||
        tuple_val(exported)[1]!=am_re_exported_pattern) return badarg(p);
     Eterm source=tuple_val(exported)[3];
     int kind=pattern_kind(source);
-    if(!kind) { p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE; }
+    if(!kind) { p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE; }
     Eterm options=tuple_val(exported)[4];
     size_t need,before=p->collections;
-    if(!lb_size_add(6,p->heap_reserved,&need)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
-    if(!lb_heap_reserve(p,need,MAX_REG)) {
-        LbAllocStatus status=lb_alloc_domain_failure(p->entry_module->space->domain);
-        p->status=status==LB_ALLOC_WORK_LIMIT?LB_PROCESS_WORK_LIMIT:
-            status==LB_ALLOC_NO_MEMORY?LB_PROCESS_NO_MEMORY:LB_PROCESS_LIMIT;
+    if(!beam_size_add(6,p->heap_reserved,&need)) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
+    if(!beam_heap_reserve(p,need,MAX_REG)) {
+        BeamAllocStatus status=beam_alloc_domain_failure(p->entry_module->space->domain);
+        p->status=status==BEAM_ALLOC_WORK_LIMIT?BEAM_PROCESS_WORK_LIMIT:
+            status==BEAM_ALLOC_NO_MEMORY?BEAM_PROCESS_NO_MEMORY:BEAM_PROCESS_LIMIT;
         return THE_NON_VALUE;
     }
     if(p->collections!=before) p->last_native_cost+=p->last_gc_cost;
@@ -90,42 +90,42 @@ Eterm lb_bif_re_import_1(LbProcess *p,Eterm *args,const BeamInstr *pc)
     return result;
 }
 
-Eterm lb_bif_re_version_0(LbProcess *p,Eterm *args,const BeamInstr *pc)
+Eterm beam_bif_re_version_0(BeamProcess *p,Eterm *args,const BeamInstr *pc)
 {
     (void)pc;
     /* Distinguish this bounded recognizer from the PCRE engine that produced
      * the artifact's exported patterns; Regex then recompiles from source. */
     static const unsigned char version[]="libbeam-regex-subset/1";
     size_t bits=sizeof(version)-1,words,need,before=p->collections;
-    if(args!=p->reg) { p->status=LB_PROCESS_INVALID; return THE_NON_VALUE; }
+    if(args!=p->reg) { p->status=BEAM_PROCESS_INVALID; return THE_NON_VALUE; }
     p->last_native_cost=0;
     if(!charge(p,1)) return THE_NON_VALUE;
-    if(!lb_size_mul(bits,8,&bits) || !(words=lb_bitstring_heap_words(bits)) ||
-       !lb_size_add(words,p->heap_reserved,&need)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
-    if(!lb_heap_reserve(p,need,MAX_REG)) {
-        LbAllocStatus status=lb_alloc_domain_failure(p->entry_module->space->domain);
-        p->status=status==LB_ALLOC_WORK_LIMIT?LB_PROCESS_WORK_LIMIT:
-            status==LB_ALLOC_NO_MEMORY?LB_PROCESS_NO_MEMORY:LB_PROCESS_LIMIT;
+    if(!beam_size_mul(bits,8,&bits) || !(words=beam_bitstring_heap_words(bits)) ||
+       !beam_size_add(words,p->heap_reserved,&need)) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
+    if(!beam_heap_reserve(p,need,MAX_REG)) {
+        BeamAllocStatus status=beam_alloc_domain_failure(p->entry_module->space->domain);
+        p->status=status==BEAM_ALLOC_WORK_LIMIT?BEAM_PROCESS_WORK_LIMIT:
+            status==BEAM_ALLOC_NO_MEMORY?BEAM_PROCESS_NO_MEMORY:BEAM_PROCESS_LIMIT;
         return THE_NON_VALUE;
     }
     if(p->collections!=before) p->last_native_cost+=p->last_gc_cost;
     Eterm result;
-    LbAllocStatus status=lb_bitstring_build(p->entry_module->space->domain,&p->off_heap,&p->htop,
+    BeamAllocStatus status=beam_bitstring_build(p->entry_module->space->domain,&p->off_heap,&p->htop,
         version,bits,0,&result);
-    if(status!=LB_ALLOC_OK) {
-        p->status=status==LB_ALLOC_WORK_LIMIT?LB_PROCESS_WORK_LIMIT:
-            status==LB_ALLOC_NO_MEMORY?LB_PROCESS_NO_MEMORY:LB_PROCESS_LIMIT;
+    if(status!=BEAM_ALLOC_OK) {
+        p->status=status==BEAM_ALLOC_WORK_LIMIT?BEAM_PROCESS_WORK_LIMIT:
+            status==BEAM_ALLOC_NO_MEMORY?BEAM_PROCESS_NO_MEMORY:BEAM_PROCESS_LIMIT;
         return THE_NON_VALUE;
     }
     return result;
 }
 
-Eterm lb_bif_re_run_3(LbProcess *p,Eterm *args,const BeamInstr *pc)
+Eterm beam_bif_re_run_3(BeamProcess *p,Eterm *args,const BeamInstr *pc)
 {
     (void)pc;
     p->last_native_cost=0;
-    if(args!=p->reg) { p->status=LB_PROCESS_INVALID; return THE_NON_VALUE; }
-    LbBitstringView subject_view;
+    if(args!=p->reg) { p->status=BEAM_PROCESS_INVALID; return THE_NON_VALUE; }
+    BeamBitstringView subject_view;
     const unsigned char *subject;
     size_t length;
     if(!binary_view(args[0],&subject_view,&subject,&length) || !supported_options(args[2])) return badarg(p);
@@ -135,12 +135,12 @@ Eterm lb_bif_re_run_3(LbProcess *p,Eterm *args,const BeamInstr *pc)
         Eterm *fields=tuple_val(args[1]);
         if(fields[2]==am_true) kind=1;
         else if(fields[2]==am_false) kind=2;
-        else { p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE; }
+        else { p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE; }
     } else {
         kind=pattern_kind(args[1]);
-        if(!kind) { p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE; }
+        if(!kind) { p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE; }
     }
-    if(length>65536) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
+    if(length>65536) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
     size_t units=1+(length+15)/16;
     if(!charge(p,units)) return THE_NON_VALUE;
     size_t i;

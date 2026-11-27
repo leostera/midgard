@@ -25,9 +25,9 @@ static void release(void *context,void *p) {
     }
     CHECK(0);
 }
-static LbAllocDomain *domain(Host *h) {
-    LbSystemAllocator a={h,allocate,release}; LbAllocDomain *d;
-    CHECK(lb_alloc_domain_create(&a,&d)==LB_ALLOC_OK); return d;
+static BeamAllocDomain *domain(Host *h) {
+    BeamSystemAllocator a={h,allocate,release}; BeamAllocDomain *d;
+    CHECK(beam_alloc_domain_create(&a,&d)==BEAM_ALLOC_OK); return d;
 }
 typedef struct { unsigned char data[16384]; size_t size; } Buffer;
 static void byte(Buffer *b,unsigned n) { CHECK(b->size<sizeof(b->data)); b->data[b->size++]=(unsigned char)n; }
@@ -76,12 +76,12 @@ static Buffer make_image(const Buffer *operand,const Buffer *etf,int compressed)
     { Buffer size={0}; u32(&size,(uint32_t)file.size-8); memcpy(file.data+4,size.data,4); }
     return file;
 }
-static void name_is(LbAtomTable *t,Eterm atom,const char *name) {
-    LbBeamBytes n; CHECK(lb_atoms_name(t,atom,&n)==LB_ATOM_OK && n.size==strlen(name) && !memcmp(n.data,name,n.size));
+static void name_is(BeamAtomTable *t,Eterm atom,const char *name) {
+    BeamBeamBytes n; CHECK(beam_atoms_name(t,atom,&n)==BEAM_ATOM_OK && n.size==strlen(name) && !memcmp(n.data,name,n.size));
 }
-static void value_is_literal(LbBeamProgram *p,LbAtomTable *t) {
+static void value_is_literal(BeamBeamProgram *p,BeamAtomTable *t) {
     Eterm value,*tuple,*bits,list; unsigned i;
-    CHECK(lb_beam_program_literal(p,t,0,&value)==LB_BEAM_OK && is_literal_ptr(value));
+    CHECK(beam_beam_program_literal(p,t,0,&value)==BEAM_BEAM_OK && is_literal_ptr(value));
     tuple=tuple_val(value); CHECK(arityval(tuple[0])==2);
     bits=boxed_val(tuple[1]); CHECK((bits[0]&_TAG_HEADER_MASK)==HEAP_BITS_SUBTAG && bits[1]==22*8);
     CHECK(!memcmp(bits+2,"opaque literal payload",22));
@@ -90,110 +90,110 @@ static void value_is_literal(LbBeamProgram *p,LbAtomTable *t) {
     CHECK(is_nil(list));
 }
 static void selection(void) {
-    LbBeamOp op={0}; LbBeamSelection selected;
+    BeamBeamOp op={0}; BeamBeamSelection selected;
     op.op=genop_move_2; op.arity=2; op.a=op.def_args;
-    op.a[0]=(LbBeamArg){TAG_i,42}; op.a[1]=(LbBeamArg){TAG_x,0};
-    CHECK(lb_beam_select_specific(&op,&selected)==LB_BEAM_OK);
+    op.a[0]=(BeamBeamArg){TAG_i,42}; op.a[1]=(BeamBeamArg){TAG_x,0};
+    CHECK(beam_beam_select_specific(&op,&selected)==BEAM_BEAM_OK);
     CHECK(selected.opcode==op_move_cr && selected.r_mask==2 && op.a[1].type==TAG_x);
     op.a[1].val=1;
-    CHECK(lb_beam_select_specific(&op,&selected)==LB_BEAM_OK);
+    CHECK(beam_beam_select_specific(&op,&selected)==BEAM_BEAM_OK);
     CHECK(selected.opcode==op_move_cx && selected.r_mask==0);
     op.a[0].type=BEAM_NUM_TAGS;
-    CHECK(lb_beam_select_specific(&op,&selected)==LB_BEAM_BAD_FORMAT);
+    CHECK(beam_beam_select_specific(&op,&selected)==BEAM_BEAM_BAD_FORMAT);
     op.op=genop_int_func_start_5; op.arity=5;
-    CHECK(lb_beam_select_specific(&op,&selected)==LB_BEAM_UNSUPPORTED); /* requires transform */
+    CHECK(beam_beam_select_specific(&op,&selected)==BEAM_BEAM_UNSUPPORTED); /* requires transform */
     op.op=NUM_GENERIC_OPS;
-    CHECK(lb_beam_select_specific(&op,&selected)==LB_BEAM_INVALID_ARGUMENT);
+    CHECK(beam_beam_select_specific(&op,&selected)==BEAM_BEAM_INVALID_ARGUMENT);
 }
 static void reader_cases(void) {
     unsigned char bytes[]={0xd9,0x80,0,0,0,0,0,0,0};
-    LbBeamReader r={bytes,sizeof(bytes),0}; LbTaggedNumber v;
-    CHECK(lb_reader_tagged(&r,&v) && v.tag==TAG_i && v.size==8);
+    BeamBeamReader r={bytes,sizeof(bytes),0}; BeamTaggedNumber v;
+    CHECK(beam_reader_tagged(&r,&v) && v.tag==TAG_i && v.size==8);
     bytes[0]=0xd8; r.pos=0;
-    CHECK(lb_reader_tagged(&r,&v) && v.tag==TAG_o && v.size==8 && v.word==0);
-    { unsigned char negative[]={0x19,0xff,0xfe}; r=(LbBeamReader){negative,3,0};
-      CHECK(lb_reader_tagged(&r,&v) && v.tag==TAG_i && !v.size && v.word==-2); }
+    CHECK(beam_reader_tagged(&r,&v) && v.tag==TAG_o && v.size==8 && v.word==0);
+    { unsigned char negative[]={0x19,0xff,0xfe}; r=(BeamBeamReader){negative,3,0};
+      CHECK(beam_reader_tagged(&r,&v) && v.tag==TAG_i && !v.size && v.word==-2); }
     { unsigned char recursive[40]; memset(recursive,0xf8,sizeof(recursive));
-      r=(LbBeamReader){recursive,sizeof(recursive),0}; CHECK(!lb_reader_tagged(&r,&v)); }
+      r=(BeamBeamReader){recursive,sizeof(recursive),0}; CHECK(!beam_reader_tagged(&r,&v)); }
 }
 static void failure_prefixes(const void *data,size_t size,int literal_witness) {
-    Host h={0}; LbAllocDomain *d=domain(&h); LbAtomTable *table; LbBeamProgram *p;
-    LbBeamError error; size_t before,steps,i,live,bytes,count;
-    CHECK(lb_atoms_create(d,8192,&table)==LB_ATOM_OK); before=h.calls;
-    CHECK(lb_beam_program_prepare(d,table,data,size,&p,&error)==LB_BEAM_OK);
+    Host h={0}; BeamAllocDomain *d=domain(&h); BeamAtomTable *table; BeamBeamProgram *p;
+    BeamBeamError error; size_t before,steps,i,live,bytes,count;
+    CHECK(beam_atoms_create(d,8192,&table)==BEAM_ATOM_OK); before=h.calls;
+    CHECK(beam_beam_program_prepare(d,table,data,size,&p,&error)==BEAM_BEAM_OK);
     steps=h.calls-before; if(literal_witness) value_is_literal(p,table);
-    CHECK(lb_atoms_destroy(table)==LB_ATOM_BUSY); lb_beam_program_destroy(p);
-    CHECK(lb_atoms_destroy(table)==LB_ATOM_OK);
-    CHECK(lb_atoms_create(d,8192,&table)==LB_ATOM_OK);
-    live=h.live; bytes=h.bytes; count=lb_atoms_count(table);
+    CHECK(beam_atoms_destroy(table)==BEAM_ATOM_BUSY); beam_beam_program_destroy(p);
+    CHECK(beam_atoms_destroy(table)==BEAM_ATOM_OK);
+    CHECK(beam_atoms_create(d,8192,&table)==BEAM_ATOM_OK);
+    live=h.live; bytes=h.bytes; count=beam_atoms_count(table);
     for(i=1;i<=steps;++i) {
         h.fail=h.calls+i;
-        CHECK(lb_beam_program_prepare(d,table,data,size,&p,&error)==LB_BEAM_NO_MEMORY && !p);
-        CHECK(h.live==live && h.bytes==bytes && lb_atoms_count(table)==count);
+        CHECK(beam_beam_program_prepare(d,table,data,size,&p,&error)==BEAM_BEAM_NO_MEMORY && !p);
+        CHECK(h.live==live && h.bytes==bytes && beam_atoms_count(table)==count);
         name_is(table,make_atom(0),"false");
     }
     h.fail=0;
-    CHECK(lb_beam_program_prepare(d,table,data,size,&p,&error)==LB_BEAM_OK);
+    CHECK(beam_beam_program_prepare(d,table,data,size,&p,&error)==BEAM_BEAM_OK);
     if(literal_witness) value_is_literal(p,table);
-    lb_beam_program_destroy(p);
-    CHECK(lb_atoms_destroy(table)==LB_ATOM_OK);
-    CHECK(lb_alloc_domain_destroy(d)==LB_ALLOC_OK && !h.live && !h.bytes);
+    beam_beam_program_destroy(p);
+    CHECK(beam_atoms_destroy(table)==BEAM_ATOM_OK);
+    CHECK(beam_alloc_domain_destroy(d)==BEAM_ALLOC_OK && !h.live && !h.bytes);
 }
 static void synthetic(void) {
-    Host h={0}; LbAllocDomain *d=domain(&h); LbAtomTable *t,*peer;
-    LbBeamProgram *p,*other; LbBeamError error; Buffer operand={0},file,etf=literal(); Eterm term;
-    const LbBeamOp *op; size_t before,bytes,count,i;
-    CHECK(lb_atoms_create(d,8192,&t)==LB_ATOM_OK && lb_atoms_create(d,8192,&peer)==LB_ATOM_OK);
+    Host h={0}; BeamAllocDomain *d=domain(&h); BeamAtomTable *t,*peer;
+    BeamBeamProgram *p,*other; BeamBeamError error; Buffer operand={0},file,etf=literal(); Eterm term;
+    const BeamBeamOp *op; size_t before,bytes,count,i;
+    CHECK(beam_atoms_create(d,8192,&t)==BEAM_ATOM_OK && beam_atoms_create(d,8192,&peer)==BEAM_ATOM_OK);
     tag(&operand,TAG_z,4); tag(&operand,TAG_u,0); file=make_image(&operand,&etf,0);
-    CHECK(lb_beam_program_prepare(d,t,file.data,file.size,&p,&error)==LB_BEAM_OK);
-    CHECK(lb_beam_program_prepare(d,peer,file.data,file.size,&other,&error)==LB_BEAM_OK);
-    op=lb_beam_program_ops(p); CHECK(op->op==genop_int_func_start_5 && op->a[1].type==TAG_n && op->a[1].val==NIL);
+    CHECK(beam_beam_program_prepare(d,t,file.data,file.size,&p,&error)==BEAM_BEAM_OK);
+    CHECK(beam_beam_program_prepare(d,peer,file.data,file.size,&other,&error)==BEAM_BEAM_OK);
+    op=beam_beam_program_ops(p); CHECK(op->op==genop_int_func_start_5 && op->a[1].type==TAG_n && op->a[1].val==NIL);
     name_is(t,(Eterm)op->a[2].val,"decoder_test");
     value_is_literal(p,t);
-    CHECK(lb_beam_program_literal(p,peer,0,&term)==LB_BEAM_INVALID_ARGUMENT);
-    lb_beam_program_destroy(p); CHECK(lb_atoms_destroy(t)==LB_ATOM_OK);
-    value_is_literal(other,peer); lb_beam_program_destroy(other);
-    CHECK(lb_atoms_destroy(peer)==LB_ATOM_OK);
-    CHECK(lb_atoms_create(d,8192,&t)==LB_ATOM_OK);
-    before=h.live; bytes=h.bytes; count=lb_atoms_count(t);
-    { LbAtomTable *limited;
-      CHECK(lb_atoms_create(d,lb_atoms_predefined_count(),&limited)==LB_ATOM_OK);
-      CHECK(lb_beam_program_prepare(d,limited,file.data,file.size,&p,&error)==LB_BEAM_LIMIT && !p);
-      CHECK(lb_atoms_count(limited)==lb_atoms_predefined_count() && lb_atoms_destroy(limited)==LB_ATOM_OK);
+    CHECK(beam_beam_program_literal(p,peer,0,&term)==BEAM_BEAM_INVALID_ARGUMENT);
+    beam_beam_program_destroy(p); CHECK(beam_atoms_destroy(t)==BEAM_ATOM_OK);
+    value_is_literal(other,peer); beam_beam_program_destroy(other);
+    CHECK(beam_atoms_destroy(peer)==BEAM_ATOM_OK);
+    CHECK(beam_atoms_create(d,8192,&t)==BEAM_ATOM_OK);
+    before=h.live; bytes=h.bytes; count=beam_atoms_count(t);
+    { BeamAtomTable *limited;
+      CHECK(beam_atoms_create(d,beam_atoms_predefined_count(),&limited)==BEAM_ATOM_OK);
+      CHECK(beam_beam_program_prepare(d,limited,file.data,file.size,&p,&error)==BEAM_BEAM_LIMIT && !p);
+      CHECK(beam_atoms_count(limited)==beam_atoms_predefined_count() && beam_atoms_destroy(limited)==BEAM_ATOM_OK);
       CHECK(h.live==before && h.bytes==bytes); }
     /* Malformed/truncated and unsupported literals leave no names behind. */
     for(i=1;i<etf.size;++i) {
         Buffer bad=etf; bad.size=i; file=make_image(&operand,&bad,0);
-        CHECK(lb_beam_program_prepare(d,t,file.data,file.size,&p,&error)!=LB_BEAM_OK && !p);
-        CHECK(h.live==before && h.bytes==bytes && lb_atoms_count(t)==count);
+        CHECK(beam_beam_program_prepare(d,t,file.data,file.size,&p,&error)!=BEAM_BEAM_OK && !p);
+        CHECK(h.live==before && h.bytes==bytes && beam_atoms_count(t)==count);
     }
     { Buffer bad={0}; byte(&bad,131); byte(&bad,103); file=make_image(&operand,&bad,0);
-      CHECK(lb_beam_program_prepare(d,t,file.data,file.size,&p,&error)==LB_BEAM_UNSUPPORTED && !p);
-      CHECK(h.live==before && h.bytes==bytes && lb_atoms_count(t)==count); }
+      CHECK(beam_beam_program_prepare(d,t,file.data,file.size,&p,&error)==BEAM_BEAM_UNSUPPORTED && !p);
+      CHECK(h.live==before && h.bytes==bytes && beam_atoms_count(t)==count); }
     /* True bignum marshalling, not integer wrapping or custom literal encoding. */
     operand=(Buffer){0}; byte(&operand,0xd9); byte(&operand,8); for(i=0;i<7;++i) byte(&operand,0);
     file=make_image(&operand,NULL,0);
-    CHECK(lb_beam_program_prepare(d,t,file.data,file.size,&p,&error)==LB_BEAM_OK);
-    CHECK(lb_beam_program_dynamic_literal_count(p)==1);
-    CHECK(lb_beam_program_literal(p,t,-1,&term)==LB_BEAM_OK);
+    CHECK(beam_beam_program_prepare(d,t,file.data,file.size,&p,&error)==BEAM_BEAM_OK);
+    CHECK(beam_beam_program_dynamic_literal_count(p)==1);
+    CHECK(beam_beam_program_literal(p,t,-1,&term)==BEAM_BEAM_OK);
     CHECK(boxed_val(term)[0]==((Eterm)1<<_HEADER_ARITY_OFFS|POS_BIG_SUBTAG) && boxed_val(term)[1]==((Uint)1<<59));
-    for(op=lb_beam_program_ops(p);op->op!=genop_move_2;op=op->next) CHECK(op->next);
-    CHECK(op->a[0].type==TAG_q && op->a[0].val==-1); lb_beam_program_destroy(p);
+    for(op=beam_beam_program_ops(p);op->op!=genop_move_2;op=op->next) CHECK(op->next);
+    CHECK(op->a[0].type==TAG_q && op->a[0].val==-1); beam_beam_program_destroy(p);
     /* Type hints stripped by compiler tooling fall back to untyped registers. */
     operand=(Buffer){0}; tag(&operand,TAG_z,5); tag(&operand,TAG_x,5); tag(&operand,TAG_u,200);
     file=make_image(&operand,NULL,0);
-    CHECK(lb_beam_program_prepare(d,t,file.data,file.size,&p,&error)==LB_BEAM_OK && lb_beam_program_type_fallback(p));
-    for(op=lb_beam_program_ops(p);op->op!=genop_move_2;op=op->next) CHECK(op->next);
-    CHECK(op->a[0].type==TAG_x && op->a[0].val==5); lb_beam_program_destroy(p);
-    CHECK(lb_atoms_destroy(t)==LB_ATOM_OK && lb_alloc_domain_destroy(d)==LB_ALLOC_OK && !h.live);
+    CHECK(beam_beam_program_prepare(d,t,file.data,file.size,&p,&error)==BEAM_BEAM_OK && beam_beam_program_type_fallback(p));
+    for(op=beam_beam_program_ops(p);op->op!=genop_move_2;op=op->next) CHECK(op->next);
+    CHECK(op->a[0].type==TAG_x && op->a[0].val==5); beam_beam_program_destroy(p);
+    CHECK(beam_atoms_destroy(t)==BEAM_ATOM_OK && beam_alloc_domain_destroy(d)==BEAM_ALLOC_OK && !h.live);
     operand=(Buffer){0}; tag(&operand,TAG_z,4); tag(&operand,TAG_u,0);
     file=make_image(&operand,&etf,0); failure_prefixes(file.data,file.size,1);
     file=make_image(&operand,&etf,1); failure_prefixes(file.data,file.size,1);
 }
 static void literal_shapes(void) {
-    Host h={0}; LbAllocDomain *d=domain(&h); LbAtomTable *t; LbBeamProgram *p; LbBeamError error;
+    Host h={0}; BeamAllocDomain *d=domain(&h); BeamAtomTable *t; BeamBeamProgram *p; BeamBeamError error;
     Buffer operand={0},etf,file; Eterm value; unsigned variant;
-    CHECK(lb_atoms_create(d,8192,&t)==LB_ATOM_OK);
+    CHECK(beam_atoms_create(d,8192,&t)==BEAM_ATOM_OK);
     tag(&operand,TAG_z,4); tag(&operand,TAG_u,0);
     for(variant=0;variant<7;++variant) {
         etf=(Buffer){0}; byte(&etf,131);
@@ -211,8 +211,8 @@ static void literal_shapes(void) {
             break;
         }
         file=make_image(&operand,&etf,0);
-        CHECK(lb_beam_program_prepare(d,t,file.data,file.size,&p,&error)==LB_BEAM_OK);
-        CHECK(lb_beam_program_literal(p,t,0,&value)==LB_BEAM_OK);
+        CHECK(beam_beam_program_prepare(d,t,file.data,file.size,&p,&error)==BEAM_BEAM_OK);
+        CHECK(beam_beam_program_literal(p,t,0,&value)==BEAM_BEAM_OK);
         switch(variant) {
         case 0: CHECK(is_list(value) && signed_val(CAR(list_val(value)))==7);
                 CHECK(is_tuple(CDR(list_val(value))) && arityval(tuple_val(CDR(list_val(value)))[0])==0); break;
@@ -222,64 +222,64 @@ static void literal_shapes(void) {
         case 3: CHECK(boxed_val(value)[1]==3 && ((unsigned char *)(boxed_val(value)+2))[0]==0xe0); break;
         case 4: CHECK(value==make_small(0)); break;
         case 5: case 6: {
-            LbBitstringView view;
-            CHECK(lb_bitstring_view(value,&view) && !view.bit_offset && view.bit_size==(variant==5?520u:513u));
+            BeamBitstringView view;
+            CHECK(beam_bitstring_view(value,&view) && !view.bit_offset && view.bit_size==(variant==5?520u:513u));
             CHECK(view.data[0]==0xff && view.data[64]==(variant==5?0xff:0x80)); break;
         }
         }
-        lb_beam_program_destroy(p);
+        beam_beam_program_destroy(p);
         if(variant>=5) {
-            size_t live=h.live,bytes=h.bytes,count=lb_atoms_count(t);
+            size_t live=h.live,bytes=h.bytes,count=beam_atoms_count(t);
             Buffer bad=etf; byte(&bad,0); file=make_image(&operand,&bad,0);
-            CHECK(lb_beam_program_prepare(d,t,file.data,file.size,&p,&error)==LB_BEAM_BAD_FORMAT && !p);
-            CHECK(h.live==live && h.bytes==bytes && lb_atoms_count(t)==count);
+            CHECK(beam_beam_program_prepare(d,t,file.data,file.size,&p,&error)==BEAM_BEAM_BAD_FORMAT && !p);
+            CHECK(h.live==live && h.bytes==bytes && beam_atoms_count(t)==count);
             file=make_image(&operand,&etf,0); failure_prefixes(file.data,file.size,0);
             file=make_image(&operand,&etf,1); failure_prefixes(file.data,file.size,0);
         }
     }
-    CHECK(lb_atoms_destroy(t)==LB_ATOM_OK && lb_alloc_domain_destroy(d)==LB_ALLOC_OK && !h.live);
+    CHECK(beam_atoms_destroy(t)==BEAM_ATOM_OK && beam_alloc_domain_destroy(d)==BEAM_ALLOC_OK && !h.live);
 }
 static void mutations(void) {
-    Host h={0}; LbAllocDomain *d=domain(&h); LbAtomTable *t; LbBeamProgram *p; LbBeamError error;
+    Host h={0}; BeamAllocDomain *d=domain(&h); BeamAtomTable *t; BeamBeamProgram *p; BeamBeamError error;
     Buffer operand={0},term=literal(),original,changed; size_t i; uint32_t rng=0xface0123;
     tag(&operand,TAG_z,4); tag(&operand,TAG_u,0); original=make_image(&operand,&term,1);
     for(i=0;i<384;++i) {
         size_t live,bytes,count;
-        CHECK(lb_atoms_create(d,8192,&t)==LB_ATOM_OK);
-        live=h.live; bytes=h.bytes; count=lb_atoms_count(t); changed=original;
+        CHECK(beam_atoms_create(d,8192,&t)==BEAM_ATOM_OK);
+        live=h.live; bytes=h.bytes; count=beam_atoms_count(t); changed=original;
         rng=rng*1664525+1013904223; changed.data[rng%changed.size]^=(unsigned char)(1u<<(rng>>29));
-        if(lb_beam_program_prepare(d,t,changed.data,changed.size,&p,&error)==LB_BEAM_OK) {
-            lb_beam_program_destroy(p);
-        } else CHECK(!p && h.live==live && h.bytes==bytes && lb_atoms_count(t)==count);
-        CHECK(lb_atoms_destroy(t)==LB_ATOM_OK && h.live==1);
+        if(beam_beam_program_prepare(d,t,changed.data,changed.size,&p,&error)==BEAM_BEAM_OK) {
+            beam_beam_program_destroy(p);
+        } else CHECK(!p && h.live==live && h.bytes==bytes && beam_atoms_count(t)==count);
+        CHECK(beam_atoms_destroy(t)==BEAM_ATOM_OK && h.live==1);
     }
-    CHECK(lb_alloc_domain_destroy(d)==LB_ALLOC_OK && !h.live);
+    CHECK(beam_alloc_domain_destroy(d)==BEAM_ALLOC_OK && !h.live);
 }
 static void actual_file(const char *path) {
     FILE *f=fopen(path,"rb"); long n; void *data,*original;
-    Host h={0}; LbAllocDomain *d=domain(&h); LbAtomTable *t; LbBeamProgram *p; LbBeamError error;
-    const LbBeamOp *op; size_t functions=0,ops=0;
+    Host h={0}; BeamAllocDomain *d=domain(&h); BeamAtomTable *t; BeamBeamProgram *p; BeamBeamError error;
+    const BeamBeamOp *op; size_t functions=0,ops=0;
     CHECK(f && !fseek(f,0,SEEK_END)); n=ftell(f); CHECK(n>0 && !fseek(f,0,SEEK_SET));
     data=malloc((size_t)n); CHECK(data && fread(data,1,(size_t)n,f)==(size_t)n && !fclose(f));
     original=malloc((size_t)n); CHECK(original); memcpy(original,data,(size_t)n);
-    CHECK(lb_atoms_create(d,8192,&t)==LB_ATOM_OK);
-    if(lb_beam_program_prepare(d,t,data,(size_t)n,&p,&error)!=LB_BEAM_OK) {
+    CHECK(beam_atoms_create(d,8192,&t)==BEAM_ATOM_OK);
+    if(beam_beam_program_prepare(d,t,data,(size_t)n,&p,&error)!=BEAM_BEAM_OK) {
         fprintf(stderr,"%s: stage=%s offset=%zu status=%d\n",path,error.stage,error.offset,error.status); abort();
     }
     memset(data,0,(size_t)n); free(data);
-    for(op=lb_beam_program_ops(p);op;op=op->next) {
+    for(op=beam_beam_program_ops(p);op;op=op->next) {
         ++ops;
         if(op->op==genop_int_func_start_5) {
-            LbBeamBytes name; CHECK(lb_atoms_name(t,(Eterm)op->a[3].val,&name)==LB_ATOM_OK); ++functions;
+            BeamBeamBytes name; CHECK(beam_atoms_name(t,(Eterm)op->a[3].val,&name)==BEAM_ATOM_OK); ++functions;
             printf("FUNCTION %.*s/%ld\n",(int)name.size,name.data,(long)op->a[4].val);
         }
     }
-    CHECK(functions==lb_beam_image_info(lb_beam_program_image(p))->function_count);
+    CHECK(functions==beam_beam_image_info(beam_beam_program_image(p))->function_count);
     printf("CORE_PROGRAM_FILE_OK functions=%zu operations=%zu literals=%zu lambdas=%zu execution=false\n",
-           functions,ops,lb_beam_program_literal_count(p),lb_beam_program_lambda_count(p));
+           functions,ops,beam_beam_program_literal_count(p),beam_beam_program_lambda_count(p));
     if(strstr(path,"first_slice.beam")) value_is_literal(p,t);
-    lb_beam_program_destroy(p); CHECK(lb_atoms_destroy(t)==LB_ATOM_OK);
-    CHECK(lb_alloc_domain_destroy(d)==LB_ALLOC_OK && !h.live && !h.bytes);
+    beam_beam_program_destroy(p); CHECK(beam_atoms_destroy(t)==BEAM_ATOM_OK);
+    CHECK(beam_alloc_domain_destroy(d)==BEAM_ALLOC_OK && !h.live && !h.bytes);
     failure_prefixes(original,(size_t)n,0); free(original);
 }
 static void opcode_catalog(void) {

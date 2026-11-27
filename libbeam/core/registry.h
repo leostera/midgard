@@ -6,10 +6,10 @@
 #ifndef LIBBEAM_CORE_REGISTRY_H
 #define LIBBEAM_CORE_REGISTRY_H
 #include "process.h"
-typedef struct LbRegistry LbRegistry;
-typedef struct LbRegisteredProcess LbRegisteredProcess;
-LbProcess *lb_registry_lookup(LbCodeSpace *,Eterm,Uint *cost);
-LbProcessStatus lb_registry_register(LbProcess *,Eterm,Eterm);
-LbProcessStatus lb_registry_names(LbProcess *,Eterm *);
-void lb_registry_remove(LbProcess *);
+typedef struct BeamRegistry BeamRegistry;
+typedef struct BeamRegisteredProcess BeamRegisteredProcess;
+BeamProcess *beam_registry_lookup(BeamCodeSpace *,Eterm,Uint *cost);
+BeamProcessStatus beam_registry_register(BeamProcess *,Eterm,Eterm);
+BeamProcessStatus beam_registry_names(BeamProcess *,Eterm *);
+void beam_registry_remove(BeamProcess *);
 #endif

@@ -4,8 +4,8 @@
 #ifndef LIBBEAM_CORE_BIT_WRITER_INTERNAL_H
 #define LIBBEAM_CORE_BIT_WRITER_INTERNAL_H
 #include "bit_writer.h"
-int lb_bit_writer_valid(const LbBitWriter *);
-int lb_bit_order_valid(LbBitEndian);
+int beam_bit_writer_valid(const BeamBitWriter *);
+int beam_bit_order_valid(BeamBitEndian);
 /* Writer validity is a precondition. Valid declared spans, not pointer validation. */
-int lb_bit_writer_overlaps_source(const LbBitWriter *,const void *,size_t);
+int beam_bit_writer_overlaps_source(const BeamBitWriter *,const void *,size_t);
 #endif

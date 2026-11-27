@@ -8,39 +8,39 @@
 #include "code_internal.h"
 #include "runtime_clock.h"
 #include <time.h>
-static LbProcessStatus now_ns(const LbWorld *world,uint64_t *out)
-{ return lb_world_clock_ns(world,0,out)?LB_PROCESS_READY:LB_PROCESS_ENVIRONMENT; }
-int lb_receive_is_infinity(LbProcess *p,Eterm term)
+static BeamProcessStatus now_ns(const BeamWorld *world,uint64_t *out)
+{ return beam_world_clock_ns(world,0,out)?BEAM_PROCESS_READY:BEAM_PROCESS_ENVIRONMENT; }
+int beam_receive_is_infinity(BeamProcess *p,Eterm term)
 {
-    LbBeamBytes name;
-    return is_atom(term) && lb_atoms_name(p->entry_module->space->atoms,term,&name)==LB_ATOM_OK &&
+    BeamBeamBytes name;
+    return is_atom(term) && beam_atoms_name(p->entry_module->space->atoms,term,&name)==BEAM_ATOM_OK &&
            name.size==8 && !memcmp(name.data,"infinity",8);
 }
-LbProcessStatus lb_receive_timer_set(LbProcess *p,Uint milliseconds)
+BeamProcessStatus beam_receive_timer_set(BeamProcess *p,Uint milliseconds)
 {
     uint64_t now;
-    LbProcessStatus status=now_ns(p->world,&now);
-    if(status!=LB_PROCESS_READY) return status;
-    if(milliseconds>(UINT64_MAX-now)/UINT64_C(1000000)) return LB_PROCESS_LIMIT;
+    BeamProcessStatus status=now_ns(p->world,&now);
+    if(status!=BEAM_PROCESS_READY) return status;
+    if(milliseconds>(UINT64_MAX-now)/UINT64_C(1000000)) return BEAM_PROCESS_LIMIT;
     p->receive_deadline=now+milliseconds*UINT64_C(1000000);
-    p->receive_timed_out=0; p->flags|=F_INSLPQUEUE; return LB_PROCESS_READY;
+    p->receive_timed_out=0; p->flags|=F_INSLPQUEUE; return BEAM_PROCESS_READY;
 }
-void lb_receive_timer_cancel(LbProcess *p)
+void beam_receive_timer_cancel(BeamProcess *p)
 {
     p->flags&=~(F_INSLPQUEUE|F_TIMO);
     p->receive_timed_out=0; p->receive_deadline=0; p->receive_timeout_pc=NULL;
 }
-LbProcessStatus lb_receive_timer_poll(LbProcess *p)
+BeamProcessStatus beam_receive_timer_poll(BeamProcess *p)
 {
     uint64_t now;
-    if(!p->waiting || !(p->flags&F_INSLPQUEUE)) return LB_PROCESS_READY;
-    LbProcessStatus status=now_ns(p->world,&now);
-    if(status!=LB_PROCESS_READY) return status;
+    if(!p->waiting || !(p->flags&F_INSLPQUEUE)) return BEAM_PROCESS_READY;
+    BeamProcessStatus status=now_ns(p->world,&now);
+    if(status!=BEAM_PROCESS_READY) return status;
     if(now>=p->receive_deadline) {
-        if(!p->receive_timeout_pc) return LB_PROCESS_INVALID;
+        if(!p->receive_timeout_pc) return BEAM_PROCESS_INVALID;
         p->receive_timed_out=1; p->receive_deadline=0;
         p->flags&=~F_INSLPQUEUE; p->flags|=F_TIMO;
         p->i=p->receive_timeout_pc; p->waiting=0;
     }
-    return LB_PROCESS_READY;
+    return BEAM_PROCESS_READY;
 }

@@ -4,18 +4,18 @@
 #ifndef LIBBEAM_CORE_ALIAS_H
 #define LIBBEAM_CORE_ALIAS_H
 #include "process.h"
-typedef struct LbAlias {
-    struct LbAlias *next;
-    LbCodeSpace *space;
-    LbProcess *owner; /* borrowed while space is open; inactive after process exit */
+typedef struct BeamAlias {
+    struct BeamAlias *next;
+    BeamCodeSpace *space;
+    BeamProcess *owner; /* borrowed while space is open; inactive after process exit */
     uint32_t reference[3];
     int active,reply;
-} LbAlias;
-LbAlias *lb_alias_lookup(LbCodeSpace *,Eterm,Uint *work);
-void lb_alias_deactivate_process(LbProcess *);
-void lb_alias_deactivate(LbAlias *);
-Eterm lb_bif_alias_0(LbProcess *,Eterm *,const Uint *);
-Eterm lb_bif_alias_1(LbProcess *,Eterm *,const Uint *);
-Eterm lb_bif_unalias_1(LbProcess *,Eterm *,const Uint *);
-void lb_alias_space_destroy(LbCodeSpace *);
+} BeamAlias;
+BeamAlias *beam_alias_lookup(BeamCodeSpace *,Eterm,Uint *work);
+void beam_alias_deactivate_process(BeamProcess *);
+void beam_alias_deactivate(BeamAlias *);
+Eterm beam_bif_alias_0(BeamProcess *,Eterm *,const Uint *);
+Eterm beam_bif_alias_1(BeamProcess *,Eterm *,const Uint *);
+Eterm beam_bif_unalias_1(BeamProcess *,Eterm *,const Uint *);
+void beam_alias_space_destroy(BeamCodeSpace *);
 #endif

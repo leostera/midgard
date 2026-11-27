@@ -2,19 +2,19 @@
  * Copyright 2026 Leandro Ostera <leandro@ostera.io>
  * Native probe retained from the representation checker, now built by Bazel.
  */
-#ifdef LB_REFERENCE
+#ifdef BEAM_REFERENCE
 #include "binary_reference.h"
 #else
 #include "binary.h"
-typedef LbBinary B; typedef LbBinRef R; typedef LbSubBits S;
-#define REF_HEADER LB_HEADER_BIN_REF
-#define SUB_HEADER LB_HEADER_SUB_BITS
-#define WRITABLE LB_BINARY_WRITABLE
-#define ACTIVE LB_BINARY_ACTIVE_WRITER
-#define MUTABLE LB_SUB_MUTABLE
-#define VOLATILE LB_SUB_VOLATILE
-#define LIMIT LB_ONHEAP_BINARY_LIMIT
-#define WORDS(bits) lb_bitstring_heap_words(bits)
+typedef BeamBinary B; typedef BeamBinRef R; typedef BeamSubBits S;
+#define REF_HEADER BEAM_HEADER_BIN_REF
+#define SUB_HEADER BEAM_HEADER_SUB_BITS
+#define WRITABLE BEAM_BINARY_WRITABLE
+#define ACTIVE BEAM_BINARY_ACTIVE_WRITER
+#define MUTABLE BEAM_SUB_MUTABLE
+#define VOLATILE BEAM_SUB_VOLATILE
+#define LIMIT BEAM_ONHEAP_BINARY_LIMIT
+#define WORDS(bits) beam_bitstring_heap_words(bits)
 
 #endif
 

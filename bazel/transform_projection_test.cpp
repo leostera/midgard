@@ -37,9 +37,9 @@ TEST(TransformProjection, AllocationsAndGeneratorErrorsRemainFallible) {
         "instr->a = erts_alloc(ERTS_ALC_T_LOADER_TMP, instr->arity * sizeof(BeamOpArg));\n";
     libbeam_build::adapt_transform_engine(body);
     EXPECT_NE(body.find("if (!new_instr) return TE_NO_MEMORY;"), std::string::npos);
-    EXPECT_NE(body.find("if (st->program->error.status != LB_BEAM_OK) return TE_NO_MEMORY;"), std::string::npos);
+    EXPECT_NE(body.find("if (st->program->error.status != BEAM_BEAM_OK) return TE_NO_MEMORY;"), std::string::npos);
     EXPECT_NE(body.find("if (!instr->a) return TE_NO_MEMORY;"), std::string::npos);
-    EXPECT_NE(body.find("lb_load_free_op(st, first)"), std::string::npos);
+    EXPECT_NE(body.find("beam_load_free_op(st, first)"), std::string::npos);
     EXPECT_EQ(body.find("erts_alloc"), std::string::npos);
     EXPECT_THROW(libbeam_build::adapt_transform_generator("allocate", "erts_alloc(NEW_KIND, 1);"), std::runtime_error);
 }

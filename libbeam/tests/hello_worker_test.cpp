@@ -168,27 +168,27 @@ TEST(HelloArtifact, ExactApplicationIdentityAndCompleteStaticClosure) {
     for (const auto* name : {"Elixir.URI", "Elixir.Enum", "Elixir.Dict"})
         EXPECT_TRUE(data.modules.count(name)) << name;
     EXPECT_FALSE(data.modules.count("Dict"));
-    LbAllocDomain* domain = nullptr;
-    ASSERT_EQ(lb_alloc_domain_create(nullptr, &domain), LB_ALLOC_OK);
+    BeamAllocDomain* domain = nullptr;
+    ASSERT_EQ(beam_alloc_domain_create(nullptr, &domain), BEAM_ALLOC_OK);
     for (const auto& [name, beam] : data.modules) {
         SCOPED_TRACE(name);
-        LbBeamImage* raw = nullptr;
-        EXPECT_EQ(lb_beam_image_create(domain, beam.data(), beam.size(), &raw), LB_BEAM_OK);
+        BeamBeamImage* raw = nullptr;
+        EXPECT_EQ(beam_beam_image_create(domain, beam.data(), beam.size(), &raw), BEAM_BEAM_OK);
         if (!raw) continue;
-        std::unique_ptr<LbBeamImage, decltype(&lb_beam_image_destroy)> image(raw, lb_beam_image_destroy);
-        LbBeamBytes atom{};
-        EXPECT_EQ(lb_beam_image_atom(raw, 1, &atom), LB_BEAM_OK);
+        std::unique_ptr<BeamBeamImage, decltype(&beam_beam_image_destroy)> image(raw, beam_beam_image_destroy);
+        BeamBeamBytes atom{};
+        EXPECT_EQ(beam_beam_image_atom(raw, 1, &atom), BEAM_BEAM_OK);
         EXPECT_EQ(std::string(reinterpret_cast<const char*>(atom.data), atom.size), name);
-        for (uint32_t i = 0; i < lb_beam_image_info(raw)->import_count; ++i) {
-            LbBeamImport import{};
-            EXPECT_EQ(lb_beam_image_import(raw, i, &import), LB_BEAM_OK);
-            EXPECT_EQ(lb_beam_image_atom(raw, import.module, &atom), LB_BEAM_OK);
+        for (uint32_t i = 0; i < beam_beam_image_info(raw)->import_count; ++i) {
+            BeamBeamImport import{};
+            EXPECT_EQ(beam_beam_image_import(raw, i, &import), BEAM_BEAM_OK);
+            EXPECT_EQ(beam_beam_image_atom(raw, import.module, &atom), BEAM_BEAM_OK);
             const std::string dependency(reinterpret_cast<const char*>(atom.data), atom.size);
             EXPECT_TRUE(dependency == "erlang" || data.modules.count(dependency)) << dependency;
         }
     }
-    EXPECT_EQ(lb_alloc_domain_usage(domain).current, 0u);
-    EXPECT_EQ(lb_alloc_domain_destroy(domain), LB_ALLOC_OK);
+    EXPECT_EQ(beam_alloc_domain_usage(domain).current, 0u);
+    EXPECT_EQ(beam_alloc_domain_destroy(domain), BEAM_ALLOC_OK);
     RecordProperty("application_bundle_sha256", sha256(read_file(fixture_path)));
     RecordProperty("closure_modules", static_cast<int>(data.modules.size()));
     RecordProperty("compiler", manifest.at("compiler").dump());

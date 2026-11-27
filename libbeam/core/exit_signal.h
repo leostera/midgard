@@ -4,11 +4,11 @@
 #ifndef LIBBEAM_CORE_EXIT_SIGNAL_H
 #define LIBBEAM_CORE_EXIT_SIGNAL_H
 #include "process.h"
-typedef enum { LB_EXIT_EXPLICIT, LB_EXIT_LINK } LbExitSignalKind;
+typedef enum { BEAM_EXIT_EXPLICIT, BEAM_EXIT_LINK } BeamExitSignalKind;
 /* Engine-serialized delivery. from is an identity, not a liveness assertion.
  * All storage and causal credit are acquired before receiver mutation. */
-LbProcessStatus lb_exit_signal_send(LbProcess *,LbProcess *,Eterm from,Eterm reason,LbExitSignalKind);
+BeamProcessStatus beam_exit_signal_send(BeamProcess *,BeamProcess *,Eterm from,Eterm reason,BeamExitSignalKind);
 /* Consume the first terminal signal at an interpreter safepoint. Its immutable
  * fragment owns both reason/code roots and the sender's causal budget. */
-LbProcessStatus lb_exit_signal_receive(LbProcess *);
+BeamProcessStatus beam_exit_signal_receive(BeamProcess *);
 #endif

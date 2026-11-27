@@ -12,12 +12,12 @@
 typedef struct {
     Eterm header,freason;
     const BeamInstr *pc;
-    const LbMFA *current;
+    const BeamMFA *current;
     int depth,max_depth;
 } SuppliedTrace;
 #define TRACE_WORDS (sizeof(SuppliedTrace)/sizeof(Eterm))
 _Static_assert(sizeof(SuppliedTrace)==5*sizeof(Eterm),"native 64-bit StackTrace prefix");
-int lb_raise_trace_unpack(Eterm opaque,LbRaisedTrace *out)
+int beam_raise_trace_unpack(Eterm opaque,BeamRaisedTrace *out)
 {
     if(!out || !is_tuple(opaque)) return 0;
     Eterm *tuple=tuple_val(opaque);
@@ -28,14 +28,14 @@ int lb_raise_trace_unpack(Eterm opaque,LbRaisedTrace *out)
     const SuppliedTrace *saved=(const SuppliedTrace *)words;
     if(saved->pc || saved->current || saved->depth || saved->max_depth) return 0;
     Uint reason=saved->freason;
-    if(reason!=(LB_EXC_ERROR&~LB_EXF_SAVETRACE) &&
-       reason!=(LB_EXC_EXIT&~LB_EXF_SAVETRACE) &&
-       reason!=(LB_EXC_THROWN&~LB_EXF_SAVETRACE)) return 0;
-    *out=(LbRaisedTrace){reason,tuple[2]}; return 1;
+    if(reason!=(BEAM_EXC_ERROR&~BEAM_EXF_SAVETRACE) &&
+       reason!=(BEAM_EXC_EXIT&~BEAM_EXF_SAVETRACE) &&
+       reason!=(BEAM_EXC_THROWN&~BEAM_EXF_SAVETRACE)) return 0;
+    *out=(BeamRaisedTrace){reason,tuple[2]}; return 1;
 }
-static int charge(LbProcess *p,uint64_t units)
+static int charge(BeamProcess *p,uint64_t units)
 {
-    if(!lb_work_domain_charge(p->entry_module->space->domain,units)) return 0;
+    if(!beam_work_domain_charge(p->entry_module->space->domain,units)) return 0;
     if(units>UINTPTR_MAX-p->last_native_cost) p->last_native_cost=UINTPTR_MAX;
     else p->last_native_cost+=(Uint)units;
     return 1;
@@ -63,39 +63,39 @@ static int frame_valid(Eterm frame)
     /* OTP intentionally does not validate Args/Arity or location elements. */
     return is_list(location) || is_nil(location);
 }
-LbRaiseTraceStatus lb_raise_trace_prepare(LbProcess *p,Eterm class,Eterm trace,Eterm *out)
+BeamRaiseTraceStatus beam_raise_trace_prepare(BeamProcess *p,Eterm class,Eterm trace,Eterm *out)
 {
     Uint reason; size_t depth=0;
-    if(!p || !out || p->construction_root!=NIL) return LB_RAISE_TRACE_INVALID;
-    if(class==am_error) reason=LB_EXC_ERROR;
-    else if(class==am_exit) reason=LB_EXC_EXIT;
-    else if(class==am_throw) reason=LB_EXC_THROWN;
-    else return LB_RAISE_TRACE_BADARG;
+    if(!p || !out || p->construction_root!=NIL) return BEAM_RAISE_TRACE_INVALID;
+    if(class==am_error) reason=BEAM_EXC_ERROR;
+    else if(class==am_exit) reason=BEAM_EXC_EXIT;
+    else if(class==am_throw) reason=BEAM_EXC_THROWN;
+    else return BEAM_RAISE_TRACE_BADARG;
     Eterm tail=trace;
     while(is_list(tail)) {
-        if(!charge(p,1)) return LB_RAISE_TRACE_WORK_LIMIT;
+        if(!charge(p,1)) return BEAM_RAISE_TRACE_WORK_LIMIT;
         Eterm *cell=list_val(tail);
-        if(!frame_valid(cell[0])) return LB_RAISE_TRACE_BADARG;
+        if(!frame_valid(cell[0])) return BEAM_RAISE_TRACE_BADARG;
         if(depth<TRACE_DEPTH) ++depth;
         tail=cell[1];
     }
-    if(!is_nil(tail)) return LB_RAISE_TRACE_BADARG;
+    if(!is_nil(tail)) return BEAM_RAISE_TRACE_BADARG;
     size_t words=TRACE_WORDS+4+depth*7,need;
-    if(!lb_size_add(words,p->heap_reserved,&need)) return LB_RAISE_TRACE_MEMORY_LIMIT;
-    if(!charge(p,depth+lb_work_bulk_units(words))) return LB_RAISE_TRACE_WORK_LIMIT;
+    if(!beam_size_add(words,p->heap_reserved,&need)) return BEAM_RAISE_TRACE_MEMORY_LIMIT;
+    if(!charge(p,depth+beam_work_bulk_units(words))) return BEAM_RAISE_TRACE_WORK_LIMIT;
     p->construction_root=trace;
-    if(!lb_heap_reserve(p,need,MAX_REG)) {
+    if(!beam_heap_reserve(p,need,MAX_REG)) {
         p->construction_root=NIL;
-        LbAllocStatus failure=lb_alloc_domain_failure(p->entry_module->space->domain);
-        if(failure==LB_ALLOC_WORK_LIMIT) return LB_RAISE_TRACE_WORK_LIMIT;
-        if(failure==LB_ALLOC_LIMIT) return LB_RAISE_TRACE_MEMORY_LIMIT;
-        return LB_RAISE_TRACE_NO_MEMORY;
+        BeamAllocStatus failure=beam_alloc_domain_failure(p->entry_module->space->domain);
+        if(failure==BEAM_ALLOC_WORK_LIMIT) return BEAM_RAISE_TRACE_WORK_LIMIT;
+        if(failure==BEAM_ALLOC_LIMIT) return BEAM_RAISE_TRACE_MEMORY_LIMIT;
+        return BEAM_RAISE_TRACE_NO_MEMORY;
     }
     tail=p->construction_root; p->construction_root=NIL;
     Eterm *start=p->htop,*hp=start;
     SuppliedTrace *saved=(SuppliedTrace *)hp;
     *saved=(SuppliedTrace){.header=_make_header(TRACE_WORDS-1,NEG_BIG_SUBTAG),
-                          .freason=reason&~LB_EXF_SAVETRACE};
+                          .freason=reason&~BEAM_EXF_SAVETRACE};
     hp+=TRACE_WORDS;
     Eterm symbolic=NIL,*link=&symbolic;
     for(size_t i=0;i<depth;++i) {
@@ -110,5 +110,5 @@ LbRaiseTraceStatus lb_raise_trace_prepare(LbProcess *p,Eterm class,Eterm trace,E
     }
     Eterm result=TUPLE3(hp,make_boxed(start),symbolic,NIL); hp+=4;
     ASSERT((size_t)(hp-start)<=words);
-    p->htop=hp; *out=result; return LB_RAISE_TRACE_OK;
+    p->htop=hp; *out=result; return BEAM_RAISE_TRACE_OK;
 }

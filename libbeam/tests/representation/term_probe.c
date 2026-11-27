@@ -2,7 +2,7 @@
  * Copyright 2026 Leandro Ostera <leandro@ostera.io>
  * Native probe retained from the representation checker, now built by Bazel.
  */
-#ifdef LB_REFERENCE
+#ifdef BEAM_REFERENCE
 #include "term_reference.h"
 #else
 #include "term.h"

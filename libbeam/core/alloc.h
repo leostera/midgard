@@ -17,37 +17,37 @@ typedef struct {
     void *context;
     void *(*allocate)(void *context, size_t size);
     void (*release)(void *context, void *allocation);
-} LbSystemAllocator;
-typedef struct LbAllocDomain LbAllocDomain;
+} BeamSystemAllocator;
+typedef struct BeamAllocDomain BeamAllocDomain;
 typedef enum {
-    LB_ALLOC_OK,
-    LB_ALLOC_INVALID,
-    LB_ALLOC_NO_MEMORY,
-    LB_ALLOC_BUSY,
-    LB_ALLOC_LIMIT,
-    LB_ALLOC_WORK_LIMIT
-} LbAllocStatus;
-typedef struct { size_t current,peak,limit; } LbAllocUsage;
+    BEAM_ALLOC_OK,
+    BEAM_ALLOC_INVALID,
+    BEAM_ALLOC_NO_MEMORY,
+    BEAM_ALLOC_BUSY,
+    BEAM_ALLOC_LIMIT,
+    BEAM_ALLOC_WORK_LIMIT
+} BeamAllocStatus;
+typedef struct { size_t current,peak,limit; } BeamAllocUsage;
 /* Serialized allocation-operation diagnostics. Callers clear the causal result
  * before an outer operation; quota denial and callback OOM remain distinct. */
-LbAllocUsage lb_alloc_domain_usage(const LbAllocDomain *);
-void lb_alloc_domain_begin_operation(LbAllocDomain *);
-LbAllocStatus lb_alloc_domain_failure(const LbAllocDomain *);
+BeamAllocUsage beam_alloc_domain_usage(const BeamAllocDomain *);
+void beam_alloc_domain_begin_operation(BeamAllocDomain *);
+BeamAllocStatus beam_alloc_domain_failure(const BeamAllocDomain *);
 
 /* Valid output pointers are set to NULL on failure. Zero-size allocation is
  * invalid. Allocation results are max_align_t-aligned, not initialized.
  */
-LbAllocStatus lb_alloc_domain_create(const LbSystemAllocator *, LbAllocDomain **);
-LbAllocStatus lb_alloc_domain_allocate(LbAllocDomain *, size_t, void **);
+BeamAllocStatus beam_alloc_domain_create(const BeamSystemAllocator *, BeamAllocDomain **);
+BeamAllocStatus beam_alloc_domain_allocate(BeamAllocDomain *, size_t, void **);
 /* Exact live allocation from this domain only. Does not dereference an unknown
  * input pointer. This is ownership checking, not protection against stale-pointer
  * address reuse; callers must obey allocation lifetimes.
  */
-LbAllocStatus lb_alloc_domain_release(LbAllocDomain *, void *);
+BeamAllocStatus beam_alloc_domain_release(BeamAllocDomain *, void *);
 /* Refuses nonempty domains without mutation; never force-frees live users.
  * On success the domain pointer is invalid and may not be used again.
  */
-LbAllocStatus lb_alloc_domain_destroy(LbAllocDomain *);
+BeamAllocStatus beam_alloc_domain_destroy(BeamAllocDomain *);
 #ifdef __cplusplus
 }
 #endif

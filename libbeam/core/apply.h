@@ -11,7 +11,7 @@
  * capability: missing exports are explicit profile refusals.
  * List apply never collects. Fixed apply may collect to build badarg arguments;
  * callers must swap heap/stack state out and reload it after either helper. */
-const Export *lb_apply(LbProcess *);
-const BeamInstr *lb_apply_fun(LbProcess *);
-const Export *lb_fixed_apply(LbProcess *,unsigned arity);
+const Export *beam_apply(BeamProcess *);
+const BeamInstr *beam_apply_fun(BeamProcess *);
+const Export *beam_fixed_apply(BeamProcess *,unsigned arity);
 #endif

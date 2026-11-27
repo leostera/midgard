@@ -24,31 +24,31 @@ inline const std::set<std::string> transform_generators = {
 inline std::string adapt_predicate(const std::string& name, std::string body) {
     if (name == "fixed_size_values") {
         replace_all(body, "beamfile_get_literal(&S->beam, Rest[i].val)", "load_literal(S, Rest[i].val)");
-        replace_all(body, "is_float(", "lb_transform_is_float(");
+        replace_all(body, "is_float(", "beam_transform_is_float(");
     }
     if (name == "use_jump_tab")
         replace_all(body, "return max - min <= Size.val;", "return (Uint)max - (Uint)min <= (Uint)Size.val;");
     if (name == "is_empty_map") {
         replace_all(body, "beamfile_get_literal(&S->beam, Lit.val)", "load_literal(S, Lit.val)");
         replace_all(body, "is_flatmap(term) && flatmap_get_size(flatmap_val(term)) == 0",
-                    "lb_is_flatmap(term) && ((LbFlatMap *)boxed_val(term))->size == 0");
+                    "beam_is_flatmap(term) && ((BeamFlatMap *)boxed_val(term))->size == 0");
     }
-    if (name == "is_small_map_literal_keys") replace_all(body, "MAP_SMALL_MAP_LIMIT", "LB_FLATMAP_MAX_SIZE");
+    if (name == "is_small_map_literal_keys") replace_all(body, "MAP_SMALL_MAP_LIMIT", "BEAM_FLATMAP_MAX_SIZE");
     if (name == "literal_is_map") {
         replace_all(body, "beamfile_get_literal(&S->beam, Lit.val)", "load_literal(S, Lit.val)");
-        replace_all(body, "is_map(term)", "lb_is_flatmap(term)");
+        replace_all(body, "is_map(term)", "beam_is_flatmap(term)");
     }
     if (name == "map_key_sort")
-        replace_all(body, "beam_load_map_key_sort(S, Size, Rest)", "lb_load_map_key_sort(S, Size, Rest)");
+        replace_all(body, "beam_load_map_key_sort(S, Size, Rest)", "beam_transform_map_key_sort(S, Size, Rest)");
     return body;
 }
 
 inline void adapt_create_bin(std::string& body) {
     replace_exactly_once(body, "ASSERT(src[0].type = TAG_a);", "ASSERT(src[0].type == TAG_a);");
     replace_exactly_once(body, "op->a = erts_alloc(ERTS_ALC_T_LOADER_TMP, op->arity * sizeof(BeamOpArg));",
-        "op->a = lb_palloc(S->program, op->arity, sizeof(BeamOpArg));\n  if (!op->a) return NULL;");
+        "op->a = beam_palloc(S->program, op->arity, sizeof(BeamOpArg));\n  if (!op->a) return NULL;");
     replace_exactly_once(body, "beamfile_get_literal(&S->beam, Flags.val)", "load_literal(S, Flags.val)");
-    regex_replace_all(body, R"(\bBSC_(\w+))", "LB_BSC_$1");
+    regex_replace_all(body, R"(\bBSC_(\w+))", "BEAM_BSC_$1");
 }
 inline void adapt_make_fun(std::string& body) {
     replace_exactly_once(body, "S->beam.lambdas.count", "S->program->lambda_count");
@@ -56,29 +56,29 @@ inline void adapt_make_fun(std::string& body) {
     replace_exactly_once(body, "beamfile_add_literal(&S->beam, make_fun((Eterm*)funp), 0)",
                          "load_fun_literal(S, (size_t)Idx.val, make_fun((Eterm*)funp))");
     replace_exactly_once(body, "erts_alloc(ERTS_ALC_T_LOADER_TMP, op->arity * sizeof(BeamOpArg))",
-                         "lb_palloc(S->program, op->arity, sizeof(BeamOpArg))");
-    replace_all(body, "op->a = lb_palloc(S->program, op->arity, sizeof(BeamOpArg));",
-        "op->a = lb_palloc(S->program, op->arity, sizeof(BeamOpArg));\n  if (!op->a) return NULL;");
+                         "beam_palloc(S->program, op->arity, sizeof(BeamOpArg))");
+    replace_all(body, "op->a = beam_palloc(S->program, op->arity, sizeof(BeamOpArg));",
+        "op->a = beam_palloc(S->program, op->arity, sizeof(BeamOpArg));\n  if (!op->a) return NULL;");
 }
 inline void adapt_select_val(std::string& body) {
     replace_all(body, "int arity = Size.val + 3;",
-        "int arity;\n  /* Unicode-security tables are larger than the X-register file. */\n  if (Size.type!=TAG_u || Size.val<2 || Size.val%2 || Size.val>65536) { S->program->error.status=LB_BEAM_LIMIT; return NULL; }\n  arity = Size.val + 3;");
+        "int arity;\n  /* Unicode-security tables are larger than the X-register file. */\n  if (Size.type!=TAG_u || Size.val<2 || Size.val%2 || Size.val>65536) { S->program->error.status=BEAM_BEAM_LIMIT; return NULL; }\n  arity = Size.val + 3;");
     replace_all(body, "erts_alloc(ERTS_ALC_T_LOADER_TMP, op->arity * sizeof(BeamOpArg))",
-        "lb_palloc(S->program, op->arity, sizeof(BeamOpArg))");
+        "beam_palloc(S->program, op->arity, sizeof(BeamOpArg))");
     replace_all(body, "op->a[0] = Src;", "if (!op->a) return NULL;\n    op->a[0] = Src;");
     replace_all(body, "(BeamOpArg *) erts_alloc(ERTS_ALC_T_LOADER_TMP, sizeof(BeamOpArg)*(arity-2*align))",
-        "lb_palloc(S->program, arity-2*align, sizeof(BeamOpArg))");
+        "beam_palloc(S->program, arity-2*align, sizeof(BeamOpArg))");
     replace_all(body, "  for (i = 3; i < arity - 2*align; i++)",
         "  if (!tmp) return NULL;\n  for (i = 3; i < arity - 2*align; i++)");
     replace_all(body, "erts_free(ERTS_ALC_T_LOADER_TMP, (void *) tmp);", "/* Owned temporary preparation arena. */");
 }
 inline void adapt_select_tuple(std::string& body) {
     replace_all(body, "erts_alloc(ERTS_ALC_T_LOADER_TMP, op->arity * sizeof(BeamOpArg))",
-        "lb_palloc(S->program, op->arity, sizeof(BeamOpArg))");
+        "beam_palloc(S->program, op->arity, sizeof(BeamOpArg))");
     replace_all(body, "op->next = NULL;\n    op->a[0]", "if (!op->a) return NULL;\n    op->next = NULL;\n    op->a[0]");
     replace_all(body, "op->next = NULL;\n  op->a[0]", "if (!op->a) return NULL;\n  op->next = NULL;\n  op->a[0]");
     replace_all(body, "erts_alloc(ERTS_ALC_T_LOADER_TMP, sizeof(BeamOpArg)*(arity-2*align))",
-        "lb_palloc(S->program, arity-2*align, sizeof(BeamOpArg))");
+        "beam_palloc(S->program, arity-2*align, sizeof(BeamOpArg))");
     replace_all(body, "  for (i = 3; i < arity - 2*align; i+=2)",
         "  if (!tmp) return NULL;\n  for (i = 3; i < arity - 2*align; i+=2)");
     replace_all(body, "erts_free(ERTS_ALC_T_LOADER_TMP, (void *) tmp);",
@@ -86,7 +86,7 @@ inline void adapt_select_tuple(std::string& body) {
 }
 inline std::string adapt_transform_generator(const std::string& name, std::string body) {
     regex_replace_all(body, R"((\w+) = beamopallocator_new_op\(&\(S\)->op_allocator\);)",
-        "$1 = lb_load_new_op(S);\n  if (!$1) return NULL;");
+        "$1 = beam_load_new_op(S);\n  if (!$1) return NULL;");
     if (name == "create_bin") adapt_create_bin(body);
     if (name == "get")
         replace_exactly_once(body, "op->a[1].val = (BeamInstr) erts_pd_make_hx(key_term);",
@@ -97,18 +97,18 @@ inline std::string adapt_transform_generator(const std::string& name, std::strin
     if (name == "const_select_val" || name == "jump_tab" || name == "select_literals" || name == "split_values") {
         replace_all(body, "beamfile_get_literal(&S->beam, Src.val)", "load_literal(S, Src.val)");
         replace_all(body, "beamfile_get_literal(&S->beam, Rest[i].val)", "load_literal(S, Rest[i].val)");
-        replace_all(body, "eq(term, expr)", "lb_load_literal_equal(S,term,expr)");
-        replace_all(body, "beam_load_new_label(S)", "lb_load_new_label(S)");
+        replace_all(body, "eq(term, expr)", "beam_load_literal_equal(S,term,expr)");
+        replace_all(body, "beam_load_new_label(S)", "beam_transform_new_label(S)");
         regex_replace_all(body, R"((op(?:1|2)?->a) = erts_alloc\(ERTS_ALC_T_LOADER_TMP, ([^;]+)\);)",
-            "$1 = lb_palloc(S->program, 1, $2);\n  if (!$1) return NULL;");
+            "$1 = beam_palloc(S->program, 1, $2);\n  if (!$1) return NULL;");
     }
     if (name == "bs_match") {
         replace_all(body, "beamfile_get_literal(&S->beam, Flags.val)", "load_literal(S, Flags.val)");
-        replace_all(body, "erts_extracted_bitstring_size(size)", "lb_match_extracted_words(size)");
+        replace_all(body, "erts_extracted_bitstring_size(size)", "beam_match_extracted_words(size)");
         const std::regex fatal(R"rx(erts_exit\(ERTS_ERROR_EXIT, "loading bs_match in %T:%T/%d: no instructions loaded",\s*S->module, S->function, S->arity\);)rx");
         if (std::distance(std::sregex_iterator(body.begin(), body.end(), fatal), std::sregex_iterator()) != 1)
             throw std::runtime_error("Changed bs_match fatal boundary");
-        body = std::regex_replace(body, fatal, "S->program->error.status=LB_BEAM_BAD_FORMAT; return NULL;");
+        body = std::regex_replace(body, fatal, "S->program->error.status=BEAM_BEAM_BAD_FORMAT; return NULL;");
     }
     if (name == "select_val") adapt_select_val(body);
     if (name == "select_tuple_arity") adapt_select_tuple(body);
@@ -118,16 +118,16 @@ inline std::string adapt_transform_generator(const std::string& name, std::strin
 
 inline void adapt_transform_engine(std::string& result) {
     replace_all(result, "BeamOp* new_instr = beamopallocator_new_op(&st->op_allocator);",
-        "BeamOp* new_instr = lb_load_new_op(st);\n      if (!new_instr) return TE_NO_MEMORY;");
-    replace_all(result, "beamopallocator_free_op(&st->op_allocator, first);", "lb_load_free_op(st, first);");
+        "BeamOp* new_instr = beam_load_new_op(st);\n      if (!new_instr) return TE_NO_MEMORY;");
+    replace_all(result, "beamopallocator_free_op(&st->op_allocator, first);", "beam_load_free_op(st, first);");
     std::string names;
     for (const auto& name : transform_generators) { if (!names.empty()) names += '|'; names += name; }
     regex_replace_all(result, "(BeamOp\\* new_instr = (?:" + names + R"()\([^;\n]*\);))",
-        "$1\n      if (st->program->error.status != LB_BEAM_OK) return TE_NO_MEMORY;");
+        "$1\n      if (st->program->error.status != BEAM_BEAM_OK) return TE_NO_MEMORY;");
     regex_replace_all(result, R"(erts_alloc\(ERTS_ALC_T_LOADER_TMP,\s*instr->arity \* sizeof\(BeamOpArg\)\))",
-        "lb_palloc(st->program, instr->arity, sizeof(BeamOpArg))");
-    replace_all(result, "instr->a = lb_palloc(st->program, instr->arity, sizeof(BeamOpArg));",
-        "instr->a = lb_palloc(st->program, instr->arity, sizeof(BeamOpArg));\n    if (!instr->a) return TE_NO_MEMORY;");
+        "beam_palloc(st->program, instr->arity, sizeof(BeamOpArg))");
+    replace_all(result, "instr->a = beam_palloc(st->program, instr->arity, sizeof(BeamOpArg));",
+        "instr->a = beam_palloc(st->program, instr->arity, sizeof(BeamOpArg));\n    if (!instr->a) return TE_NO_MEMORY;");
     replace_all(result, "sys_memcpy", "memcpy");
     replace_all(result, "ASSERT(", "TR_REQUIRE(");
     replace_all(result, "BifEntry *entry = st->bif_imports[i];", "const BifEntry *entry = st->bif_imports[i];");
@@ -150,7 +150,7 @@ inline std::string project_transform(const std::string& text) {
         starts.push_back(static_cast<std::size_t>(it->position()));
     if (starts.empty() || starts.back() >= finish) throw std::runtime_error("Missing transform cases");
     auto result = engine.substr(0, starts.front());
-    replace_exactly_once(result, "int erts_transform_engine(", "static int lb_transform_engine(");
+    replace_exactly_once(result, "int erts_transform_engine(", "static int beam_transform_engine(");
     const std::regex dependency(R"(Call (?:predicate|generator) (\w+))");
     std::set<std::string> used;
     for (std::size_t i = 0; i < starts.size(); ++i) {

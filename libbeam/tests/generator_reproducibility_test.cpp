@@ -17,10 +17,10 @@ void compare(const std::string& directory, const std::string& name) {
     EXPECT_EQ(first, repeated) << name;
 }
 TEST(GeneratorReproducibility, ImmutableAtomDefinitions) {
-    for (const std::string name : {"lb_atoms_generated.h", "lb_atoms_generated.inc", "lb_bif_ids_generated.h"}) compare("atoms", name);
+    for (const std::string name : {"beam_atoms_generated.h", "beam_atoms_generated.inc", "beam_bif_ids_generated.h"}) compare("atoms", name);
 }
 TEST(GeneratorReproducibility, PreloadedBeamDoesNotEmbedItsBuildDirectory) {
-    compare("atoms", "lb_preloaded_generated.inc");
+    compare("atoms", "beam_preloaded_generated.inc");
 }
 TEST(GeneratorReproducibility, FixtureBytesDoNotEmbedTheirBuildDirectory) {
     const auto first = read_file(runfile("libbeam/fixtures/first_slice_fixture/first_slice.beam"));
@@ -29,7 +29,7 @@ TEST(GeneratorReproducibility, FixtureBytesDoNotEmbedTheirBuildDirectory) {
     EXPECT_EQ(first, repeated);
 }
 TEST(GeneratorReproducibility, OwnedOpcodeAndExecutionProjections) {
-    for (const std::string name : {"lb_opcodes_generated.h", "lb_opcodes_generated.inc", "lb_transform_generated.inc", "lb_dispatch_generated.inc", "lb_dispatch_support.inc"}) compare("opcodes", name);
+    for (const std::string name : {"beam_opcodes_generated.h", "beam_opcodes_generated.inc", "beam_transform_generated.inc", "beam_dispatch_generated.inc", "beam_dispatch_support.inc"}) compare("opcodes", name);
 }
 void compare_configurations(const std::string& group, const std::vector<std::string>& names) {
     for (const auto& name : names) {
@@ -41,10 +41,10 @@ void compare_configurations(const std::string& group, const std::vector<std::str
     }
 }
 TEST(GeneratorReproducibility, DebugAndReleaseArtifactsAreIdentical) {
-    compare_configurations("atom_definitions", {"lb_atoms_generated.h", "lb_atoms_generated.inc", "lb_bif_ids_generated.h"});
-    compare_configurations("preloaded_definitions", {"lb_preloaded_generated.inc"});
+    compare_configurations("atom_definitions", {"beam_atoms_generated.h", "beam_atoms_generated.inc", "beam_bif_ids_generated.h"});
+    compare_configurations("preloaded_definitions", {"beam_preloaded_generated.inc"});
     compare_configurations("first_slice_fixture", {"first_slice.beam"});
-    compare_configurations("opcode_definitions", {"lb_opcodes_generated.h", "lb_opcodes_generated.inc", "lb_transform_generated.inc", "lb_dispatch_generated.inc", "lb_dispatch_support.inc", "outputs.json"});
+    compare_configurations("opcode_definitions", {"beam_opcodes_generated.h", "beam_opcodes_generated.inc", "beam_transform_generated.inc", "beam_dispatch_generated.inc", "beam_dispatch_support.inc", "outputs.json"});
 }
 TEST(GeneratorReproducibility, CompleteUpstreamOutputDigests) {
     const auto first = nlohmann::json::parse(read_file(runfile("libbeam/generated/opcodes/outputs.json")));

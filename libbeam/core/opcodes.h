@@ -9,10 +9,10 @@
 #ifndef ARCH_64
 #define ARCH_64 1
 #endif
-#define gen_opc lb_gen_opc
-#define opc lb_specific_opc
-#define tag_to_letter lb_tag_to_letter
-#include "lb_opcodes_generated.h"
+#define gen_opc beam_gen_opc
+#define opc beam_specific_opc
+#define tag_to_letter beam_tag_to_letter
+#include "beam_opcodes_generated.h"
 typedef struct { const char *name; uint32_t mask[3]; unsigned involves_r; int sz, adjust; const char *pack, *sign; } OpEntry;
 typedef struct { const char *name; int arity, specific, num_specific, transform; } GenOpEntry;
 extern const OpEntry opc[NUM_SPECIFIC_OPS];

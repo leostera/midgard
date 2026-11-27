@@ -29,10 +29,10 @@
 #define MAKE_MASK(n) ((((Uint)1)<<(n))-1)
 #define MASK_BITS(src,dst,mask) (((src)&(mask))|((dst)&~(mask)))
 #define MIN(a,b) ((a)<(b)?(a):(b))
-#define is_big lb_is_big
+#define is_big beam_is_big
 #define is_not_small(value) (!is_small(value))
 #define unsigned_val(value) ((Uint)(value)>>_TAG_IMMED1_SIZE)
-#define big_size lb_big_size
+#define big_size beam_big_size
 #define big_v(value) (boxed_val(value)+1)
 #define big_sign(value) ((*boxed_val(value)&_TAG_HEADER_MASK)==NEG_BIG_SUBTAG)
 #define BSF_LITTLE 2
@@ -303,7 +303,7 @@ restore_and_shift(byte *buf, Uint orig_byte, Uint bit_offset, Uint num_bits)
 }
 
 static int
-native_put_integer_be(LbBitWriter *EBS, Eterm arg, Uint num_bits)
+native_put_integer_be(BeamBitWriter *EBS, Eterm arg, Uint num_bits)
 {
     byte* dst_bin = EBS->data;
     Uint bin_offset = EBS->offset;
@@ -408,7 +408,7 @@ native_put_integer_be(LbBitWriter *EBS, Eterm arg, Uint num_bits)
 }
 
 static int
-native_put_integer_le(LbBitWriter *EBS, Eterm arg, Uint num_bits)
+native_put_integer_le(BeamBitWriter *EBS, Eterm arg, Uint num_bits)
 {
     byte* dst_bin = EBS->data;
     Uint bin_offset = EBS->offset;
@@ -538,7 +538,7 @@ native_put_integer_le(LbBitWriter *EBS, Eterm arg, Uint num_bits)
 }
 
 static int
-native_put_utf8(LbBitWriter *EBS, Eterm arg)
+native_put_utf8(BeamBitWriter *EBS, Eterm arg)
 {
     Uint bin_offset = EBS->offset;
     Uint bit_offset;
@@ -588,7 +588,7 @@ native_put_utf8(LbBitWriter *EBS, Eterm arg)
     }
 
     if (bit_offset != 0) {
-        if (!lb_bits_copy(dst, sizeof(tmp_buf), 0, EBS->data, EBS->capacity, bin_offset, num_bits)) abort();
+        if (!beam_bits_copy(dst, sizeof(tmp_buf), 0, EBS->data, EBS->capacity, bin_offset, num_bits)) abort();
     }
 
     EBS->offset += num_bits;
@@ -597,7 +597,7 @@ native_put_utf8(LbBitWriter *EBS, Eterm arg)
 }
 
 static int
-native_put_utf16(LbBitWriter *EBS, Eterm arg, Uint flags)
+native_put_utf16(BeamBitWriter *EBS, Eterm arg, Uint flags)
 {
     Uint bin_offset = EBS->offset;
     Uint bit_offset;
@@ -652,7 +652,7 @@ native_put_utf16(LbBitWriter *EBS, Eterm arg, Uint flags)
     }
 
     if (bit_offset != 0) {
-	if (!lb_bits_copy(dst, sizeof(tmp_buf), 0, EBS->data, EBS->capacity, bin_offset, num_bits)) abort();
+	if (!beam_bits_copy(dst, sizeof(tmp_buf), 0, EBS->data, EBS->capacity, bin_offset, num_bits)) abort();
     }
 
     EBS->offset += num_bits;
@@ -667,20 +667,20 @@ static int overlaps(const void *a,size_t an,const void *b,size_t bn)
     if(left>UINTPTR_MAX-an || right>UINTPTR_MAX-bn) return 1;
     return left<right+bn && right<left+an;
 }
-int lb_bit_writer_valid(const LbBitWriter *w)
+int beam_bit_writer_valid(const BeamBitWriter *w)
 {
     return w && w->capacity<=SIZE_MAX/8 && (w->data || !w->capacity) &&
            w->offset<=w->capacity*8 && !overlaps(w,sizeof(*w),w->data,w->capacity);
 }
-int lb_bit_order_valid(LbBitEndian order)
+int beam_bit_order_valid(BeamBitEndian order)
 {
-    return order==LB_BITS_BIG_ENDIAN || order==LB_BITS_LITTLE_ENDIAN;
+    return order==BEAM_BITS_BIG_ENDIAN || order==BEAM_BITS_LITTLE_ENDIAN;
 }
-int lb_bit_writer_overlaps_source(const LbBitWriter *w,const void *source,size_t size)
+int beam_bit_writer_overlaps_source(const BeamBitWriter *w,const void *source,size_t size)
 {
     return overlaps(w->data,w->capacity,source,size);
 }
-static int room(const LbBitWriter *w,size_t bits) { return bits<=w->capacity*8-w->offset; }
+static int room(const BeamBitWriter *w,size_t bits) { return bits<=w->capacity*8-w->offset; }
 static int scalar(Eterm value,Uint *number)
 {
     Sint n;
@@ -689,90 +689,90 @@ static int scalar(Eterm value,Uint *number)
     if(n<0 || n>0x10ffff || (n>=0xd800 && n<=0xdfff)) return 0;
     *number=(Uint)n; return 1;
 }
-LbBitWriteStatus lb_bit_writer_init(LbBitWriter *w,unsigned char *data,size_t size)
+BeamBitWriteStatus beam_bit_writer_init(BeamBitWriter *w,unsigned char *data,size_t size)
 {
-    if(!w || (!data && size) || size>SIZE_MAX/8 || overlaps(w,sizeof(*w),data,size)) return LB_BITS_INVALID;
-    *w=(LbBitWriter){data,size,0}; return LB_BITS_OK;
+    if(!w || (!data && size) || size>SIZE_MAX/8 || overlaps(w,sizeof(*w),data,size)) return BEAM_BITS_INVALID;
+    *w=(BeamBitWriter){data,size,0}; return BEAM_BITS_OK;
 }
-LbBitWriteStatus lb_bits_put_integer(LbBitWriter *w,Eterm value,size_t bits,LbBitEndian order)
+BeamBitWriteStatus beam_bits_put_integer(BeamBitWriter *w,Eterm value,size_t bits,BeamBitEndian order)
 {
     size_t end; unsigned tail; byte saved=0; int success;
-    if(!lb_bit_writer_valid(w) || !lb_bit_order_valid(order)) return LB_BITS_INVALID;
-    if(!is_small(value) && !is_big(value)) return LB_BITS_BADARG;
-    if(!room(w,bits)) return LB_BITS_NO_SPACE;
+    if(!beam_bit_writer_valid(w) || !beam_bit_order_valid(order)) return BEAM_BITS_INVALID;
+    if(!is_small(value) && !is_big(value)) return BEAM_BITS_BADARG;
+    if(!room(w,bits)) return BEAM_BITS_NO_SPACE;
     if(bits && is_big(value) && overlaps(w->data,w->capacity,boxed_val(value),
-                                        (big_size(value)+1)*sizeof(Eterm))) return LB_BITS_INVALID;
+                                        (big_size(value)+1)*sizeof(Eterm))) return BEAM_BITS_INVALID;
     end=w->offset+bits; tail=(unsigned)(end&7);
     /* Native builders own the unwritten tail. This reusable span boundary
      * additionally preserves it; no existing prefix or future segment is lost. */
     if(bits && tail) saved=w->data[end/8];
-    success=order==LB_BITS_LITTLE_ENDIAN?native_put_integer_le(w,value,bits):native_put_integer_be(w,value,bits);
+    success=order==BEAM_BITS_LITTLE_ENDIAN?native_put_integer_le(w,value,bits):native_put_integer_be(w,value,bits);
     if(!success || w->offset!=end) abort(); /* Type and capacity were checked. */
     if(bits && tail) w->data[end/8]=(byte)MASK_BITS(w->data[end/8],saved,0xffu<<(8-tail));
-    return LB_BITS_OK;
+    return BEAM_BITS_OK;
 }
-LbBitWriteStatus lb_bits_put_utf8(LbBitWriter *w,Eterm value)
+BeamBitWriteStatus beam_bits_put_utf8(BeamBitWriter *w,Eterm value)
 {
     Uint n; size_t bits;
-    if(!lb_bit_writer_valid(w)) return LB_BITS_INVALID;
-    if(!scalar(value,&n)) return LB_BITS_BADARG;
+    if(!beam_bit_writer_valid(w)) return BEAM_BITS_INVALID;
+    if(!scalar(value,&n)) return BEAM_BITS_BADARG;
     bits=n<0x80?8:n<0x800?16:n<0x10000?24:32;
-    if(!room(w,bits)) return LB_BITS_NO_SPACE;
+    if(!room(w,bits)) return BEAM_BITS_NO_SPACE;
     if(!native_put_utf8(w,value)) abort();
-    return LB_BITS_OK;
+    return BEAM_BITS_OK;
 }
-LbBitWriteStatus lb_bits_put_utf16(LbBitWriter *w,Eterm value,LbBitEndian order)
+BeamBitWriteStatus beam_bits_put_utf16(BeamBitWriter *w,Eterm value,BeamBitEndian order)
 {
     Uint n; size_t bits;
-    if(!lb_bit_writer_valid(w) || !lb_bit_order_valid(order)) return LB_BITS_INVALID;
-    if(!scalar(value,&n)) return LB_BITS_BADARG;
+    if(!beam_bit_writer_valid(w) || !beam_bit_order_valid(order)) return BEAM_BITS_INVALID;
+    if(!scalar(value,&n)) return BEAM_BITS_BADARG;
     bits=n<0x10000?16:32;
-    if(!room(w,bits)) return LB_BITS_NO_SPACE;
-    if(!native_put_utf16(w,value,order==LB_BITS_LITTLE_ENDIAN?BSF_LITTLE:0)) abort();
-    return LB_BITS_OK;
+    if(!room(w,bits)) return BEAM_BITS_NO_SPACE;
+    if(!native_put_utf16(w,value,order==BEAM_BITS_LITTLE_ENDIAN?BSF_LITTLE:0)) abort();
+    return BEAM_BITS_OK;
 }
-LbBitWriteStatus lb_bits_put_utf32(LbBitWriter *w,Eterm value,LbBitEndian order)
+BeamBitWriteStatus beam_bits_put_utf32(BeamBitWriter *w,Eterm value,BeamBitEndian order)
 {
     Uint n;
-    if(!lb_bit_writer_valid(w) || !lb_bit_order_valid(order)) return LB_BITS_INVALID;
-    if(!scalar(value,&n)) return LB_BITS_BADARG;
+    if(!beam_bit_writer_valid(w) || !beam_bit_order_valid(order)) return BEAM_BITS_INVALID;
+    if(!scalar(value,&n)) return BEAM_BITS_BADARG;
     /* The native construction instruction validates the scalar, then delegates
      * UTF-32 to its fixed-size integer segment writer. */
-    return lb_bits_put_integer(w,value,32,order);
+    return beam_bits_put_integer(w,value,32,order);
 }
 
 /* erts_bs_put_binary/all/string and copy_binary_to_buffer, with explicit
  * checked spans. Argument type/size/unit failures remain distinct from broken
  * caller state or exhausted destination capacity. No write precedes refusal. */
-static LbBitWriteStatus put_view(LbBitWriter *w,LbBitstringView view,size_t bits)
+static BeamBitWriteStatus put_view(BeamBitWriter *w,BeamBitstringView view,size_t bits)
 {
     size_t source_end;
-    if(bits>view.bit_size) return LB_BITS_BADARG;
-    if(!room(w,bits)) return LB_BITS_NO_SPACE;
-    if(!lb_size_add(view.bit_offset,bits,&source_end) || source_end>SIZE_MAX-7 ||
-       !lb_bits_copy(view.data,(source_end+7)/8,view.bit_offset,w->data,w->capacity,w->offset,bits)) return LB_BITS_INVALID;
-    w->offset+=bits; return LB_BITS_OK;
+    if(bits>view.bit_size) return BEAM_BITS_BADARG;
+    if(!room(w,bits)) return BEAM_BITS_NO_SPACE;
+    if(!beam_size_add(view.bit_offset,bits,&source_end) || source_end>SIZE_MAX-7 ||
+       !beam_bits_copy(view.data,(source_end+7)/8,view.bit_offset,w->data,w->capacity,w->offset,bits)) return BEAM_BITS_INVALID;
+    w->offset+=bits; return BEAM_BITS_OK;
 }
-LbBitWriteStatus lb_bits_put_binary(LbBitWriter *w,Eterm value,size_t bits)
+BeamBitWriteStatus beam_bits_put_binary(BeamBitWriter *w,Eterm value,size_t bits)
 {
-    LbBitstringView view;
-    if(!lb_bit_writer_valid(w)) return LB_BITS_INVALID;
-    if(!lb_bitstring_view(value,&view)) return LB_BITS_BADARG;
+    BeamBitstringView view;
+    if(!beam_bit_writer_valid(w)) return BEAM_BITS_INVALID;
+    if(!beam_bitstring_view(value,&view)) return BEAM_BITS_BADARG;
     return put_view(w,view,bits);
 }
-LbBitWriteStatus lb_bits_put_binary_all(LbBitWriter *w,Eterm value,unsigned unit)
+BeamBitWriteStatus beam_bits_put_binary_all(BeamBitWriter *w,Eterm value,unsigned unit)
 {
-    LbBitstringView view;
-    if(!lb_bit_writer_valid(w) || !unit || unit>256) return LB_BITS_INVALID;
-    if(!lb_bitstring_view(value,&view) || (unit!=1 && view.bit_size%unit)) return LB_BITS_BADARG;
+    BeamBitstringView view;
+    if(!beam_bit_writer_valid(w) || !unit || unit>256) return BEAM_BITS_INVALID;
+    if(!beam_bitstring_view(value,&view) || (unit!=1 && view.bit_size%unit)) return BEAM_BITS_BADARG;
     return put_view(w,view,view.bit_size);
 }
-LbBitWriteStatus lb_bits_put_string(LbBitWriter *w,const unsigned char *source,size_t bytes)
+BeamBitWriteStatus beam_bits_put_string(BeamBitWriter *w,const unsigned char *source,size_t bytes)
 {
     size_t bits;
-    if(!lb_bit_writer_valid(w) || (!source && bytes) || bytes>SIZE_MAX/8) return LB_BITS_INVALID;
+    if(!beam_bit_writer_valid(w) || (!source && bytes) || bytes>SIZE_MAX/8) return BEAM_BITS_INVALID;
     bits=bytes*8;
-    if(!room(w,bits)) return LB_BITS_NO_SPACE;
-    if(!lb_bits_copy(source,bytes,0,w->data,w->capacity,w->offset,bits)) return LB_BITS_INVALID;
-    w->offset+=bits; return LB_BITS_OK;
+    if(!room(w,bits)) return BEAM_BITS_NO_SPACE;
+    if(!beam_bits_copy(source,bytes,0,w->data,w->capacity,w->offset,bits)) return BEAM_BITS_INVALID;
+    w->offset+=bits; return BEAM_BITS_OK;
 }

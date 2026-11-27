@@ -8,29 +8,29 @@
 #include "code_internal.h"
 #include "binary_error.h"
 #include "fun.h"
-#define VERIFY(x) do { if(!(x)) return LB_CODE_FORMAT; } while(0)
-#define ALLOC(x) do { if(!(x)) return st->program->error.status==LB_BEAM_LIMIT?LB_CODE_LIMIT:LB_CODE_NO_MEMORY; } while(0)
+#define VERIFY(x) do { if(!(x)) return BEAM_CODE_FORMAT; } while(0)
+#define ALLOC(x) do { if(!(x)) return st->program->error.status==BEAM_BEAM_LIMIT?BEAM_CODE_LIMIT:BEAM_CODE_NO_MEMORY; } while(0)
 static int need(LoaderState *st,size_t n)
 {
     size_t wanted,capacity;
     BeamInstr *next;
-    if(!lb_size_add(st->ci,n,&wanted)) return lb_pfail(st->program,LB_BEAM_LIMIT);
+    if(!beam_size_add(st->ci,n,&wanted)) return beam_pfail(st->program,BEAM_BEAM_LIMIT);
     if(wanted<=st->capacity) return 1;
     capacity=st->capacity ? st->capacity : 256;
-    while(capacity<wanted) { if(capacity>SIZE_MAX/2) return lb_pfail(st->program,LB_BEAM_LIMIT); capacity*=2; }
-    next=lb_palloc(st->program,capacity,sizeof(*next)); if(!next) return 0;
+    while(capacity<wanted) { if(capacity>SIZE_MAX/2) return beam_pfail(st->program,BEAM_BEAM_LIMIT); capacity*=2; }
+    next=beam_palloc(st->program,capacity,sizeof(*next)); if(!next) return 0;
     if(st->ci && st->codev) memcpy(next,st->codev,st->ci*sizeof(*next));
     st->codev=next; st->capacity=capacity; return 1;
 }
-static int patch(LoaderState *st,LbPatch **list,size_t pos)
+static int patch(LoaderState *st,BeamPatch **list,size_t pos)
 {
-    LbPatch *p=lb_palloc(st->program,1,sizeof(*p)); if(!p) return 0;
+    BeamPatch *p=beam_palloc(st->program,1,sizeof(*p)); if(!p) return 0;
     p->pos=pos; p->pc=st->emitting_pc; p->next=*list; *list=p; return 1;
 }
 static int string_patch(LoaderState *st,size_t pos,size_t bytes)
 {
-    LbStringPatch *p=lb_palloc(st->program,1,sizeof(*p)); if(!p) return 0;
-    *p=(LbStringPatch){pos,bytes,st->string_patches}; st->string_patches=p;
+    BeamStringPatch *p=beam_palloc(st->program,1,sizeof(*p)); if(!p) return 0;
+    *p=(BeamStringPatch){pos,bytes,st->string_patches}; st->string_patches=p;
     return 1;
 }
 static int label_patch(LoaderState *st,size_t label,size_t pos,Sint offset)
@@ -38,7 +38,7 @@ static int label_patch(LoaderState *st,size_t label,size_t pos,Sint offset)
     Label *l=&st->labels[label];
     if(l->count==l->capacity) {
         size_t capacity=l->capacity?l->capacity*2:4;
-        LabelPatch *p=lb_palloc(st->program,capacity,sizeof(*p)); if(!p) return 0;
+        LabelPatch *p=beam_palloc(st->program,capacity,sizeof(*p)); if(!p) return 0;
         if(l->count) memcpy(p,l->patches,l->count*sizeof(*p));
         l->patches=p; l->capacity=capacity;
     }
@@ -53,7 +53,7 @@ static LabelPatch *label_at(LoaderState *st,Uint label,size_t pos)
     for(i=l->count;i;i--) if(l->patches[i-1].pos==pos) return &l->patches[i-1];
     return NULL;
 }
-LbCodeStatus lb_emit(LoaderState *st,BeamOp *op)
+BeamCodeStatus beam_emit(LoaderState *st,BeamOp *op)
 {
     const OpEntry *entry=&opc[st->specific_op];
     const char *sign=entry->sign, *prog;
@@ -64,8 +64,8 @@ LbCodeStatus lb_emit(LoaderState *st,BeamOp *op)
                op->a[4].val>=5 && (Uint)op->a[4].val<=5*(65536/6) &&
                op->a[4].val%5==0 && (Uint)op->a[4].val==op->arity-5);
         for(size_t i=5;i<op->arity;i+=5) {
-            VERIFY(op->a[i].type==TAG_u && (Uint)op->a[i].val<=LB_BSC_UTF32);
-            if(op->a[i].val==LB_BSC_STRING)
+            VERIFY(op->a[i].type==TAG_u && (Uint)op->a[i].val<=BEAM_BSC_UTF32);
+            if(op->a[i].val==BEAM_BSC_STRING)
                 VERIFY(op->a[i+3].type==TAG_u && op->a[i+4].type==TAG_u);
         }
     }
@@ -93,11 +93,11 @@ LbCodeStatus lb_emit(LoaderState *st,BeamOp *op)
             case TAG_n: value=NIL; break;
             case TAG_q: {
                 Eterm term;
-                VERIFY(lb_beam_program_literal(st->program,st->space->atoms,(Sint)value,&term)==LB_BEAM_OK);
+                VERIFY(beam_beam_program_literal(st->program,st->space->atoms,(Sint)value,&term)==BEAM_BEAM_OK);
                 VERIFY(loader_tag(term)!=LOADER_X_REG && loader_tag(term)!=LOADER_Y_REG);
                 ALLOC(patch(st,&st->literal_patches,st->ci)); break;
             }
-            default: return LB_CODE_FORMAT;
+            default: return BEAM_CODE_FORMAT;
             }
             st->codev[st->ci++]=value; break;
         case 'd': case 'S':
@@ -124,7 +124,7 @@ LbCodeStatus lb_emit(LoaderState *st,BeamOp *op)
             VERIFY(tag==TAG_u && value<st->beam.imports.count);
             ALLOC(patch(st,&st->import_patches,st->ci)); st->codev[st->ci++]=value; break;
         case 'b': {
-            LbBifFn function;
+            BeamBifFn function;
             _Static_assert(sizeof(function)==sizeof(BeamInstr),"Selected native function pointer ABI");
             VERIFY(tag==TAG_u && value<st->beam.imports.count && st->bif_imports[value]);
             function=st->bif_imports[value]->f; VERIFY(function);
@@ -140,7 +140,7 @@ LbCodeStatus lb_emit(LoaderState *st,BeamOp *op)
         case 'F':
             VERIFY(tag==TAG_u && value<st->program->lambda_count);
             ALLOC(patch(st,&st->lambda_patches,st->ci)); st->codev[st->ci++]=value; break;
-        default: return LB_CODE_UNSUPPORTED;
+        default: return BEAM_CODE_UNSUPPORTED;
         }
         ++sign; ++arg;
     }
@@ -160,7 +160,7 @@ LbCodeStatus lb_emit(LoaderState *st,BeamOp *op)
                 if(*prog=='f' && stack[sp].word) {
                     LabelPatch *lp=label_at(st,stack[sp].word,st->ci); VERIFY(lp); stack[sp].position=&lp->pos;
                 } else if(*prog=='q') {
-                    LbPatch *lp;
+                    BeamPatch *lp;
                     for(lp=st->literal_patches;lp;lp=lp->next) if(lp->pos==st->ci) { stack[sp].position=&lp->pos; break; }
                 }
                 ++sp; break;
@@ -189,7 +189,7 @@ LbCodeStatus lb_emit(LoaderState *st,BeamOp *op)
             case 'P':
                 VERIFY(sp<8); stack[sp].word=packed; stack[sp].position=packed_label?&packed_label->pos:NULL;
                 ++sp; packed=0; packed_label=NULL; break;
-            default: return LB_CODE_FORMAT;
+            default: return BEAM_CODE_FORMAT;
             }
         }
         VERIFY(!sp && !packed_label);
@@ -213,7 +213,7 @@ LbCodeStatus lb_emit(LoaderState *st,BeamOp *op)
         case TAG_y: value=make_loader_y_reg((value&REG_MASK)+CP_SIZE); break;
         case TAG_n: value=NIL; break;
         case TAG_q: ALLOC(patch(st,&st->literal_patches,st->ci)); break;
-        default: return LB_CODE_FORMAT;
+        default: return BEAM_CODE_FORMAT;
         }
         st->codev[st->ci++]=value;
     }
@@ -239,8 +239,8 @@ LbCodeStatus lb_emit(LoaderState *st,BeamOp *op)
     }
     switch(st->specific_op) {
     case op_i_func_info_IaaI: {
-        size_t fn_count=lb_beam_image_info(st->program->image)->function_count;
-        _Static_assert(sizeof(LbCodeInfo)==5*sizeof(Eterm),"Native function header ABI");
+        size_t fn_count=beam_beam_image_info(st->program->image)->function_count;
+        _Static_assert(sizeof(BeamCodeInfo)==5*sizeof(Eterm),"Native function header ABI");
         VERIFY(st->function_number<fn_count && st->ci>=5 && st->labels[st->last_label].value==st->ci-5);
         st->function=st->codev[st->ci-2]; st->arity=(unsigned)st->codev[st->ci-1];
         VERIFY(st->arity<=255 && is_atom(st->function) && st->codev[st->ci-3]==st->module);
@@ -269,7 +269,7 @@ LbCodeStatus lb_emit(LoaderState *st,BeamOp *op)
         VERIFY(st->ci==before+1);
         --st->ci; break;
     case op_on_load:
-        return LB_CODE_UNSUPPORTED;
+        return BEAM_CODE_UNSUPPORTED;
     case op_i_bs_match_string_xfWW: case op_i_bs_match_string_yfWW:
         ALLOC(string_patch(st,st->ci-1,st->codev[st->ci-2]/8+(st->codev[st->ci-2]%8!=0))); break;
     case op_i_bs_create_bin_jIWdW: {
@@ -278,24 +278,24 @@ LbCodeStatus lb_emit(LoaderState *st,BeamOp *op)
         /* Native five-word descriptors follow the packed five-word header.
          * Keep indices, not pointers into a code buffer that can still grow. */
         for(;pos<st->ci;pos+=5) {
-            VERIFY(st->codev[pos]<=LB_BSC_UTF32);
-            if(st->codev[pos]==LB_BSC_STRING)
+            VERIFY(st->codev[pos]<=BEAM_BSC_UTF32);
+            if(st->codev[pos]==BEAM_BSC_STRING)
                 ALLOC(string_patch(st,pos+3,st->codev[pos+4]));
         }
         break;
     }
     case op_int_code_end:
-        VERIFY(st->function_number==lb_beam_image_info(st->program->image)->function_count);
+        VERIFY(st->function_number==beam_beam_image_info(st->program->image)->function_count);
         break;
     default: break;
     }
-    return LB_CODE_OK;
+    return BEAM_CODE_OK;
 }
-LbCodeStatus lb_finish_emit(LoaderState *st)
+BeamCodeStatus beam_finish_emit(LoaderState *st)
 {
-    size_t i,j,functions=lb_beam_image_info(st->program->image)->function_count;
-    LbPatch *p; LbStringPatch *sp;
-    LbBeamBytes strings;
+    size_t i,j,functions=beam_beam_image_info(st->program->image)->function_count;
+    BeamPatch *p; BeamStringPatch *sp;
+    BeamBeamBytes strings;
     st->codev[functions]=(Uint)(st->codev+st->ci-1);
     for(i=0;i<st->label_count;++i) {
         Label *l=&st->labels[i];
@@ -314,23 +314,23 @@ LbCodeStatus lb_finish_emit(LoaderState *st)
     }
     for(p=st->literal_patches;p;p=p->next) {
         Eterm term;
-        VERIFY(p->pos<st->ci && lb_beam_program_literal(st->program,st->space->atoms,(Sint)st->codev[p->pos],&term)==LB_BEAM_OK);
+        VERIFY(p->pos<st->ci && beam_beam_program_literal(st->program,st->space->atoms,(Sint)st->codev[p->pos],&term)==BEAM_BEAM_OK);
         st->codev[p->pos]=term;
-        const LbFun *fun=lb_fun(term);
+        const BeamFun *fun=beam_fun(term);
         if(fun) {
-            VERIFY(p->pc<st->ci && !lb_fun_free(fun));
-            LbLiteralFunUse *use=lb_palloc(st->program,1,sizeof(*use)); ALLOC(use);
-            if(lb_fun_is_external(fun)) {
+            VERIFY(p->pc<st->ci && !beam_fun_free(fun));
+            BeamLiteralFunUse *use=beam_palloc(st->program,1,sizeof(*use)); ALLOC(use);
+            if(beam_fun_is_external(fun)) {
                 VERIFY(fun->entry.exp);
-                *use=(LbLiteralFunUse){p->pc,NULL,fun->entry.exp,st->module_code->literal_fun_uses};
+                *use=(BeamLiteralFunUse){p->pc,NULL,fun->entry.exp,st->module_code->literal_fun_uses};
             } else {
                 VERIFY(fun->entry.fun->owner==st->module_code);
-                *use=(LbLiteralFunUse){p->pc,fun->entry.fun,NULL,st->module_code->literal_fun_uses};
+                *use=(BeamLiteralFunUse){p->pc,fun->entry.fun,NULL,st->module_code->literal_fun_uses};
             }
             st->module_code->literal_fun_uses=use;
         }
     }
-    VERIFY(lb_beam_image_chunk(st->program->image,LB_BEAM_ID('S','t','r','T'),&strings)==LB_BEAM_OK);
+    VERIFY(beam_beam_image_chunk(st->program->image,BEAM_BEAM_ID('S','t','r','T'),&strings)==BEAM_BEAM_OK);
     for(sp=st->string_patches;sp;sp=sp->next) {
         VERIFY(sp->pos<st->ci && st->codev[sp->pos]<=strings.size &&
                sp->bytes<=strings.size-st->codev[sp->pos]);
@@ -345,5 +345,5 @@ LbCodeStatus lb_finish_emit(LoaderState *st)
         st->codev[p->pos]=(Uint)&st->module_code->funs[st->codev[p->pos]];
     }
     st->module_code->words=st->codev; st->module_code->word_count=st->ci;
-    return LB_CODE_OK;
+    return BEAM_CODE_OK;
 }

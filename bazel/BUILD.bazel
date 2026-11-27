@@ -23,9 +23,9 @@ cc_test(
 cc_test(
   name = "atom_inputs_test",
   size = "small",
-  args = ["$(rootpath //libbeam:tools/otp/make_tables)", "$(rootpath //libbeam:core/otp/atom.names)", "$(rootpath //libbeam:core/otp/bif.tab)", "$(rootpath //libbeam:generated/atoms/lb_atoms_generated.h)", "$(rootpath //libbeam:generated/atoms/lb_atoms_generated.inc)", "$(rootpath //libbeam:generated/atoms/lb_bif_ids_generated.h)", "$(rootpath //libbeam:generated/repeat/atoms/lb_atoms_generated.h)", "$(rootpath //libbeam:generated/repeat/atoms/lb_atoms_generated.inc)", "$(rootpath //libbeam:generated/repeat/atoms/lb_bif_ids_generated.h)"],
+  args = ["$(rootpath //libbeam:tools/otp/make_tables)", "$(rootpath //libbeam:core/otp/atom.names)", "$(rootpath //libbeam:core/otp/bif.tab)", "$(rootpath //libbeam:generated/atoms/beam_atoms_generated.h)", "$(rootpath //libbeam:generated/atoms/beam_atoms_generated.inc)", "$(rootpath //libbeam:generated/atoms/beam_bif_ids_generated.h)", "$(rootpath //libbeam:generated/repeat/atoms/beam_atoms_generated.h)", "$(rootpath //libbeam:generated/repeat/atoms/beam_atoms_generated.inc)", "$(rootpath //libbeam:generated/repeat/atoms/beam_bif_ids_generated.h)"],
   srcs = ["atom_inputs_test.cpp", "//libbeam:atom_definitions", "//libbeam:tests/test_process.hpp"],
-  data = ["//libbeam:tools/otp/make_tables", "//libbeam:core/otp/atom.names", "//libbeam:core/otp/bif.tab", "//libbeam:generated/atoms/lb_atoms_generated.h", "//libbeam:generated/atoms/lb_atoms_generated.inc", "//libbeam:generated/atoms/lb_bif_ids_generated.h", "//libbeam:generated/repeat/atoms/lb_atoms_generated.h", "//libbeam:generated/repeat/atoms/lb_atoms_generated.inc", "//libbeam:generated/repeat/atoms/lb_bif_ids_generated.h"],
+  data = ["//libbeam:tools/otp/make_tables", "//libbeam:core/otp/atom.names", "//libbeam:core/otp/bif.tab", "//libbeam:generated/atoms/beam_atoms_generated.h", "//libbeam:generated/atoms/beam_atoms_generated.inc", "//libbeam:generated/atoms/beam_bif_ids_generated.h", "//libbeam:generated/repeat/atoms/beam_atoms_generated.h", "//libbeam:generated/repeat/atoms/beam_atoms_generated.inc", "//libbeam:generated/repeat/atoms/beam_bif_ids_generated.h"],
   copts = ["-std=c++17", "-Wall", "-Wextra", "-Werror"],
   deps = ["@googletest//:gtest", "@boringssl//:crypto"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
@@ -159,7 +159,7 @@ genrule(
   visibility = ["//libbeam:__pkg__"],
   srcs = ["opcode_upstream/beam_opcodes.c"],
   tools = ["transform_generator"],
-  outs = ["opcode_projection/lb_transform_generated.inc"],
+  outs = ["opcode_projection/beam_transform_generated.inc"],
   cmd = "$(location :transform_generator) $(location :opcode_upstream/beam_opcodes.c) $@",
 )
 
@@ -168,7 +168,7 @@ genrule(
   visibility = ["//libbeam:__pkg__"],
   srcs = ["opcode_upstream_repeat/beam_opcodes.c"],
   tools = ["transform_generator"],
-  outs = ["opcode_projection_repeat/lb_transform_generated.inc"],
+  outs = ["opcode_projection_repeat/beam_transform_generated.inc"],
   cmd = "$(location :transform_generator) $(location :opcode_upstream_repeat/beam_opcodes.c) $@",
 )
 

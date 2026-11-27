@@ -27,7 +27,7 @@ work inside one Engine. A server with many Isolates that talk to each other is
 therefore stuck on one core.
 
 Isolates are already shaped for parallelism. Each has its own allocation
-domain (`lb_alloc_scope_init` only borrows the parent's system allocator),
+domain (`beam_alloc_scope_init` only borrows the parent's system allocator),
 code space, atom table, PID table, registry, timers and work budgets. There
 are no mutable static globals in `libbeam/core`. What they share is small: the
 Engine's task list, world list, allocation domain, reference and unique-integer
@@ -153,9 +153,9 @@ so a single Isolate runs the same way with one worker or many.
 - With one worker the Engine is *serial*: every world lock is the Engine
   mutex, so exactly one thing runs at a time, as before. The default worker
   count is one per online CPU with the default allocator, and one with a
-  custom `LbSystemAllocator`, which then need not be thread-safe. Asking for
+  custom `BeamSystemAllocator`, which then need not be thread-safe. Asking for
   more workers with a custom allocator requires a thread-safe one.
-- Raw component tasks (`lb_task_create_binary`, used by core tests) belong to
+- Raw component tasks (`beam_task_create_binary`, used by core tests) belong to
   no world, and their code spaces allocate from the Engine domain. They run
   under the Engine lock, serialized with each other as today.
 
@@ -193,7 +193,7 @@ and it is in no queue.
 
 - The C++ API gains `EngineOptions` and an `Engine::create` overload; existing
   calls get the default thread count. The C API gains
-  `lb_engine_create_with_options`.
+  `beam_engine_create_with_options`.
 - Hosts relying on one Isolate's work never overlapping another's must ask for
   `worker_threads = 1`.
 - No change to the port protocol or the Elixir binding beyond what the C++ API
@@ -225,7 +225,7 @@ because the lock discipline only holds once all of it is in place.
 - A world's quantum is one slice (up to 1024 reductions) on a serial Engine,
   matching the old interleaving, and 16 slices with more workers, so a busy
   world doesn't bounce between cores every slice.
-- `lb_engine_enter` is a *host freeze*: it waits until no world is running and
+- `beam_engine_enter` is a *host freeze*: it waits until no world is running and
   keeps workers from taking one, so raw component code and tests can still
   inspect any state, as they did under the single mutex.
 - The Engine mutex is reentrant per thread, so its short critical sections
@@ -235,7 +235,7 @@ because the lock discipline only holds once all of it is in place.
   and the serial option. In a local dbg run, four CPU-bound Isolates took
   5.9 s on four workers, 18.1 s on one, and one alone took 4.5 s.
 - `bazel test --config=tsan //libbeam/...` passes with no reports.
-- Found while testing: `lb_alloc_domain_release` scans the domain's live blocks
+- Found while testing: `beam_alloc_domain_release` scans the domain's live blocks
   to reject unknown pointers, so freeing is linear in live blocks, and
   draining a mailbox of N queued messages is quadratic. Senders on other
   workers make long mailboxes more likely. Not changed here.

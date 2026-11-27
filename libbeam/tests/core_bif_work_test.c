@@ -11,41 +11,41 @@
 /* Fixtures export copy/1 (or --entry NAME) and identity/1. Both must
  * return the exact input binary; no guest execution is substituted here. */
 static unsigned char payload[32768];
-static LbBytesView text(const char *s) { return (LbBytesView){(const unsigned char *)s,strlen(s)}; }
+static BeamBytesView text(const char *s) { return (BeamBytesView){(const unsigned char *)s,strlen(s)}; }
 static void tick(void) { struct timespec delay={0,1000000}; nanosleep(&delay,NULL); }
-static LbWorld *make(LbEngine *engine,LbBytesView beam,uint64_t credit)
+static BeamWorld *make(BeamEngine *engine,BeamBytesView beam,uint64_t credit)
 {
-    LbWorld *world; LbResourceOverrides limits={.has_work=1,.invocation_work=credit};
-    CHECK(lb_world_create_with_overrides(engine,&limits,&world)==LB_WORLD_OK);
-    LbWorldLoadReport report={0}; LbWorldStatus loaded=lb_world_load_report(world,beam,&report);
-    if(loaded!=LB_WORLD_OK) fprintf(stderr,"load status=%d stage=%s offset=%zu\n",loaded,report.stage?report.stage:"unknown",report.offset);
-    CHECK(loaded==LB_WORLD_OK); return world;
+    BeamWorld *world; BeamResourceOverrides limits={.has_work=1,.invocation_work=credit};
+    CHECK(beam_world_create_with_overrides(engine,&limits,&world)==BEAM_WORLD_OK);
+    BeamWorldLoadReport report={0}; BeamWorldStatus loaded=beam_world_load_report(world,beam,&report);
+    if(loaded!=BEAM_WORLD_OK) fprintf(stderr,"load status=%d stage=%s offset=%zu\n",loaded,report.stage?report.stage:"unknown",report.offset);
+    CHECK(loaded==BEAM_WORLD_OK); return world;
 }
-static LbCall *invoke(LbWorld *world,const char *module,const char *function,int start)
+static BeamCall *invoke(BeamWorld *world,const char *module,const char *function,int start)
 {
-    LbCall *call; LbBytesView input={payload,sizeof(payload)};
-    CHECK((start?lb_world_start:lb_world_call)(world,text(module),text(function),input,&call)==LB_WORLD_OK);
+    BeamCall *call; BeamBytesView input={payload,sizeof(payload)};
+    CHECK((start?beam_world_start:beam_world_call)(world,text(module),text(function),input,&call)==BEAM_WORLD_OK);
     return call;
 }
-static void result(LbCall *call,LbWorldStatus expected)
+static void result(BeamCall *call,BeamWorldStatus expected)
 {
-    LbBytesView out; LbWorldStatus status=LB_WORLD_PENDING;
-    for(size_t i=0;i<10000 && status==LB_WORLD_PENDING;++i) { status=lb_call_poll(call,&out); if(status==LB_WORLD_PENDING) tick(); }
+    BeamBytesView out; BeamWorldStatus status=BEAM_WORLD_PENDING;
+    for(size_t i=0;i<10000 && status==BEAM_WORLD_PENDING;++i) { status=beam_call_poll(call,&out); if(status==BEAM_WORLD_PENDING) tick(); }
     if(status!=expected) fprintf(stderr,"status=%d expected=%d\n",status,expected);
     CHECK(status==expected);
-    if(expected==LB_WORLD_OK) CHECK(out.size==sizeof(payload) && !memcmp(out.data,payload,sizeof(payload)));
+    if(expected==BEAM_WORLD_OK) CHECK(out.size==sizeof(payload) && !memcmp(out.data,payload,sizeof(payload)));
 }
-static uint64_t remaining(LbCall *call)
+static uint64_t remaining(BeamCall *call)
 {
-    LbEngine *engine=call->world->engine; lb_engine_enter(engine);
-    uint64_t credit=call->budget->remaining; lb_engine_leave(engine); return credit;
+    BeamEngine *engine=call->world->engine; beam_engine_enter(engine);
+    uint64_t credit=call->budget->remaining; beam_engine_leave(engine); return credit;
 }
-static void consume(LbCall *call) { CHECK(lb_call_consume(call)==LB_WORLD_OK); lb_call_release(call); }
-static void retire(LbWorld *world)
+static void consume(BeamCall *call) { CHECK(beam_call_consume(call)==BEAM_WORLD_OK); beam_call_release(call); }
+static void retire(BeamWorld *world)
 {
-    LbReclamation *r; CHECK(lb_world_stop(world,&r)==LB_WORLD_OK);
-    for(size_t i=0;i<10000 && lb_reclamation_poll(r)==LB_WORLD_PENDING;++i) tick();
-    CHECK(lb_reclamation_consume(r)==LB_WORLD_OK); lb_reclamation_release(r); lb_world_release(world);
+    BeamReclamation *r; CHECK(beam_world_stop(world,&r)==BEAM_WORLD_OK);
+    for(size_t i=0;i<10000 && beam_reclamation_poll(r)==BEAM_WORLD_PENDING;++i) tick();
+    CHECK(beam_reclamation_consume(r)==BEAM_WORLD_OK); beam_reclamation_release(r); beam_world_release(world);
 }
 int main(int argc,char **argv)
 {
@@ -55,24 +55,24 @@ int main(int argc,char **argv)
     size=ftell(file); CHECK(size>0 && !fseek(file,0,SEEK_SET)); unsigned char *bytes=malloc((size_t)size);
     CHECK(bytes && fread(bytes,1,(size_t)size,file)==(size_t)size && !fclose(file));
     for(size_t i=0;i<sizeof(payload);++i) payload[i]=(unsigned char)(i*37);
-    LbBytesView beam={bytes,(size_t)size}; LbEngine *engine; CHECK(lb_engine_create(NULL,&engine)==LB_ENGINE_OK);
-    LbWorld *peer=make(engine,beam,1000000); LbCall *peer_call=invoke(peer,argv[2],"identity",1);
-    LbWorld *world=make(engine,beam,1000000); LbCall *call=invoke(world,argv[2],operation,1);
-    result(call,LB_WORLD_OK); result(peer_call,LB_WORLD_OK); consume(peer_call);
+    BeamBytesView beam={bytes,(size_t)size}; BeamEngine *engine; CHECK(beam_engine_create(NULL,&engine)==BEAM_ENGINE_OK);
+    BeamWorld *peer=make(engine,beam,1000000); BeamCall *peer_call=invoke(peer,argv[2],"identity",1);
+    BeamWorld *world=make(engine,beam,1000000); BeamCall *call=invoke(world,argv[2],operation,1);
+    result(call,BEAM_WORLD_OK); result(peer_call,BEAM_WORLD_OK); consume(peer_call);
     uint64_t cost=1000000-remaining(call); CHECK(cost>1 && cost<1000000);
     fprintf(stderr,"native %s units=%llu\n",argv[2],(unsigned long long)cost);
     consume(call); retire(world);
     for(unsigned below=0;below<2;++below) {
         world=make(engine,beam,cost-below); call=invoke(world,argv[2],operation,1);
-        result(call,below?LB_WORLD_WORK_LIMIT:LB_WORLD_OK); CHECK(remaining(call)==0); consume(call);
-        call=invoke(world,argv[2],"identity",0); result(call,LB_WORLD_OK); consume(call); retire(world);
-        peer_call=invoke(peer,argv[2],operation,0); result(peer_call,LB_WORLD_OK); consume(peer_call);
+        result(call,below?BEAM_WORLD_WORK_LIMIT:BEAM_WORLD_OK); CHECK(remaining(call)==0); consume(call);
+        call=invoke(world,argv[2],"identity",0); result(call,BEAM_WORLD_OK); consume(call); retire(world);
+        peer_call=invoke(peer,argv[2],operation,0); result(peer_call,BEAM_WORLD_OK); consume(peer_call);
     }
     for(int i=first_error;i<argc;++i) {
-        peer_call=invoke(peer,argv[2],argv[i],0); result(peer_call,LB_WORLD_EXCEPTION); consume(peer_call);
-        peer_call=invoke(peer,argv[2],operation,0); result(peer_call,LB_WORLD_OK); consume(peer_call);
+        peer_call=invoke(peer,argv[2],argv[i],0); result(peer_call,BEAM_WORLD_EXCEPTION); consume(peer_call);
+        peer_call=invoke(peer,argv[2],operation,0); result(peer_call,BEAM_WORLD_OK); consume(peer_call);
     }
-    retire(peer); CHECK(lb_engine_shutdown(engine)==LB_ENGINE_OK); lb_engine_release(engine); free(bytes);
+    retire(peer); CHECK(beam_engine_shutdown(engine)==BEAM_ENGINE_OK); beam_engine_release(engine); free(bytes);
     printf("CORE_BIF_WORK_OK module=%s units=%llu real_worker=true exact_threshold=true one_below=true private_reuse=true peer_survival=true reclaimed=true\n",argv[2],(unsigned long long)cost);
     return 0;
 }

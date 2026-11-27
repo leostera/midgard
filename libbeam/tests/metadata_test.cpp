@@ -27,7 +27,7 @@ std::vector<std::string> selected_lines(const std::string& text, const std::vect
     std::sort(result.begin(), result.end());
     return result;
 }
-std::string hex(LbBeamBytes bytes) {
+std::string hex(BeamBeamBytes bytes) {
     constexpr char digits[] = "0123456789ABCDEF";
     std::string result;
     for (size_t i = 0; i < bytes.size; ++i) {
@@ -51,24 +51,24 @@ libbeam_test::ProcessResult metadata_reference() {
 
 class BeamMetadata : public testing::Test {
 protected:
-    LbAllocDomain* domain = nullptr;
-    LbBeamImage* image = nullptr;
+    BeamAllocDomain* domain = nullptr;
+    BeamBeamImage* image = nullptr;
     std::string bytes;
     void SetUp() override {
         bytes = read_file(fixture("first_slice"));
-        ASSERT_EQ(lb_alloc_domain_create(nullptr, &domain), LB_ALLOC_OK);
-        ASSERT_EQ(lb_beam_image_create(domain, bytes.data(), bytes.size(), &image), LB_BEAM_OK);
+        ASSERT_EQ(beam_alloc_domain_create(nullptr, &domain), BEAM_ALLOC_OK);
+        ASSERT_EQ(beam_beam_image_create(domain, bytes.data(), bytes.size(), &image), BEAM_BEAM_OK);
     }
     void TearDown() override {
-        if (image) lb_beam_image_destroy(image);
+        if (image) beam_beam_image_destroy(image);
         if (domain) {
-            EXPECT_EQ(lb_alloc_domain_usage(domain).current, 0u);
-            EXPECT_EQ(lb_alloc_domain_destroy(domain), LB_ALLOC_OK);
+            EXPECT_EQ(beam_alloc_domain_usage(domain).current, 0u);
+            EXPECT_EQ(beam_alloc_domain_destroy(domain), BEAM_ALLOC_OK);
         }
     }
     std::string atom(uint32_t index) {
-        LbBeamBytes value;
-        if (lb_beam_image_atom(image, index, &value) != LB_BEAM_OK) throw std::runtime_error("Invalid file-local atom index");
+        BeamBeamBytes value;
+        if (beam_beam_image_atom(image, index, &value) != BEAM_BEAM_OK) throw std::runtime_error("Invalid file-local atom index");
         return hex(value);
     }
 };
@@ -76,18 +76,18 @@ protected:
 TEST_F(BeamMetadata, FileLocalNamesMatchIndependentOtpReference) {
     const auto reference = metadata_reference();
     ASSERT_TRUE(reference.exited(0)) << reference.output;
-    const auto* info = lb_beam_image_info(image);
+    const auto* info = beam_beam_image_info(image);
     ASSERT_NE(info, nullptr);
     std::vector<std::string> actual;
     for (uint32_t i = 1; i <= info->atom_count; ++i) actual.push_back("ATOM " + std::to_string(i) + " " + atom(i));
     for (uint32_t i = 0; i < info->import_count; ++i) {
-        LbBeamImport value;
-        ASSERT_EQ(lb_beam_image_import(image, i, &value), LB_BEAM_OK);
+        BeamBeamImport value;
+        ASSERT_EQ(beam_beam_image_import(image, i, &value), BEAM_BEAM_OK);
         actual.push_back("IMPORT_NAME " + atom(value.module) + " " + atom(value.function) + " " + std::to_string(value.arity));
     }
     for (uint32_t i = 0; i < info->export_count; ++i) {
-        LbBeamExport value;
-        ASSERT_EQ(lb_beam_image_export(image, i, &value), LB_BEAM_OK);
+        BeamBeamExport value;
+        ASSERT_EQ(beam_beam_image_export(image, i, &value), BEAM_BEAM_OK);
         actual.push_back("EXPORT_NAME " + atom(value.atom) + " " + std::to_string(value.arity));
     }
     std::sort(actual.begin(), actual.end());
@@ -99,7 +99,7 @@ TEST_F(BeamMetadata, FileLocalNamesMatchIndependentOtpReference) {
 }
 
 TEST_F(BeamMetadata, CodeHeaderMatchesOriginalFileBytes) {
-    const auto* info = lb_beam_image_info(image);
+    const auto* info = beam_beam_image_info(image);
     bool found = false;
     for (size_t offset = 12; offset < bytes.size();) {
         ASSERT_GE(bytes.size() - offset, 8u);

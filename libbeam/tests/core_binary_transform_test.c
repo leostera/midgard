@@ -22,10 +22,10 @@ static void release(void *context,void *pointer)
     CHECK(m->live && m->bytes>=h->size); --m->live; m->bytes-=h->size;
     memset(pointer,0xa5,h->size); free(h);
 }
-static LbBeamProgram *program(LbCodeSpace *space)
+static BeamBeamProgram *program(BeamCodeSpace *space)
 {
-    void *memory; LbBeamProgram *p;
-    CHECK(lb_alloc_domain_allocate(space->domain,sizeof(*p),&memory)==LB_ALLOC_OK);
+    void *memory; BeamBeamProgram *p;
+    CHECK(beam_alloc_domain_allocate(space->domain,sizeof(*p),&memory)==BEAM_ALLOC_OK);
     p=memory; memset(p,0,sizeof(*p)); p->domain=space->domain; p->atoms=space->atoms;
     return p;
 }
@@ -35,7 +35,7 @@ static BeamOp input(BeamOpArg *a,Eterm kind)
     a[6]=ARG(a,kind); a[7]=ARG(u,1); a[8]=ARG(u,8); a[9]=ARG(n,NIL); a[10]=ARG(x,0); a[11]=ARG(x,1);
     return (BeamOp){.op=genop_bs_create_bin_6,.arity=12,.a=a};
 }
-static LoaderState state(LbCodeSpace *space,LbBeamProgram *p,BeamOp *op)
+static LoaderState state(BeamCodeSpace *space,BeamBeamProgram *p,BeamOp *op)
 {
     return (LoaderState){.space=space,.program=p,.genop=op,.label_count=100};
 }
@@ -47,24 +47,24 @@ static void check_result(BeamOp *op,Uint kind,Uint unit,Uint flags,BeamOpArg siz
     CHECK(op->a[7].type==TAG_u && (Uint)op->a[7].val==flags);
     CHECK(op->a[9].type==size.type && op->a[9].val==size.val);
 }
-static void branches(LbCodeSpace *space)
+static void branches(BeamCodeSpace *space)
 {
     const Eterm kinds[]={am_append,am_private_append,am_binary,am_binary,am_binary,
         am_float,am_float,am_integer,am_integer,am_utf8,am_utf16,am_utf32};
-    const unsigned types[]={LB_BSC_APPEND,LB_BSC_PRIVATE_APPEND,LB_BSC_BINARY,LB_BSC_BINARY_FIXED_SIZE,LB_BSC_BINARY_ALL,
-        LB_BSC_FLOAT,LB_BSC_FLOAT_FIXED_SIZE,LB_BSC_INTEGER,LB_BSC_INTEGER_FIXED_SIZE,LB_BSC_UTF8,LB_BSC_UTF16,LB_BSC_UTF32};
+    const unsigned types[]={BEAM_BSC_APPEND,BEAM_BSC_PRIVATE_APPEND,BEAM_BSC_BINARY,BEAM_BSC_BINARY_FIXED_SIZE,BEAM_BSC_BINARY_ALL,
+        BEAM_BSC_FLOAT,BEAM_BSC_FLOAT_FIXED_SIZE,BEAM_BSC_INTEGER,BEAM_BSC_INTEGER_FIXED_SIZE,BEAM_BSC_UTF8,BEAM_BSC_UTF16,BEAM_BSC_UTF32};
     for(size_t i=0;i<sizeof(kinds)/sizeof(kinds[0]);++i) {
         BeamOpArg a[12],before[12],size=ARG(x,1); BeamOp op=input(a,kinds[i]),tail={.op=genop_return_0};
-        LbBeamProgram *p=program(space); LoaderState st=state(space,p,&op); Uint unit=8;
+        BeamBeamProgram *p=program(space); LoaderState st=state(space,p,&op); Uint unit=8;
         op.next=&tail;
         if(i==3 || i==6 || i==8) { a[11]=ARG(i,2); size=ARG(u,16); unit=0; }
         if(i==4) size=a[11]=ARG(a,am_all);
         if(i>=9) { a[8]=ARG(u,0); unit=0; size=a[11]=ARG(a,am_undefined); }
         if(i==11) size=ARG(u,32);
-        memcpy(before,a,sizeof(a)); CHECK(lb_transform(&st)==TE_OK && st.genop->next==&tail);
+        memcpy(before,a,sizeof(a)); CHECK(beam_transform(&st)==TE_OK && st.genop->next==&tail);
         CHECK(!memcmp(before,a,sizeof(a))); check_result(st.genop,types[i],unit,8,size);
         CHECK(st.genop->a[8].type==TAG_x && !st.genop->a[8].val);
-        lb_beam_program_destroy(p);
+        beam_beam_program_destroy(p);
     }
     /* Native multiplication overflow and the packed fixed-size 56-bit ceiling
      * are optimization fallbacks, not truncated field sizes or guard results. */
@@ -72,20 +72,20 @@ static void branches(LbCodeSpace *space)
         {0,256,1}, {(INT64_C(1)<<56)-1,1,1}, {INT64_C(1)<<55,2,0},
         {INT64_C(1)<<56,256,0}, {MAX_SMALL,256,0}, {-1,1,0}};
     for(size_t i=0;i<sizeof(sizes)/sizeof(sizes[0]);++i) {
-        BeamOpArg a[12]; BeamOp op=input(a,am_integer); LbBeamProgram *p=program(space); LoaderState st=state(space,p,&op);
+        BeamOpArg a[12]; BeamOp op=input(a,am_integer); BeamBeamProgram *p=program(space); LoaderState st=state(space,p,&op);
         a[8]=ARG(u,sizes[i].unit); a[11]=ARG(i,sizes[i].size);
-        CHECK(lb_transform(&st)==TE_OK);
-        check_result(st.genop,sizes[i].fixed?LB_BSC_INTEGER_FIXED_SIZE:LB_BSC_INTEGER,
+        CHECK(beam_transform(&st)==TE_OK);
+        check_result(st.genop,sizes[i].fixed?BEAM_BSC_INTEGER_FIXED_SIZE:BEAM_BSC_INTEGER,
                      sizes[i].fixed?0:sizes[i].unit,8,
                      sizes[i].fixed?ARG(u,(Uint)sizes[i].size*sizes[i].unit):a[11]);
-        lb_beam_program_destroy(p);
+        beam_beam_program_destroy(p);
     }
 }
-static void flags(LbCodeSpace *space)
+static void flags(BeamCodeSpace *space)
 {
     for(unsigned mode=0;mode<4;++mode) {
         Eterm cells[6],literals[1],items[]={am_signed,am_little,am_native}; Uint expected=0;
-        BeamOpArg a[12]; BeamOp op=input(a,am_integer); LbBeamProgram *p=program(space); LoaderState st=state(space,p,&op);
+        BeamOpArg a[12]; BeamOp op=input(a,am_integer); BeamBeamProgram *p=program(space); LoaderState st=state(space,p,&op);
         literals[0]=NIL;
         for(unsigned i=0;i<mode;++i) literals[0]=CONS(cells+2*i,items[i],literals[0]);
         p->literals=literals; p->literal_count=1; a[9]=ARG(q,0); a[7]=ARG(u,MAX_SMALL);
@@ -93,12 +93,12 @@ static void flags(LbCodeSpace *space)
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
         if(mode==3) expected=0;
 #endif
-        CHECK(lb_transform(&st)==TE_OK);
-        check_result(st.genop,LB_BSC_INTEGER,8,((Uint)MAX_SMALL<<3)|expected,ARG(x,1));
-        lb_beam_program_destroy(p);
+        CHECK(beam_transform(&st)==TE_OK);
+        check_result(st.genop,BEAM_BSC_INTEGER,8,((Uint)MAX_SMALL<<3)|expected,ARG(x,1));
+        beam_beam_program_destroy(p);
     }
 }
-static void refusals(Memory *m,LbCodeSpace *space)
+static void refusals(Memory *m,BeamCodeSpace *space)
 {
     const struct { unsigned slot; int tag; Sint value; } bad[]={
         {0,TAG_f,0}, {0,TAG_f,100}, {1,TAG_u,-1}, {2,TAG_u,MAX_REG+1},
@@ -107,75 +107,75 @@ static void refusals(Memory *m,LbCodeSpace *space)
         {8,TAG_u,257}, {9,TAG_a,am_native}, {9,TAG_q,99}, {10,TAG_x,MAX_REG},
         {10,TAG_u,0}, {11,TAG_u,8}, {11,TAG_q,99}};
     for(size_t i=0;i<sizeof(bad)/sizeof(bad[0]);++i) {
-        BeamOpArg a[12],saved[12]; BeamOp op=input(a,am_integer); LbBeamProgram *p=program(space); LoaderState st=state(space,p,&op);
+        BeamOpArg a[12],saved[12]; BeamOp op=input(a,am_integer); BeamBeamProgram *p=program(space); LoaderState st=state(space,p,&op);
         a[bad[i].slot]=(BeamOpArg){bad[i].tag,bad[i].value}; memcpy(saved,a,sizeof(a)); size_t calls=m->calls;
-        CHECK(lb_transform(&st)==TE_BAD_FORMAT && st.status==LB_CODE_FORMAT && st.genop==&op);
-        CHECK(m->calls==calls && !memcmp(a,saved,sizeof(a))); lb_beam_program_destroy(p);
+        CHECK(beam_transform(&st)==TE_BAD_FORMAT && st.status==BEAM_CODE_FORMAT && st.genop==&op);
+        CHECK(m->calls==calls && !memcmp(a,saved,sizeof(a))); beam_beam_program_destroy(p);
     }
     for(unsigned mode=0;mode<4;++mode) {
-        BeamOpArg a[18]; BeamOp op=input(a,am_integer); LbBeamProgram *p=program(space); LoaderState st=state(space,p,&op);
+        BeamOpArg a[18]; BeamOp op=input(a,am_integer); BeamBeamProgram *p=program(space); LoaderState st=state(space,p,&op);
         Eterm cells[2],literals[]={NIL}; size_t calls=m->calls;
         if(mode<2) {
             literals[0]=CONS(cells,mode?am_little:make_small(1),mode?make_small(0):NIL);
             p->literals=literals; p->literal_count=1; a[9]=ARG(q,0);
         } else if(mode==2) { a[6]=ARG(a,am_append); a[2]=ARG(u,MAX_REG); }
         else { memcpy(a+12,a+6,6*sizeof(*a)); a[5]=ARG(u,12); a[12]=ARG(a,am_private_append); op.arity=18; }
-        CHECK(lb_transform(&st)==TE_BAD_FORMAT && st.status==LB_CODE_FORMAT && m->calls==calls);
-        lb_beam_program_destroy(p);
+        CHECK(beam_transform(&st)==TE_BAD_FORMAT && st.status==BEAM_CODE_FORMAT && m->calls==calls);
+        beam_beam_program_destroy(p);
     }
 }
-static void largest_descriptor(LbCodeSpace *space)
+static void largest_descriptor(BeamCodeSpace *space)
 {
     size_t count=65532,arity=count+6; BeamOpArg *a=malloc(arity*sizeof(*a)); CHECK(a);
-    BeamOp op=input(a,am_integer); LbBeamProgram *p=program(space); LoaderState st=state(space,p,&op);
+    BeamOp op=input(a,am_integer); BeamBeamProgram *p=program(space); LoaderState st=state(space,p,&op);
     for(size_t i=12;i<arity;i+=6) memcpy(a+i,a+6,6*sizeof(*a));
     op.arity=(unsigned)arity; a[5]=ARG(u,count);
-    CHECK(lb_transform(&st)==TE_OK && st.genop->arity==5+5*count/6);
-    for(size_t i=5;i<st.genop->arity;i+=5) CHECK(st.genop->a[i].val==LB_BSC_INTEGER && st.genop->a[i+4].type==TAG_x);
-    lb_beam_program_destroy(p); free(a);
+    CHECK(beam_transform(&st)==TE_OK && st.genop->arity==5+5*count/6);
+    for(size_t i=5;i<st.genop->arity;i+=5) CHECK(st.genop->a[i].val==BEAM_BSC_INTEGER && st.genop->a[i+4].type==TAG_x);
+    beam_beam_program_destroy(p); free(a);
 }
-static void failures(Memory *m,LbCodeSpace *space)
+static void failures(Memory *m,BeamCodeSpace *space)
 {
     size_t live=m->live,bytes=m->bytes;
     for(size_t fail=1;fail<=2;++fail) {
-        BeamOpArg a[12],saved[12]; BeamOp op=input(a,am_integer); LbBeamProgram *p=program(space); LoaderState st=state(space,p,&op);
+        BeamOpArg a[12],saved[12]; BeamOp op=input(a,am_integer); BeamBeamProgram *p=program(space); LoaderState st=state(space,p,&op);
         memcpy(saved,a,sizeof(a)); m->fail=m->calls+fail;
-        CHECK(lb_transform(&st)==TE_NO_MEMORY && p->error.status==LB_BEAM_NO_MEMORY && st.genop==&op && !memcmp(a,saved,sizeof(a)));
-        m->fail=0; lb_beam_program_destroy(p); CHECK(m->live==live && m->bytes==bytes);
+        CHECK(beam_transform(&st)==TE_NO_MEMORY && p->error.status==BEAM_BEAM_NO_MEMORY && st.genop==&op && !memcmp(a,saved,sizeof(a)));
+        m->fail=0; beam_beam_program_destroy(p); CHECK(m->live==live && m->bytes==bytes);
         op=input(a,am_integer); p=program(space); st=state(space,p,&op);
-        CHECK(lb_transform(&st)==TE_OK); lb_beam_program_destroy(p); CHECK(m->live==live && m->bytes==bytes);
+        CHECK(beam_transform(&st)==TE_OK); beam_beam_program_destroy(p); CHECK(m->live==live && m->bytes==bytes);
     }
 }
-static void fixture(Memory *m,LbCodeSpace *space,const char *path)
+static void fixture(Memory *m,BeamCodeSpace *space,const char *path)
 {
-    FILE *file=fopen(path,"rb"); long size; unsigned char *data; LbBeamProgram *p; LbBeamError error;
-    LbCodeModule *module=NULL; const BeamOp *source; size_t count=0,strings=0,live=m->live,bytes=m->bytes;
+    FILE *file=fopen(path,"rb"); long size; unsigned char *data; BeamBeamProgram *p; BeamBeamError error;
+    BeamCodeModule *module=NULL; const BeamOp *source; size_t count=0,strings=0,live=m->live,bytes=m->bytes;
     CHECK(file && !fseek(file,0,SEEK_END)); size=ftell(file); CHECK(size>0 && !fseek(file,0,SEEK_SET));
     data=malloc((size_t)size); CHECK(data && fread(data,1,(size_t)size,file)==(size_t)size && !fclose(file));
-    CHECK(lb_beam_program_prepare(space->domain,space->atoms,data,(size_t)size,&p,&error)==LB_BEAM_OK);
+    CHECK(beam_beam_program_prepare(space->domain,space->atoms,data,(size_t)size,&p,&error)==BEAM_BEAM_OK);
     for(source=p->ops;source;source=source->next) if(source->op==genop_bs_create_bin_6) {
         BeamOp op=*source; LoaderState st; BeamOpArg *copy=malloc(op.arity*sizeof(*copy)); CHECK(copy);
         memcpy(copy,source->a,op.arity*sizeof(*copy)); op.a=copy; op.next=NULL;
         for(size_t i=0;i<op.arity;++i) if(copy[i].type==TAG_x || copy[i].type==TAG_y) copy[i].val&=REG_MASK;
         if(copy[0].type==TAG_f && !copy[0].val) copy[0]=ARG(p,0);
-        st=state(space,p,&op); st.label_count=lb_beam_image_info(p->image)->label_count;
-        if(lb_transform(&st)!=TE_OK) {
+        st=state(space,p,&op); st.label_count=beam_beam_image_info(p->image)->label_count;
+        if(beam_transform(&st)!=TE_OK) {
             fprintf(stderr,"descriptor refusal at %zu\n",source->offset);
             for(size_t i=0;i<op.arity;++i) fprintf(stderr,"%zu: tag=%d value=%lld\n",i,copy[i].type,(long long)copy[i].val);
             exit(1);
         }
         CHECK(st.genop->arity==5+5*(source->arity-6)/6);
-        for(size_t i=5;i<st.genop->arity;i+=5) if(st.genop->a[i].val==LB_BSC_STRING) ++strings;
+        for(size_t i=5;i<st.genop->arity;i+=5) if(st.genop->a[i].val==BEAM_BSC_STRING) ++strings;
         /* String offsets/sizes are checked against the retained StrT before
          * native code can build descriptors containing those offsets. */
         for(size_t i=6;i<source->arity;i+=6) if(copy[i].val==am_string) {
             BeamOp bad=*source; LoaderState invalid; BeamOpArg saved=copy[i+4]; size_t calls=m->calls;
             bad.a=copy; bad.next=NULL; copy[i+4]=ARG(u,SIZE_MAX);
             invalid=state(space,p,&bad); invalid.label_count=st.label_count;
-            CHECK(lb_transform(&invalid)==TE_BAD_FORMAT && m->calls==calls); copy[i+4]=saved;
+            CHECK(beam_transform(&invalid)==TE_BAD_FORMAT && m->calls==calls); copy[i+4]=saved;
             saved=copy[i+5]; copy[i+5]=ARG(i,MAX_SMALL);
             invalid=state(space,p,&bad); invalid.label_count=st.label_count;
-            CHECK(lb_transform(&invalid)==TE_BAD_FORMAT && m->calls==calls); copy[i+5]=saved;
+            CHECK(beam_transform(&invalid)==TE_BAD_FORMAT && m->calls==calls); copy[i+5]=saved;
         }
         ++count; free(copy);
     }
@@ -188,10 +188,10 @@ static void fixture(Memory *m,LbCodeSpace *space,const char *path)
         if(op->op==genop_bs_start_match3_4) break;
     }
     CHECK(function); p->ops=function;
-    const LbBeamImageInfo *image=lb_beam_image_info(p->image);
+    const BeamBeamImageInfo *image=beam_beam_image_info(p->image);
     BeamFile_ImportEntry *imports=calloc(image->import_count?image->import_count:1,sizeof(*imports)); CHECK(imports);
     for(size_t i=0;i<image->import_count;++i) {
-        LbBeamImport imported; CHECK(lb_beam_image_import(p->image,i,&imported)==LB_BEAM_OK);
+        BeamBeamImport imported; CHECK(beam_beam_image_import(p->image,i,&imported)==BEAM_BEAM_OK);
         imports[i]=(BeamFile_ImportEntry){p->file_atoms[imported.module],p->file_atoms[imported.function],imported.arity};
     }
     for(BeamOp *op=function;op;op=op->next) {
@@ -200,17 +200,17 @@ static void fixture(Memory *m,LbCodeSpace *space,const char *path)
     }
     CHECK(private_append); LoaderState verify=state(space,p,p->ops); verify.label_count=image->label_count;
     verify.beam.imports.count=image->import_count; verify.beam.imports.entries=imports;
-    LbCodeStatus proof=lb_verify_program(&verify); p->ops=all;
-    CHECK(proof==LB_CODE_OK && private_append->a[6].val==am_append);
+    BeamCodeStatus proof=beam_verify_program(&verify); p->ops=all;
+    CHECK(proof==BEAM_CODE_OK && private_append->a[6].val==am_append);
     free(imports);
-    lb_beam_program_destroy(p);
-    LbCodeStatus status=lb_code_load(space,data,(size_t)size,&module,&error);
+    beam_beam_program_destroy(p);
+    BeamCodeStatus status=beam_code_load(space,data,(size_t)size,&module,&error);
     /* The isolated helper above still lacks an entry fact. In the complete
      * module, all local callers pass a writable accumulator; the verifier's
      * final, nondeferred pass must prove the private append before admission.
      * append_inference_test separately executes the unchanged fixture. */
-    CHECK(status==LB_CODE_OK && module && space->modules);
-    CHECK(lb_code_unload(module)==LB_CODE_OK && !space->modules);
+    CHECK(status==BEAM_CODE_OK && module && space->modules);
+    CHECK(beam_code_unload(module)==BEAM_CODE_OK && !space->modules);
     free(data);
     /* Preparation legitimately interns fixture atoms; complete space retirement
      * below checks that ownership, rather than pretending it never occurred. */
@@ -219,14 +219,14 @@ static void fixture(Memory *m,LbCodeSpace *space,const char *path)
 }
 int main(int argc,char **argv)
 {
-    Memory m={0}; LbSystemAllocator callbacks={&m,allocate,release}; LbEngine *engine; LbCodeSpace *space;
-    CHECK(lb_engine_create(&callbacks,&engine)==LB_ENGINE_OK && lb_code_space_create(engine,&space)==LB_CODE_OK);
+    Memory m={0}; BeamSystemAllocator callbacks={&m,allocate,release}; BeamEngine *engine; BeamCodeSpace *space;
+    CHECK(beam_engine_create(&callbacks,&engine)==BEAM_ENGINE_OK && beam_code_space_create(engine,&space)==BEAM_CODE_OK);
     size_t live=m.live,bytes=m.bytes;
     branches(space); flags(space); refusals(&m,space); largest_descriptor(space); failures(&m,space);
-    CHECK(m.live==live && m.bytes==bytes && lb_instruction_supported(op_i_bs_create_bin_jIWdW));
+    CHECK(m.live==live && m.bytes==bytes && beam_instruction_supported(op_i_bs_create_bin_jIWdW));
     if(argc==2) fixture(&m,space,argv[1]); else CHECK(argc==1);
-    CHECK(lb_code_space_destroy(space)==LB_CODE_OK && lb_engine_shutdown(engine)==LB_ENGINE_OK);
-    lb_engine_release(engine); CHECK(!m.live && !m.bytes);
+    CHECK(beam_code_space_destroy(space)==BEAM_CODE_OK && beam_engine_shutdown(engine)==BEAM_ENGINE_OK);
+    beam_engine_release(engine); CHECK(!m.live && !m.bytes);
     puts("CORE_BINARY_TRANSFORM_OK whole_native_generator=true checked_descriptors=true flags=true fixed_size_overflow_fallback=true maximum_descriptor=true failure_prefixes=2 same_space_retry=true physical_retirement=true opcode_admitted=true");
     return 0;
 }

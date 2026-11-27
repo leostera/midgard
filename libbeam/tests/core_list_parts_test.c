@@ -11,14 +11,14 @@
 typedef enum { PROPER, IMPROPER, TUPLE_HEAD, TUPLE_TAIL, EMPTY, NONLIST, KIND_COUNT } Kind;
 typedef enum { HEAD, TAIL, GUARD_HEAD, GUARD_TAIL, GUARD_HEAD_Y, GUARD_TAIL_Y, OP_COUNT } Operation;
 static const char *names[]={"head","tail","guarded_head","guarded_tail","guarded_head_y","guarded_tail_y"};
-static Eterm atom(LbWorld *w,const char *name)
-{ Eterm value; CHECK(lb_atoms_find(w->space->atoms,name,strlen(name),&value)==LB_ATOM_OK); return value; }
-static LbProcess *create(LbWorld *w,LbCodeModule *module,Operation operation,Kind kind)
+static Eterm atom(BeamWorld *w,const char *name)
+{ Eterm value; CHECK(beam_atoms_find(w->space->atoms,name,strlen(name),&value)==BEAM_ATOM_OK); return value; }
+static BeamProcess *create(BeamWorld *w,BeamCodeModule *module,Operation operation,Kind kind)
 {
-    LbCodeEntry *entry; LbProcess *p; Eterm args[]={make_small(9),atom(w,"yes")};
+    BeamCodeEntry *entry; BeamProcess *p; Eterm args[]={make_small(9),atom(w,"yes")};
     size_t arity=operation>=GUARD_HEAD_Y?2:1;
-    CHECK(lb_code_entry_acquire(w->space,module->name,atom(w,names[operation]),arity,&entry)==LB_CODE_OK);
-    CHECK(lb_process_create(entry,args,arity,512,&p)==LB_PROCESS_READY); lb_code_entry_release(entry);
+    CHECK(beam_code_entry_acquire(w->space,module->name,atom(w,names[operation]),arity,&entry)==BEAM_CODE_OK);
+    CHECK(beam_process_create(entry,args,arity,512,&p)==BEAM_PROCESS_READY); beam_code_entry_release(entry);
     if(kind==EMPTY) p->reg[0]=NIL;
     else if(kind!=NONLIST) {
         Eterm head=make_small(7),tail=kind==PROPER?NIL:atom(w,"done");
@@ -30,16 +30,16 @@ static LbProcess *create(LbWorld *w,LbCodeModule *module,Operation operation,Kin
     }
     return p;
 }
-static LbProcessStatus run(LbProcess *p)
+static BeamProcessStatus run(BeamProcess *p)
 {
-    LbProcessStatus status=LB_PROCESS_READY;
-    for(size_t i=0;i<1000 && (status==LB_PROCESS_READY || status==LB_PROCESS_YIELDED);++i) status=lb_process_run(p,1,100);
+    BeamProcessStatus status=BEAM_PROCESS_READY;
+    for(size_t i=0;i<1000 && (status==BEAM_PROCESS_READY || status==BEAM_PROCESS_YIELDED);++i) status=beam_process_run(p,1,100);
     return status;
 }
-static void outcome(LbWorld *w,LbProcess *p,Operation op,Kind kind)
+static void outcome(BeamWorld *w,BeamProcess *p,Operation op,Kind kind)
 {
-    if(op<=TAIL && kind>=EMPTY) { CHECK(p->status==LB_PROCESS_EXCEPTION && p->exception_value==am_badarg); return; }
-    CHECK(p->status==LB_PROCESS_DONE); Eterm value=lb_process_result(p);
+    if(op<=TAIL && kind>=EMPTY) { CHECK(p->status==BEAM_PROCESS_EXCEPTION && p->exception_value==am_badarg); return; }
+    CHECK(p->status==BEAM_PROCESS_DONE); Eterm value=beam_process_result(p);
     if(op>=GUARD_HEAD) {
         int head=op==GUARD_HEAD || op==GUARD_HEAD_Y;
         int yes=head?(kind<EMPTY && kind!=TUPLE_HEAD):(kind==IMPROPER || kind==TUPLE_HEAD);
@@ -49,21 +49,21 @@ static void outcome(LbWorld *w,LbProcess *p,Operation op,Kind kind)
     } else CHECK(value==(op==HEAD?make_small(7):kind==PROPER?NIL:atom(w,"done")));
 }
 static void *deny(void *context,size_t bytes) { (void)context; (void)bytes; return NULL; }
-static void vectors(LbWorld *w,LbCodeModule *module)
+static void vectors(BeamWorld *w,BeamCodeModule *module)
 {
-    LbAllocDomain *domain=w->space->domain; size_t baseline=domain->current;
+    BeamAllocDomain *domain=w->space->domain; size_t baseline=domain->current;
     for(Operation op=HEAD;op<OP_COUNT;++op) for(Kind kind=PROPER;kind<KIND_COUNT;++kind) {
-        LbProcess *p=create(w,module,op,kind); Eterm source=p->reg[0],head=NIL,tail=NIL;
+        BeamProcess *p=create(w,module,op,kind); Eterm source=p->reg[0],head=NIL,tail=NIL;
         if(is_list(source)) { head=list_val(source)[0]; tail=list_val(source)[1]; }
-        CHECK(run(p)==(op<=TAIL && kind>=EMPTY?LB_PROCESS_EXCEPTION:LB_PROCESS_DONE)); outcome(w,p,op,kind);
+        CHECK(run(p)==(op<=TAIL && kind>=EMPTY?BEAM_PROCESS_EXCEPTION:BEAM_PROCESS_DONE)); outcome(w,p,op,kind);
         if(is_list(source)) {
             CHECK(!p->collections && list_val(source)[0]==head && list_val(source)[1]==tail);
-            if(op<=TAIL) CHECK(lb_process_result(p)==(op==HEAD?head:tail));
+            if(op<=TAIL) CHECK(beam_process_result(p)==(op==HEAD?head:tail));
         }
         if(op<=TAIL && (kind==TUPLE_HEAD || kind==TUPLE_TAIL)) {
-            CHECK(lb_process_collect(p,0)==LB_PROCESS_DONE && p->collections>0); outcome(w,p,op,kind);
+            CHECK(beam_process_collect(p,0)==BEAM_PROCESS_DONE && p->collections>0); outcome(w,p,op,kind);
         }
-        lb_process_destroy(p); CHECK(domain->current==baseline);
+        beam_process_destroy(p); CHECK(domain->current==baseline);
         if(op<=TAIL && kind>=EMPTY) continue;
         /* Successful projection and failed guards need no spare allocation
          * credit or allocator. Keep the VM's mandatory return reserve. */
@@ -73,37 +73,37 @@ static void vectors(LbWorld *w,LbCodeModule *module)
                 /* Call setup may allocate; inject only at the actual generic
                  * Y-source guard BIF, not at its caller's frame allocation. */
                 for(unsigned step=0;step<100 && p->i[0]!=op_i_bif1_sfbd;++step)
-                    CHECK(lb_process_run(p,1,100)==LB_PROCESS_YIELDED);
+                    CHECK(beam_process_run(p,1,100)==BEAM_PROCESS_YIELDED);
                 CHECK(p->i[0]==op_i_bif1_sfbd);
             }
             while(p->htop<p->stop-S_RESERVED) *p->htop++=NIL;
-            size_t live=domain->current,limit=domain->limit; LbSystemAllocator system=domain->system;
+            size_t live=domain->current,limit=domain->limit; BeamSystemAllocator system=domain->system;
             if(mode) domain->system.allocate=deny; else domain->limit=live;
-            LbProcessStatus status=run(p);
-            if(status!=LB_PROCESS_DONE || p->collections || domain->current!=live)
+            BeamProcessStatus status=run(p);
+            if(status!=BEAM_PROCESS_DONE || p->collections || domain->current!=live)
                 fprintf(stderr,"operation=%u kind=%u mode=%u status=%d collections=%zu live=%zu current=%zu\n",op,kind,mode,status,p->collections,live,domain->current);
-            CHECK(status==LB_PROCESS_DONE && !p->collections && domain->current==live);
+            CHECK(status==BEAM_PROCESS_DONE && !p->collections && domain->current==live);
             domain->limit=limit; domain->system=system; outcome(w,p,op,kind);
-            lb_process_destroy(p); CHECK(domain->current==baseline);
+            beam_process_destroy(p); CHECK(domain->current==baseline);
         }
     }
 }
-static void work_boundaries(LbWorld *w,LbCodeModule *module)
+static void work_boundaries(BeamWorld *w,BeamCodeModule *module)
 {
-    LbAllocDomain *domain=w->space->domain; size_t baseline=domain->current;
+    BeamAllocDomain *domain=w->space->domain; size_t baseline=domain->current;
     for(Operation op=HEAD;op<OP_COUNT;++op) for(Kind kind=PROPER;kind<KIND_COUNT;++kind) {
         uint64_t required=0;
-        LbProcessStatus expected=op<=TAIL && kind>=EMPTY?LB_PROCESS_EXCEPTION:LB_PROCESS_DONE;
+        BeamProcessStatus expected=op<=TAIL && kind>=EMPTY?BEAM_PROCESS_EXCEPTION:BEAM_PROCESS_DONE;
         for(uint64_t pass=0;pass<=required+1;++pass) {
-            LbProcess *p=create(w,module,op,kind); LbWorkBudget *budget=lb_work_budget_create(w); CHECK(budget);
-            uint64_t credit=pass?pass-1:1000000; budget->limit=budget->remaining=credit; lb_work_domain_borrow(domain,budget);
-            LbProcessStatus status=run(p);
+            BeamProcess *p=create(w,module,op,kind); BeamWorkBudget *budget=beam_work_budget_create(w); CHECK(budget);
+            uint64_t credit=pass?pass-1:1000000; budget->limit=budget->remaining=credit; beam_work_domain_borrow(domain,budget);
+            BeamProcessStatus status=run(p);
             if(!pass) { CHECK(status==expected); required=credit-budget->remaining; CHECK(required>1 && required<10000); }
             else if(credit==required) CHECK(status==expected && budget->remaining==0);
-            else CHECK(status==LB_PROCESS_WORK_LIMIT);
+            else CHECK(status==BEAM_PROCESS_WORK_LIMIT);
             if(status==expected) outcome(w,p,op,kind);
-            lb_work_domain_borrow(domain,NULL); lb_work_domain_clear_failure(domain); lb_alloc_domain_begin_operation(domain);
-            lb_process_destroy(p); lb_work_budget_release(budget); CHECK(domain->current==baseline);
+            beam_work_domain_borrow(domain,NULL); beam_work_domain_clear_failure(domain); beam_alloc_domain_begin_operation(domain);
+            beam_process_destroy(p); beam_work_budget_release(budget); CHECK(domain->current==baseline);
         }
     }
 }
@@ -112,15 +112,15 @@ int main(int argc,char **argv)
     FILE *file; long length; CHECK(argc==2 && (file=fopen(argv[1],"rb")) && !fseek(file,0,SEEK_END));
     length=ftell(file); CHECK(length>0 && !fseek(file,0,SEEK_SET)); unsigned char *bytes=malloc((size_t)length);
     CHECK(bytes && fread(bytes,1,(size_t)length,file)==(size_t)length && !fclose(file));
-    LbEngine *engine; LbWorld *world; LbCodeModule *module; LbBeamError error;
-    CHECK(lb_engine_create(NULL,&engine)==LB_ENGINE_OK && lb_world_create(engine,&world)==LB_WORLD_OK); lb_engine_enter(engine);
-    LbCodeStatus loaded=lb_code_load(world->space,bytes,(size_t)length,&module,&error);
-    if(loaded!=LB_CODE_OK) fprintf(stderr,"load=%d stage=%s offset=%zu\n",loaded,error.stage,error.offset);
-    CHECK(loaded==LB_CODE_OK); free(bytes); vectors(world,module); work_boundaries(world,module);
-    lb_engine_leave(engine); LbReclamation *reclamation;
-    CHECK(lb_world_stop(world,&reclamation)==LB_WORLD_OK && lb_reclamation_poll(reclamation)==LB_WORLD_OK);
-    CHECK(lb_reclamation_consume(reclamation)==LB_WORLD_OK); lb_reclamation_release(reclamation); lb_world_release(world);
-    CHECK(lb_engine_shutdown(engine)==LB_ENGINE_OK); lb_engine_release(engine);
+    BeamEngine *engine; BeamWorld *world; BeamCodeModule *module; BeamBeamError error;
+    CHECK(beam_engine_create(NULL,&engine)==BEAM_ENGINE_OK && beam_world_create(engine,&world)==BEAM_WORLD_OK); beam_engine_enter(engine);
+    BeamCodeStatus loaded=beam_code_load(world->space,bytes,(size_t)length,&module,&error);
+    if(loaded!=BEAM_CODE_OK) fprintf(stderr,"load=%d stage=%s offset=%zu\n",loaded,error.stage,error.offset);
+    CHECK(loaded==BEAM_CODE_OK); free(bytes); vectors(world,module); work_boundaries(world,module);
+    beam_engine_leave(engine); BeamReclamation *reclamation;
+    CHECK(beam_world_stop(world,&reclamation)==BEAM_WORLD_OK && beam_reclamation_poll(reclamation)==BEAM_WORLD_OK);
+    CHECK(beam_reclamation_consume(reclamation)==BEAM_WORLD_OK); beam_reclamation_release(reclamation); beam_world_release(world);
+    CHECK(beam_engine_shutdown(engine)==BEAM_ENGINE_OK); beam_engine_release(engine);
     puts("CORE_LIST_PARTS_OK head_tail=true proper_improper=true badarg=true guards=true source_unchanged=true result_gc=true allocation_free=true work_prefixes=true balanced=true");
     return 0;
 }

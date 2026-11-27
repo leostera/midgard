@@ -5,25 +5,25 @@
  * a handwritten opcode interpretation or dispatch implementation.
  */
 #include "beam_select.h"
-LbBeamStatus lb_beam_select_specific(const LbBeamOp *op,LbBeamSelection *out)
+BeamBeamStatus beam_beam_select_specific(const BeamBeamOp *op,BeamBeamSelection *out)
 {
     const GenOpEntry *generic;
     uint32_t mask[3]={0};
     unsigned arg,i,arity;
     int specific;
-    if(!out) return LB_BEAM_INVALID_ARGUMENT;
-    *out=(LbBeamSelection){0};
-    if(!op || op->op>=NUM_GENERIC_OPS || !op->a) return LB_BEAM_INVALID_ARGUMENT;
+    if(!out) return BEAM_BEAM_INVALID_ARGUMENT;
+    *out=(BeamBeamSelection){0};
+    if(!op || op->op>=NUM_GENERIC_OPS || !op->a) return BEAM_BEAM_INVALID_ARGUMENT;
     generic=&gen_opc[op->op]; arity=(unsigned)generic->arity;
-    if(op->arity<arity) return LB_BEAM_BAD_FORMAT;
-    if(!generic->num_specific) return LB_BEAM_UNSUPPORTED;
+    if(op->arity<arity) return BEAM_BEAM_BAD_FORMAT;
+    if(!generic->num_specific) return BEAM_BEAM_UNSUPPORTED;
     specific=generic->specific;
     if(specific<0 || (unsigned)specific>=NUM_SPECIFIC_OPS ||
-       (unsigned)generic->num_specific>NUM_SPECIFIC_OPS-(unsigned)specific) return LB_BEAM_BAD_FORMAT;
-    if(generic->num_specific==1) { out->opcode=(unsigned)specific; return LB_BEAM_OK; }
-    if(arity>6) return LB_BEAM_BAD_FORMAT;
+       (unsigned)generic->num_specific>NUM_SPECIFIC_OPS-(unsigned)specific) return BEAM_BEAM_BAD_FORMAT;
+    if(generic->num_specific==1) { out->opcode=(unsigned)specific; return BEAM_BEAM_OK; }
+    if(arity>6) return BEAM_BEAM_BAD_FORMAT;
     for(arg=0;arg<arity;++arg) {
-        if(op->a[arg].type<0 || op->a[arg].type>=BEAM_NUM_TAGS) return LB_BEAM_BAD_FORMAT;
+        if(op->a[arg].type<0 || op->a[arg].type>=BEAM_NUM_TAGS) return BEAM_BEAM_BAD_FORMAT;
         mask[arg/2]|=(1u<<op->a[arg].type)<<((arg%2)<<4);
     }
     for(i=0;i<(unsigned)generic->num_specific;++i,++specific) {
@@ -38,8 +38,8 @@ LbBeamStatus lb_beam_select_specific(const LbBeamOp *op,LbBeamSelection *out)
                 }
                 if(arg!=arity) continue;
             }
-            out->opcode=(unsigned)specific; out->r_mask=rewrite; return LB_BEAM_OK;
+            out->opcode=(unsigned)specific; out->r_mask=rewrite; return BEAM_BEAM_OK;
         }
     }
-    return LB_BEAM_BAD_FORMAT;
+    return BEAM_BEAM_BAD_FORMAT;
 }

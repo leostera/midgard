@@ -76,12 +76,12 @@ static int float_term(Eterm value)
 {
     return is_boxed(value) && (*boxed_val(value)&_TAG_HEADER_MASK)==FLOAT_SUBTAG;
 }
-static LbBitFloatError to_double(Eterm value,double *out)
+static BeamBitFloatError to_double(Eterm value,double *out)
 {
-    if(is_small(value)) { *out=(double)signed_val(value); return LB_FLOAT_NONE; }
-    if(lb_is_big(value)) return lb_big_to_double(value,out)<0?LB_FLOAT_NO_FLOAT:LB_FLOAT_NONE;
+    if(is_small(value)) { *out=(double)signed_val(value); return BEAM_FLOAT_NONE; }
+    if(beam_is_big(value)) return beam_big_to_double(value,out)<0?BEAM_FLOAT_NO_FLOAT:BEAM_FLOAT_NONE;
     memcpy(out,boxed_val(value)+1,sizeof(*out));
-    return isfinite(*out)?LB_FLOAT_NONE:LB_FLOAT_TYPE;
+    return isfinite(*out)?BEAM_FLOAT_NONE:BEAM_FLOAT_TYPE;
 }
 static uint32_t narrow_float(double value)
 {
@@ -93,46 +93,46 @@ static uint32_t narrow_float(double value)
     if(value<-FLT_MAX) return -value<0x1.ffffffp127?UINT32_C(0xff7fffff):UINT32_C(0xff800000);
     single=(float)value; memcpy(&bits,&single,sizeof(bits)); return bits;
 }
-static LbBitFloatError convert(Eterm value,size_t width,uint64_t *bits)
+static BeamBitFloatError convert(Eterm value,size_t width,uint64_t *bits)
 {
-    double number; LbBitFloatError error;
+    double number; BeamBitFloatError error;
     if(width==32 && is_small(value)) {
         /* Keep the native direct integer-to-binary32 conversion. Going via
          * binary64 can round a small integer twice near a binary32 midpoint. */
         float single=(float)signed_val(value); uint32_t raw;
-        memcpy(&raw,&single,sizeof(raw)); *bits=raw; return LB_FLOAT_NONE;
+        memcpy(&raw,&single,sizeof(raw)); *bits=raw; return BEAM_FLOAT_NONE;
     }
-    error=to_double(value,&number); if(error!=LB_FLOAT_NONE) return error;
+    error=to_double(value,&number); if(error!=BEAM_FLOAT_NONE) return error;
     if(width==64) memcpy(bits,&number,sizeof(*bits));
     else if(width==32) *bits=narrow_float(number);
     else *bits=f64_to_f16(number);
-    return LB_FLOAT_NONE;
+    return BEAM_FLOAT_NONE;
 }
-static LbBitFloatResult result(LbBitWriteStatus status,LbBitFloatError error)
+static BeamBitFloatResult result(BeamBitWriteStatus status,BeamBitFloatError error)
 {
-    return (LbBitFloatResult){status,error};
+    return (BeamBitFloatResult){status,error};
 }
-LbBitFloatResult lb_bits_put_float(LbBitWriter *w,Eterm value,size_t width,LbBitEndian order)
+BeamBitFloatResult beam_bits_put_float(BeamBitWriter *w,Eterm value,size_t width,BeamBitEndian order)
 {
     fenv_t previous; uint64_t bits=0; unsigned char bytes[8]; size_t i,count;
-    LbBitFloatError error; LbBitWriteStatus status;
-    if(!lb_bit_writer_valid(w) || !lb_bit_order_valid(order)) return result(LB_BITS_INVALID,LB_FLOAT_NONE);
-    if(width!=16 && width!=32 && width!=64) return result(LB_BITS_BADARG,LB_FLOAT_SIZE);
-    if(!is_small(value) && !lb_is_big(value) && !float_term(value)) return result(LB_BITS_BADARG,LB_FLOAT_TYPE);
-    if(width>w->capacity*8-w->offset) return result(LB_BITS_NO_SPACE,LB_FLOAT_NONE);
-    if(is_boxed(value) && lb_bit_writer_overlaps_source(w,boxed_val(value),
-        (lb_is_big(value)?lb_big_size(value)+1:2)*sizeof(Eterm))) return result(LB_BITS_INVALID,LB_FLOAT_NONE);
-    if(fegetenv(&previous)) return result(LB_BITS_ENVIRONMENT,LB_FLOAT_NONE);
+    BeamBitFloatError error; BeamBitWriteStatus status;
+    if(!beam_bit_writer_valid(w) || !beam_bit_order_valid(order)) return result(BEAM_BITS_INVALID,BEAM_FLOAT_NONE);
+    if(width!=16 && width!=32 && width!=64) return result(BEAM_BITS_BADARG,BEAM_FLOAT_SIZE);
+    if(!is_small(value) && !beam_is_big(value) && !float_term(value)) return result(BEAM_BITS_BADARG,BEAM_FLOAT_TYPE);
+    if(width>w->capacity*8-w->offset) return result(BEAM_BITS_NO_SPACE,BEAM_FLOAT_NONE);
+    if(is_boxed(value) && beam_bit_writer_overlaps_source(w,boxed_val(value),
+        (beam_is_big(value)?beam_big_size(value)+1:2)*sizeof(Eterm))) return result(BEAM_BITS_INVALID,BEAM_FLOAT_NONE);
+    if(fegetenv(&previous)) return result(BEAM_BITS_ENVIRONMENT,BEAM_FLOAT_NONE);
     if(fesetenv(FE_DFL_ENV)) {
-        (void)fesetenv(&previous); return result(LB_BITS_ENVIRONMENT,LB_FLOAT_NONE);
+        (void)fesetenv(&previous); return result(BEAM_BITS_ENVIRONMENT,BEAM_FLOAT_NONE);
     }
     error=convert(value,width,&bits);
-    if(fesetenv(&previous)) return result(LB_BITS_ENVIRONMENT,LB_FLOAT_NONE);
-    if(error!=LB_FLOAT_NONE) return result(LB_BITS_BADARG,error);
+    if(fesetenv(&previous)) return result(BEAM_BITS_ENVIRONMENT,BEAM_FLOAT_NONE);
+    if(error!=BEAM_FLOAT_NONE) return result(BEAM_BITS_BADARG,error);
     /* Native endian byte emission into independent storage, followed by the
      * same forward-copy path for aligned and unaligned destinations. */
     count=width/8;
-    for(i=0;i<count;++i) bytes[i]=(unsigned char)(bits>>((order==LB_BITS_LITTLE_ENDIAN?i:count-1-i)*8));
-    status=lb_bits_put_string(w,bytes,count);
-    return result(status,LB_FLOAT_NONE);
+    for(i=0;i<count;++i) bytes[i]=(unsigned char)(bits>>((order==BEAM_BITS_LITTLE_ENDIAN?i:count-1-i)*8));
+    status=beam_bits_put_string(w,bytes,count);
+    return result(status,BEAM_FLOAT_NONE);
 }

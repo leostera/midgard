@@ -10,22 +10,22 @@
 typedef struct {
     const Eterm *x; size_t x_count;
     const Eterm *y; size_t y_count;
-} LbBinaryRegisters;
+} BeamBinaryRegisters;
 typedef struct {
-    LbBinarySegmentKind kind;
+    BeamBinarySegmentKind kind;
     Uint segment;
     Eterm reason,info,value;
-} LbBinaryFailure;
+} BeamBinaryFailure;
 typedef enum {
-    LB_BINARY_SIZE_OK,
-    LB_BINARY_SIZE_INVALID,
-    LB_BINARY_SIZE_GUEST_ERROR,
-    LB_BINARY_SIZE_LIMIT
-} LbBinarySizeStatus;
+    BEAM_BINARY_SIZE_OK,
+    BEAM_BINARY_SIZE_INVALID,
+    BEAM_BINARY_SIZE_GUEST_ERROR,
+    BEAM_BINARY_SIZE_LIMIT
+} BeamBinarySizeStatus;
 typedef struct {
-    LbBinarySizeStatus status;
-    union { size_t bits; LbBinaryFailure failure; } as;
-} LbBinarySizeResult;
+    BeamBinarySizeStatus status;
+    union { size_t bits; BeamBinaryFailure failure; } as;
+} BeamBinarySizeResult;
 /* Native flat64 sizing pass over nonempty, five-word emitted descriptors.
  * Operands must be valid owned terms in one namespace. Code and register spans
  * must remain alive, stable and serialized throughout this call. This is not
@@ -38,6 +38,6 @@ typedef struct {
  * is infrastructure policy, not guest system_limit. LIMIT is reported only
  * after all native sizing checks, so it cannot mask a later guest error.
  * Read the union only for OK or GUEST_ERROR respectively. */
-LbBinarySizeResult lb_binary_size(LbBinaryRegisters,const Uint *descriptors,
+BeamBinarySizeResult beam_binary_size(BeamBinaryRegisters,const Uint *descriptors,
                                   size_t word_count,size_t maximum_bits);
 #endif

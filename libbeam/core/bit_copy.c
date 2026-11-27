@@ -100,7 +100,7 @@ static int at_or_before(uintptr_t left,size_t left_bit,uintptr_t right,size_t ri
     return left<right || (left==right && left_bit<=right_bit);
 }
 
-int lb_bits_copy(const unsigned char *source,size_t source_bytes,size_t source_bit,
+int beam_bits_copy(const unsigned char *source,size_t source_bytes,size_t source_bit,
                  unsigned char *destination,size_t destination_bytes,size_t destination_bit,
                  size_t bits)
 {

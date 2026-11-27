@@ -14,7 +14,7 @@
  * must be initialized.
  * Zero-length copies may use NULL empty spans. No allocation/GC/ownership
  * transfer. This is not validation of arbitrary pointer/address provenance. */
-int lb_bits_copy(const unsigned char *source,size_t source_bytes,size_t source_bit,
+int beam_bits_copy(const unsigned char *source,size_t source_bytes,size_t source_bit,
                  unsigned char *destination,size_t destination_bytes,size_t destination_bit,
                  size_t bits);
 #endif

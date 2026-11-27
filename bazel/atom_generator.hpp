@@ -26,7 +26,7 @@ inline std::vector<std::string> matching_lines(const std::string& text, const st
     return result;
 }
 inline AtomProjection project_atoms(std::string source, std::string header, const std::string& bif_header) {
-    replace_once(source, "char* erl_atom_names[]", "static const char *const lb_predefined_names[]");
+    replace_once(source, "char* erl_atom_names[]", "static const char *const beam_predefined_names[]");
     replace_once(header, "extern char* erl_atom_names[];", "/* Names are private immutable data in atoms.c. */");
     const std::string guard = "__ERL_ATOM_TABLE_H__";
     for (auto offset = header.find(guard); offset != std::string::npos; offset = header.find(guard))

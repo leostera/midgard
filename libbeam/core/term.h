@@ -139,13 +139,13 @@ static inline Uint arityval(Eterm x) { assert(is_arity_value(x)); return x >> _H
  * Empty tuples reserve TWO words for the upstream read-ahead invariant. Storage
  * and nested terms retain their owners; this helper is not a heap/GC/validator.
  */
-static inline int lb_term_small(Sint value, Eterm *out)
+static inline int beam_term_small(Sint value, Eterm *out)
 {
     if (!out || value < MIN_SMALL || value > MAX_SMALL) return 0;
     *out = make_small(value);
     return 1;
 }
-static inline int lb_term_tuple(Eterm *storage, size_t words, const Eterm *elements, size_t arity, Eterm *out)
+static inline int beam_term_tuple(Eterm *storage, size_t words, const Eterm *elements, size_t arity, Eterm *out)
 {
     size_t needed;
     if (!out || !storage || !_is_taggable_pointer(storage) || arity > MAX_ARITYVAL ||
@@ -158,13 +158,13 @@ static inline int lb_term_tuple(Eterm *storage, size_t words, const Eterm *eleme
     *out = make_tuple(storage);
     return 1;
 }
-static inline int lb_size_mul(size_t a, size_t b, size_t *out)
+static inline int beam_size_mul(size_t a, size_t b, size_t *out)
 {
     if (!out || (b && a > SIZE_MAX / b)) return 0;
     *out = a * b;
     return 1;
 }
-static inline int lb_size_add(size_t a, size_t b, size_t *out)
+static inline int beam_size_add(size_t a, size_t b, size_t *out)
 {
     if (!out || a > SIZE_MAX - b) return 0;
     *out = a + b;

@@ -5,7 +5,7 @@
 #ifndef LIBBEAM_CORE_BEAM_SELECT_H
 #define LIBBEAM_CORE_BEAM_SELECT_H
 #include "beam_program.h"
-typedef struct { unsigned opcode, r_mask; } LbBeamSelection;
+typedef struct { unsigned opcode, r_mask; } BeamBeamSelection;
 /* beam_load.c's specific-instruction selection, for a transformation-complete
  * operation. Does not run/skip transformations, emit words, or validate the
  * selected instruction's operand signature. In particular, upstream's single
@@ -13,5 +13,5 @@ typedef struct { unsigned opcode, r_mask; } LbBeamSelection;
  * the emitter which x(0) operands must become TAG_r without mutating the input.
  * An operation needing transformation must go through that engine first; this
  * primitive is not a public module-loading success boundary. */
-LbBeamStatus lb_beam_select_specific(const LbBeamOp *, LbBeamSelection *);
+BeamBeamStatus beam_beam_select_specific(const BeamBeamOp *, BeamBeamSelection *);
 #endif

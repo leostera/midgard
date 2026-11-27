@@ -4,31 +4,31 @@
  */
 #include "process_internal.h"
 
-#define LB_DENIAL(id, name, arity, category) \
-    Eterm lb_bif_deny_##name##_##arity(LbProcess *p,Eterm *args,const BeamInstr *pc) { \
-        static const LbCapabilityFailure failure={LB_CAPABILITY_##category, "erlang", #name, arity, \
+#define BEAM_DENIAL(id, name, arity, category) \
+    Eterm beam_bif_deny_##name##_##arity(BeamProcess *p,Eterm *args,const BeamInstr *pc) { \
+        static const BeamCapabilityFailure failure={BEAM_CAPABILITY_##category, "erlang", #name, arity, \
             "erlang:" #name "/" #arity " denied: " #category}; \
         _Static_assert(sizeof("erlang:" #name "/" #arity " denied: " #category)<256,"bounded denial diagnostic"); \
-        (void)args; (void)pc; return lb_process_deny_capability(p,&failure); \
+        (void)args; (void)pc; return beam_process_deny_capability(p,&failure); \
     }
 #include "capability_denials.def"
-#undef LB_DENIAL
+#undef BEAM_DENIAL
 
-Eterm lb_bif_deny_uninitialized_module(LbProcess *p,Eterm *args,const BeamInstr *pc)
+Eterm beam_bif_deny_uninitialized_module(BeamProcess *p,Eterm *args,const BeamInstr *pc)
 {
-    static const LbCapabilityFailure failure={LB_CAPABILITY_NATIVE_LIBRARY,"erlang","load_nif",2,
+    static const BeamCapabilityFailure failure={BEAM_CAPABILITY_NATIVE_LIBRARY,"erlang","load_nif",2,
         "erlang:load_nif/2 denied: NATIVE_LIBRARY"};
     (void)args; (void)pc;
-    return lb_process_deny_capability(p,&failure);
+    return beam_process_deny_capability(p,&failure);
 }
-Eterm lb_process_deny_capability(LbProcess *p,const LbCapabilityFailure *failure)
+Eterm beam_process_deny_capability(BeamProcess *p,const BeamCapabilityFailure *failure)
 {
     assert(p && failure && failure->module && failure->function && failure->message);
     p->last_native_cost=1;
-    if(!lb_work_domain_charge(p->entry_module->space->domain,1)) {
-        p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
+    if(!beam_work_domain_charge(p->entry_module->space->domain,1)) {
+        p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
     }
     p->capability_failure=failure;
-    p->status=LB_PROCESS_CAPABILITY_DENIED;
+    p->status=BEAM_PROCESS_CAPABILITY_DENIED;
     return THE_NON_VALUE;
 }

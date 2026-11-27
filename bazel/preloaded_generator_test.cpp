@@ -16,7 +16,7 @@ TEST(PreloadedGenerator, RealCompilerBeamSurvivesEmbeddingAndCxxCompilation) {
     ASSERT_GT(beam.size(), 12u);
     EXPECT_EQ(beam.substr(0, 4), "FOR1");
     EXPECT_EQ(beam.substr(8, 4), "BEAM");
-    const std::string embedded(reinterpret_cast<const char*>(lb_preloaded_erlang), sizeof(lb_preloaded_erlang));
+    const std::string embedded(reinterpret_cast<const char*>(beam_preloaded_erlang), sizeof(beam_preloaded_erlang));
     EXPECT_EQ(embedded, beam);
 }
 const std::string source =

@@ -21,7 +21,7 @@
 #include "alloc_internal.h"
 #include "utf8.h"
 #include <stdlib.h>
-#include "lb_atoms_generated.inc"
+#include "beam_atoms_generated.inc"
 
 typedef struct AtomEntry {
     struct AtomEntry *next, *pending;
@@ -29,33 +29,33 @@ typedef struct AtomEntry {
     size_t index, length;
     unsigned char name[];
 } AtomEntry;
-struct LbAtomTable {
-    LbAllocDomain *owner;
+struct BeamAtomTable {
+    BeamAllocDomain *owner;
     size_t count, limit, capacity, slots, borrowers;
     AtomEntry **index, **bucket;
-    LbAtomTransaction *transaction;
+    BeamAtomTransaction *transaction;
 };
-struct LbAtomTransaction {
-    LbAtomTable *table;
+struct BeamAtomTransaction {
+    BeamAtomTable *table;
     AtomEntry *pending, **stage, **index, **buckets;
     size_t added, capacity, slots, stage_slots;
 };
-struct LbAtomBinding {
-    LbAtomTable *table;
+struct BeamAtomBinding {
+    BeamAtomTable *table;
     size_t count;
     Eterm terms[];
 };
-typedef LbAtomNameReader NameSource;
-static void release_owned(LbAllocDomain *owner, void *p)
+typedef BeamAtomNameReader NameSource;
+static void release_owned(BeamAllocDomain *owner, void *p)
 {
-    if (p && lb_alloc_domain_release_owned(owner,p)!=LB_ALLOC_OK) abort();
+    if (p && beam_alloc_domain_release_owned(owner,p)!=BEAM_ALLOC_OK) abort();
 }
-static void *allocate(LbAtomTable *table, size_t count, size_t width)
+static void *allocate(BeamAtomTable *table, size_t count, size_t width)
 {
     size_t size;
     void *result;
-    if (!lb_size_mul(count, width, &size) || !size ||
-        lb_alloc_domain_allocate(table->owner, size, &result) != LB_ALLOC_OK) return NULL;
+    if (!beam_size_mul(count, width, &size) || !size ||
+        beam_alloc_domain_allocate(table->owner, size, &result) != BEAM_ALLOC_OK) return NULL;
     memset(result, 0, size);
     return result;
 }
@@ -85,7 +85,7 @@ static size_t slot(size_t slots, Uint hash)
     hash ^= hash >> shift;
     return (UINT64_C(11400714819323198485) * hash) >> shift;
 }
-static AtomEntry *find(AtomEntry **buckets, size_t slots, LbBeamBytes name, Uint hash)
+static AtomEntry *find(AtomEntry **buckets, size_t slots, BeamBeamBytes name, Uint hash)
 {
     AtomEntry *p;
     if (!slots) return NULL;
@@ -94,58 +94,58 @@ static AtomEntry *find(AtomEntry **buckets, size_t slots, LbBeamBytes name, Uint
             (!name.size || !memcmp(p->name, name.data, name.size))) return p;
     return NULL;
 }
-size_t lb_atoms_predefined_count(void)
+size_t beam_atoms_predefined_count(void)
 {
-    return sizeof(lb_predefined_names) / sizeof(lb_predefined_names[0]) - 1;
+    return sizeof(beam_predefined_names) / sizeof(beam_predefined_names[0]) - 1;
 }
-static int predefined(void *unused,size_t i,LbBeamBytes *name,Eterm **destination)
+static int predefined(void *unused,size_t i,BeamBeamBytes *name,Eterm **destination)
 {
-    (void)unused; *name=(LbBeamBytes){(const unsigned char *)lb_predefined_names[i],strlen(lb_predefined_names[i])};
+    (void)unused; *name=(BeamBeamBytes){(const unsigned char *)beam_predefined_names[i],strlen(beam_predefined_names[i])};
     *destination=NULL; return 1;
 }
-static int from_image(void *image,size_t i,LbBeamBytes *name,Eterm **destination)
+static int from_image(void *image,size_t i,BeamBeamBytes *name,Eterm **destination)
 {
-    *destination=NULL; return lb_beam_image_atom(image,(uint32_t)i+1,name)==LB_BEAM_OK;
+    *destination=NULL; return beam_beam_image_atom(image,(uint32_t)i+1,name)==BEAM_BEAM_OK;
 }
-static int one_name(void *name,size_t i,LbBeamBytes *result,Eterm **destination)
+static int one_name(void *name,size_t i,BeamBeamBytes *result,Eterm **destination)
 {
-    (void)i; *result=*(const LbBeamBytes *)name; *destination=NULL; return 1;
+    (void)i; *result=*(const BeamBeamBytes *)name; *destination=NULL; return 1;
 }
 /* All fallible work is staged. Existing hash chains/count/index/backing remain
  * untouched until every new name and any replacement metadata are allocated.
  * Thus a failed binding cannot leak atom identities or capacity into its owner.
  */
-static LbAtomStatus prepare_batch(LbAtomTable *t,size_t count,NameSource source,
-                                  void *context,Eterm *terms,LbAtomTransaction **out)
+static BeamAtomStatus prepare_batch(BeamAtomTable *t,size_t count,NameSource source,
+                                  void *context,Eterm *terms,BeamAtomTransaction **out)
 {
-    LbAtomTransaction *tx;
+    BeamAtomTransaction *tx;
     AtomEntry *pending = NULL, **stage = NULL, **new_index = NULL, **new_buckets = NULL;
     size_t stage_slots = 8, added = 0, capacity = t->capacity, slots = t->slots;
     size_t i, bound = count < t->limit - t->count ? count : t->limit - t->count;
-    LbAtomStatus status = LB_ATOM_NO_MEMORY;
+    BeamAtomStatus status = BEAM_ATOM_NO_MEMORY;
     *out = NULL;
-    if (t->transaction) return LB_ATOM_BUSY;
+    if (t->transaction) return BEAM_ATOM_BUSY;
     tx = allocate(t, 1, sizeof(*tx));
-    if (!tx) return LB_ATOM_NO_MEMORY;
+    if (!tx) return BEAM_ATOM_NO_MEMORY;
     tx->table = t;
     while (stage_slots < bound) {
-        if (stage_slots > SIZE_MAX / 2 / sizeof(*stage)) { status = LB_ATOM_LIMIT; goto fail; }
+        if (stage_slots > SIZE_MAX / 2 / sizeof(*stage)) { status = BEAM_ATOM_LIMIT; goto fail; }
         stage_slots *= 2;
     }
     for (i = 0; i < count; ++i) {
-        LbBeamBytes name; Eterm *destination=NULL;
+        BeamBeamBytes name; Eterm *destination=NULL;
         AtomEntry *entry;
-        if(!source(context,i,&name,&destination)) { status=LB_ATOM_INVALID; goto fail; }
+        if(!source(context,i,&name,&destination)) { status=BEAM_ATOM_INVALID; goto fail; }
         Uint hash;
         size_t bytes;
-        if (!lb_utf8_atom_validate(name.data, name.size)) { status = LB_ATOM_BAD_UTF8; goto fail; }
+        if (!beam_utf8_atom_validate(name.data, name.size)) { status = BEAM_ATOM_BAD_UTF8; goto fail; }
         hash = atom_hash(name.data, name.size);
         entry = find(t->bucket, t->slots, name, hash);
         if (!entry && stage) entry = find(stage, stage_slots, name, hash);
         if (!entry) {
-            if (added == t->limit - t->count) { status = LB_ATOM_LIMIT; goto fail; }
+            if (added == t->limit - t->count) { status = BEAM_ATOM_LIMIT; goto fail; }
             if (!stage && !(stage = allocate(t, stage_slots, sizeof(*stage)))) goto fail;
-            if (!lb_size_add(sizeof(*entry), name.size, &bytes)) { status = LB_ATOM_LIMIT; goto fail; }
+            if (!beam_size_add(sizeof(*entry), name.size, &bytes)) { status = BEAM_ATOM_LIMIT; goto fail; }
             entry = allocate(t, 1, bytes);
             if (!entry) goto fail;
             entry->index = t->count + added++;
@@ -161,7 +161,7 @@ static LbAtomStatus prepare_batch(LbAtomTable *t,size_t count,NameSource source,
     if (!added) goto prepared;
     if (!capacity) capacity = 8;
     while (capacity < t->count + added) {
-        if (capacity > SIZE_MAX / 2 / sizeof(*new_index)) { status = LB_ATOM_LIMIT; goto fail; }
+        if (capacity > SIZE_MAX / 2 / sizeof(*new_index)) { status = BEAM_ATOM_LIMIT; goto fail; }
         capacity *= 2;
     }
     if (capacity != t->capacity) {
@@ -172,7 +172,7 @@ static LbAtomStatus prepare_batch(LbAtomTable *t,size_t count,NameSource source,
     if (!slots) slots = 8;
     /* Upstream's 160% growth threshold; no shrinking while identities are live. */
     while (t->count + added > slots * 8 / 5) {
-        if (slots > SIZE_MAX / 2 / sizeof(*new_buckets)) { status = LB_ATOM_LIMIT; goto fail; }
+        if (slots > SIZE_MAX / 2 / sizeof(*new_buckets)) { status = BEAM_ATOM_LIMIT; goto fail; }
         slots *= 2;
     }
     if (slots != t->slots) {
@@ -183,7 +183,7 @@ prepared:
     tx->pending=pending; tx->stage=stage; tx->index=new_index; tx->buckets=new_buckets;
     tx->capacity=capacity; tx->slots=slots; tx->stage_slots=stage_slots; tx->added=added;
     t->transaction=tx; *out=tx;
-    return LB_ATOM_OK;
+    return BEAM_ATOM_OK;
 fail:
     release_owned(t->owner, new_buckets);
     release_owned(t->owner, new_index);
@@ -195,9 +195,9 @@ fail:
     release_owned(t->owner, tx);
     return status;
 }
-void lb_atoms_abort(LbAtomTransaction *tx)
+void beam_atoms_abort(BeamAtomTransaction *tx)
 {
-    LbAtomTable *t;
+    BeamAtomTable *t;
     if (!tx) return;
     t=tx->table;
     if (t->transaction!=tx) abort();
@@ -207,9 +207,9 @@ void lb_atoms_abort(LbAtomTransaction *tx)
     }
     release_owned(t->owner,tx->stage); t->transaction=NULL; release_owned(t->owner,tx);
 }
-void lb_atoms_commit(LbAtomTransaction *tx)
+void beam_atoms_commit(BeamAtomTransaction *tx)
 {
-    LbAtomTable *t=tx->table;
+    BeamAtomTable *t=tx->table;
     size_t i;
     if (t->transaction!=tx) abort();
     if (tx->index) {
@@ -233,177 +233,177 @@ void lb_atoms_commit(LbAtomTransaction *tx)
     }
     release_owned(t->owner,tx->stage); t->transaction=NULL; release_owned(t->owner,tx);
 }
-static LbAtomStatus intern_batch(LbAtomTable *t,size_t count,NameSource source,void *context,Eterm *terms)
+static BeamAtomStatus intern_batch(BeamAtomTable *t,size_t count,NameSource source,void *context,Eterm *terms)
 {
-    LbAtomTransaction *tx;
-    LbAtomStatus status=prepare_batch(t,count,source,context,terms,&tx);
-    if (status==LB_ATOM_OK) lb_atoms_commit(tx);
+    BeamAtomTransaction *tx;
+    BeamAtomStatus status=prepare_batch(t,count,source,context,terms,&tx);
+    if (status==BEAM_ATOM_OK) beam_atoms_commit(tx);
     return status;
 }
-LbAtomStatus lb_atoms_transaction_find(const LbAtomTransaction *tx,const void *data,size_t size,Eterm *out)
+BeamAtomStatus beam_atoms_transaction_find(const BeamAtomTransaction *tx,const void *data,size_t size,Eterm *out)
 {
-    LbBeamBytes name={data,size}; AtomEntry *entry;
-    if(!out) return LB_ATOM_INVALID;
+    BeamBeamBytes name={data,size}; AtomEntry *entry;
+    if(!out) return BEAM_ATOM_INVALID;
     *out=THE_NON_VALUE;
-    if(!tx || (!data && size) || !lb_utf8_atom_validate(data,size)) return LB_ATOM_INVALID;
+    if(!tx || (!data && size) || !beam_utf8_atom_validate(data,size)) return BEAM_ATOM_INVALID;
     entry=find(tx->table->bucket,tx->table->slots,name,atom_hash(data,size));
     if(!entry && tx->stage) entry=find(tx->stage,tx->stage_slots,name,atom_hash(data,size));
-    if(!entry) return LB_ATOM_NOT_FOUND;
-    *out=make_atom(entry->index); return LB_ATOM_OK;
+    if(!entry) return BEAM_ATOM_NOT_FOUND;
+    *out=make_atom(entry->index); return BEAM_ATOM_OK;
 }
-LbAtomStatus lb_atoms_transaction_name(const LbAtomTransaction *tx,Eterm term,LbBeamBytes *out)
+BeamAtomStatus beam_atoms_transaction_name(const BeamAtomTransaction *tx,Eterm term,BeamBeamBytes *out)
 {
     AtomEntry *e;
-    if (!out) return LB_ATOM_INVALID;
-    *out=(LbBeamBytes){0};
-    if (!tx || !is_atom(term)) return LB_ATOM_INVALID;
-    if (atom_val(term)<tx->table->count) return lb_atoms_name(tx->table,term,out);
+    if (!out) return BEAM_ATOM_INVALID;
+    *out=(BeamBeamBytes){0};
+    if (!tx || !is_atom(term)) return BEAM_ATOM_INVALID;
+    if (atom_val(term)<tx->table->count) return beam_atoms_name(tx->table,term,out);
     for (e=tx->pending;e;e=e->pending) if (e->index==atom_val(term)) {
-        *out=(LbBeamBytes){e->name,e->length}; return LB_ATOM_OK;
+        *out=(BeamBeamBytes){e->name,e->length}; return BEAM_ATOM_OK;
     }
-    return LB_ATOM_NOT_FOUND;
+    return BEAM_ATOM_NOT_FOUND;
 }
-LbAtomStatus lb_atoms_create(LbAllocDomain *domain, size_t limit, LbAtomTable **out)
+BeamAtomStatus beam_atoms_create(BeamAllocDomain *domain, size_t limit, BeamAtomTable **out)
 {
-    LbAtomTable *t;
+    BeamAtomTable *t;
     void *memory;
-    LbAtomStatus status;
-    if (!out) return LB_ATOM_INVALID;
+    BeamAtomStatus status;
+    if (!out) return BEAM_ATOM_INVALID;
     *out = NULL;
-    if (!domain || limit < lb_atoms_predefined_count() || limit > (UINTPTR_MAX >> _TAG_IMMED2_SIZE) ||
-        limit > SIZE_MAX / sizeof(AtomEntry *)) return LB_ATOM_INVALID;
-    if (lb_alloc_domain_allocate(domain, sizeof(*t), &memory) != LB_ALLOC_OK) return LB_ATOM_NO_MEMORY;
+    if (!domain || limit < beam_atoms_predefined_count() || limit > (UINTPTR_MAX >> _TAG_IMMED2_SIZE) ||
+        limit > SIZE_MAX / sizeof(AtomEntry *)) return BEAM_ATOM_INVALID;
+    if (beam_alloc_domain_allocate(domain, sizeof(*t), &memory) != BEAM_ALLOC_OK) return BEAM_ATOM_NO_MEMORY;
     t = memory; memset(t, 0, sizeof(*t)); t->owner = domain; t->limit = limit;
-    status = intern_batch(t, lb_atoms_predefined_count(), predefined, NULL, NULL);
-    if (status != LB_ATOM_OK) { lb_atoms_destroy(t); return status; }
-    if (t->count != lb_atoms_predefined_count()) abort();
+    status = intern_batch(t, beam_atoms_predefined_count(), predefined, NULL, NULL);
+    if (status != BEAM_ATOM_OK) { beam_atoms_destroy(t); return status; }
+    if (t->count != beam_atoms_predefined_count()) abort();
     *out = t;
-    return LB_ATOM_OK;
+    return BEAM_ATOM_OK;
 }
-LbAtomStatus lb_atoms_destroy(LbAtomTable *t)
+BeamAtomStatus beam_atoms_destroy(BeamAtomTable *t)
 {
     size_t i;
-    if (!t) return LB_ATOM_INVALID;
-    if (t->borrowers || t->transaction) return LB_ATOM_BUSY;
+    if (!t) return BEAM_ATOM_INVALID;
+    if (t->borrowers || t->transaction) return BEAM_ATOM_BUSY;
     for (i = t->count; i; --i) release_owned(t->owner, t->index[i - 1]);
     release_owned(t->owner, t->index);
     release_owned(t->owner, t->bucket);
     release_owned(t->owner, t);
-    return LB_ATOM_OK;
+    return BEAM_ATOM_OK;
 }
-size_t lb_atoms_count(const LbAtomTable *t) { return t ? t->count : 0; }
-LbAtomStatus lb_atoms_intern(LbAtomTable *t, const void *data, size_t size, Eterm *out)
+size_t beam_atoms_count(const BeamAtomTable *t) { return t ? t->count : 0; }
+BeamAtomStatus beam_atoms_intern(BeamAtomTable *t, const void *data, size_t size, Eterm *out)
 {
-    LbBeamBytes name = {data, size};
+    BeamBeamBytes name = {data, size};
     Eterm term;
-    LbAtomStatus status;
-    if (!out) return LB_ATOM_INVALID;
+    BeamAtomStatus status;
+    if (!out) return BEAM_ATOM_INVALID;
     *out = THE_NON_VALUE;
-    if (!t || (!data && size)) return LB_ATOM_INVALID;
+    if (!t || (!data && size)) return BEAM_ATOM_INVALID;
     status = intern_batch(t, 1, one_name, &name, &term);
-    if (status == LB_ATOM_OK) *out = term;
+    if (status == BEAM_ATOM_OK) *out = term;
     return status;
 }
-static int name_array(void *context,size_t i,LbBeamBytes *name,Eterm **destination)
+static int name_array(void *context,size_t i,BeamBeamBytes *name,Eterm **destination)
 {
-    *name=((const LbBeamBytes *)context)[i]; *destination=NULL; return 1;
+    *name=((const BeamBeamBytes *)context)[i]; *destination=NULL; return 1;
 }
-LbAtomStatus lb_atoms_prepare_names(LbAtomTable *t,const LbBeamBytes *names,size_t count,Eterm *terms,LbAtomTransaction **out)
+BeamAtomStatus beam_atoms_prepare_names(BeamAtomTable *t,const BeamBeamBytes *names,size_t count,Eterm *terms,BeamAtomTransaction **out)
 {
-    if (!out) return LB_ATOM_INVALID;
+    if (!out) return BEAM_ATOM_INVALID;
     *out=NULL;
-    if (!t || (count && (!names || !terms))) return LB_ATOM_INVALID;
+    if (!t || (count && (!names || !terms))) return BEAM_ATOM_INVALID;
     return prepare_batch(t,count,name_array,(void *)names,terms,out);
 }
-LbAtomStatus lb_atoms_prepare_names_stream(LbAtomTable *t,size_t count,LbAtomNameReader source,
-                                           void *context,LbAtomTransaction **out)
+BeamAtomStatus beam_atoms_prepare_names_stream(BeamAtomTable *t,size_t count,BeamAtomNameReader source,
+                                           void *context,BeamAtomTransaction **out)
 {
-    if(!out) return LB_ATOM_INVALID;
+    if(!out) return BEAM_ATOM_INVALID;
     *out=NULL;
-    if(!t || (count && !source)) return LB_ATOM_INVALID;
+    if(!t || (count && !source)) return BEAM_ATOM_INVALID;
     return prepare_batch(t,count,source,context,NULL,out);
 }
-LbAtomStatus lb_atoms_intern_names(LbAtomTable *t, const LbBeamBytes *names, size_t count, Eterm *out)
+BeamAtomStatus beam_atoms_intern_names(BeamAtomTable *t, const BeamBeamBytes *names, size_t count, Eterm *out)
 {
-    if (!t || (count && (!names || !out))) return LB_ATOM_INVALID;
+    if (!t || (count && (!names || !out))) return BEAM_ATOM_INVALID;
     return intern_batch(t,count,name_array,(void *)names,out);
 }
-LbAtomStatus lb_atoms_find(const LbAtomTable *t, const void *data, size_t size, Eterm *out)
+BeamAtomStatus beam_atoms_find(const BeamAtomTable *t, const void *data, size_t size, Eterm *out)
 {
-    LbBeamBytes name = {data, size};
+    BeamBeamBytes name = {data, size};
     AtomEntry *entry;
-    if (!out) return LB_ATOM_INVALID;
+    if (!out) return BEAM_ATOM_INVALID;
     *out = THE_NON_VALUE;
-    if (!t || (!data && size)) return LB_ATOM_INVALID;
-    if (!lb_utf8_atom_validate(data, size)) return LB_ATOM_BAD_UTF8;
+    if (!t || (!data && size)) return BEAM_ATOM_INVALID;
+    if (!beam_utf8_atom_validate(data, size)) return BEAM_ATOM_BAD_UTF8;
     entry = find(t->bucket, t->slots, name, atom_hash(data, size));
-    if (!entry) return LB_ATOM_NOT_FOUND;
+    if (!entry) return BEAM_ATOM_NOT_FOUND;
     *out = make_atom(entry->index);
-    return LB_ATOM_OK;
+    return BEAM_ATOM_OK;
 }
-LbAtomStatus lb_atoms_name(const LbAtomTable *t, Eterm term, LbBeamBytes *out)
+BeamAtomStatus beam_atoms_name(const BeamAtomTable *t, Eterm term, BeamBeamBytes *out)
 {
     AtomEntry *entry;
-    if (!out) return LB_ATOM_INVALID;
-    *out = (LbBeamBytes){0};
-    if (!t || !is_atom(term)) return LB_ATOM_INVALID;
-    if (atom_val(term) >= t->count) return LB_ATOM_NOT_FOUND;
+    if (!out) return BEAM_ATOM_INVALID;
+    *out = (BeamBeamBytes){0};
+    if (!t || !is_atom(term)) return BEAM_ATOM_INVALID;
+    if (atom_val(term) >= t->count) return BEAM_ATOM_NOT_FOUND;
     entry = t->index[atom_val(term)];
-    *out = (LbBeamBytes){entry->name, entry->length};
-    return LB_ATOM_OK;
+    *out = (BeamBeamBytes){entry->name, entry->length};
+    return BEAM_ATOM_OK;
 }
-LbAtomStatus lb_atoms_hash(const LbAtomTable *t,Eterm term,uint32_t *out)
+BeamAtomStatus beam_atoms_hash(const BeamAtomTable *t,Eterm term,uint32_t *out)
 {
-    if(!out || !t || !is_atom(term)) return LB_ATOM_INVALID;
-    if(atom_val(term)>=t->count) return LB_ATOM_NOT_FOUND;
-    *out=(uint32_t)t->index[atom_val(term)]->hash; return LB_ATOM_OK;
+    if(!out || !t || !is_atom(term)) return BEAM_ATOM_INVALID;
+    if(atom_val(term)>=t->count) return BEAM_ATOM_NOT_FOUND;
+    *out=(uint32_t)t->index[atom_val(term)]->hash; return BEAM_ATOM_OK;
 }
-LbAtomStatus lb_atoms_retain(LbAtomTable *t)
+BeamAtomStatus beam_atoms_retain(BeamAtomTable *t)
 {
-    if (!t) return LB_ATOM_INVALID;
-    if (t->borrowers == SIZE_MAX) return LB_ATOM_LIMIT;
-    ++t->borrowers; return LB_ATOM_OK;
+    if (!t) return BEAM_ATOM_INVALID;
+    if (t->borrowers == SIZE_MAX) return BEAM_ATOM_LIMIT;
+    ++t->borrowers; return BEAM_ATOM_OK;
 }
-LbAtomStatus lb_atoms_release(LbAtomTable *t)
+BeamAtomStatus beam_atoms_release(BeamAtomTable *t)
 {
-    if (!t || !t->borrowers) return LB_ATOM_INVALID;
-    --t->borrowers; return LB_ATOM_OK;
+    if (!t || !t->borrowers) return BEAM_ATOM_INVALID;
+    --t->borrowers; return BEAM_ATOM_OK;
 }
-LbAtomStatus lb_atom_binding_create(LbAtomTable *t, const LbBeamImage *image, LbAtomBinding **out)
+BeamAtomStatus beam_atom_binding_create(BeamAtomTable *t, const BeamBeamImage *image, BeamAtomBinding **out)
 {
-    const LbBeamImageInfo *info = lb_beam_image_info(image);
-    LbAtomBinding *binding;
-    LbAtomStatus status;
+    const BeamBeamImageInfo *info = beam_beam_image_info(image);
+    BeamAtomBinding *binding;
+    BeamAtomStatus status;
     size_t bytes;
-    if (!out) return LB_ATOM_INVALID;
+    if (!out) return BEAM_ATOM_INVALID;
     *out = NULL;
-    if (!t || !info) return LB_ATOM_INVALID;
-    if (t->borrowers == SIZE_MAX || !lb_size_mul((size_t)info->atom_count + 1, sizeof(Eterm), &bytes) ||
-        !lb_size_add(sizeof(*binding), bytes, &bytes)) return LB_ATOM_LIMIT;
+    if (!t || !info) return BEAM_ATOM_INVALID;
+    if (t->borrowers == SIZE_MAX || !beam_size_mul((size_t)info->atom_count + 1, sizeof(Eterm), &bytes) ||
+        !beam_size_add(sizeof(*binding), bytes, &bytes)) return BEAM_ATOM_LIMIT;
     binding = allocate(t, 1, bytes);
-    if (!binding) return LB_ATOM_NO_MEMORY;
+    if (!binding) return BEAM_ATOM_NO_MEMORY;
     binding->table = t; binding->count = (size_t)info->atom_count + 1; binding->terms[0] = NIL;
     status = intern_batch(t,info->atom_count,from_image,(void *)image,binding->terms+1);
-    if (status != LB_ATOM_OK) { release_owned(t->owner, binding); return status; }
+    if (status != BEAM_ATOM_OK) { release_owned(t->owner, binding); return status; }
     ++t->borrowers; /* limit checked before transaction; serialized caller */
     *out = binding;
-    return LB_ATOM_OK;
+    return BEAM_ATOM_OK;
 }
-LbAtomStatus lb_atom_binding_get(const LbAtomBinding *binding, const LbAtomTable *owner,
+BeamAtomStatus beam_atom_binding_get(const BeamAtomBinding *binding, const BeamAtomTable *owner,
                                  size_t index, Eterm *out)
 {
-    if (!out) return LB_ATOM_INVALID;
+    if (!out) return BEAM_ATOM_INVALID;
     *out = THE_NON_VALUE;
-    if (!binding || !owner || binding->table != owner) return LB_ATOM_INVALID;
-    if (index >= binding->count) return LB_ATOM_NOT_FOUND;
+    if (!binding || !owner || binding->table != owner) return BEAM_ATOM_INVALID;
+    if (index >= binding->count) return BEAM_ATOM_NOT_FOUND;
     *out = binding->terms[index];
-    return LB_ATOM_OK;
+    return BEAM_ATOM_OK;
 }
-void lb_atom_binding_destroy(LbAtomBinding *binding)
+void beam_atom_binding_destroy(BeamAtomBinding *binding)
 {
-    LbAtomTable *t;
+    BeamAtomTable *t;
     if (!binding) return;
     t = binding->table;
     release_owned(t->owner, binding);
-    if (lb_atoms_release(t) != LB_ATOM_OK) abort();
+    if (beam_atoms_release(t) != BEAM_ATOM_OK) abort();
 }

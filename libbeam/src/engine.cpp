@@ -11,26 +11,26 @@
 
 namespace libbeam {
 namespace {
-Error world_error(LbWorldStatus status) {
+Error world_error(BeamWorldStatus status) {
     switch (status) {
-    case LB_WORLD_INVALID: return {ErrorCode::invalid_argument, "invalid argument"};
-    case LB_WORLD_INVALID_STATE: return {ErrorCode::invalid_state, "invalid Isolate state"};
-    case LB_WORLD_CLOSED: return {ErrorCode::closed, "handle closed"};
-    case LB_WORLD_FULL: return {ErrorCode::full, "call capacity exhausted"};
-    case LB_WORLD_LIMIT: return {ErrorCode::limit, "transport limit exceeded"};
-    case LB_WORLD_RESOURCE_LIMIT: return {ErrorCode::limit, "runtime resource limit exceeded"};
-    case LB_WORLD_MEMORY_LIMIT: return {ErrorCode::memory_limit, "Isolate accounted memory limit exceeded"};
-    case LB_WORLD_WORK_LIMIT: return {ErrorCode::work_limit, "invocation work limit exceeded"};
-    case LB_WORLD_CAPABILITY_DENIED: return {ErrorCode::capability_denied, "guest capability denied"};
-    case LB_WORLD_EXECUTION_REFUSED: return {ErrorCode::unsupported, "execution outside admitted ownership profile"};
-    case LB_WORLD_ENVIRONMENT: return {ErrorCode::internal_error, "floating-point environment failure"};
-    case LB_WORLD_NO_MEMORY: return {ErrorCode::limit, "out of memory"};
-    case LB_WORLD_BAD_BEAM: return {ErrorCode::invalid_beam, "invalid BEAM image"};
-    case LB_WORLD_UNSUPPORTED: return {ErrorCode::unsupported, "unsupported BEAM profile or import"};
-    case LB_WORLD_NOT_FOUND: return {ErrorCode::invalid_argument, "unknown arity-one MFA"};
-    case LB_WORLD_EXCEPTION: return {ErrorCode::exception, "guest exception"};
-    case LB_WORLD_CANCELLED: return {ErrorCode::cancelled, "invocation cancelled"};
-    case LB_WORLD_BAD_RESULT: return {ErrorCode::unsupported, "call did not return a binary"};
+    case BEAM_WORLD_INVALID: return {ErrorCode::invalid_argument, "invalid argument"};
+    case BEAM_WORLD_INVALID_STATE: return {ErrorCode::invalid_state, "invalid Isolate state"};
+    case BEAM_WORLD_CLOSED: return {ErrorCode::closed, "handle closed"};
+    case BEAM_WORLD_FULL: return {ErrorCode::full, "call capacity exhausted"};
+    case BEAM_WORLD_LIMIT: return {ErrorCode::limit, "transport limit exceeded"};
+    case BEAM_WORLD_RESOURCE_LIMIT: return {ErrorCode::limit, "runtime resource limit exceeded"};
+    case BEAM_WORLD_MEMORY_LIMIT: return {ErrorCode::memory_limit, "Isolate accounted memory limit exceeded"};
+    case BEAM_WORLD_WORK_LIMIT: return {ErrorCode::work_limit, "invocation work limit exceeded"};
+    case BEAM_WORLD_CAPABILITY_DENIED: return {ErrorCode::capability_denied, "guest capability denied"};
+    case BEAM_WORLD_EXECUTION_REFUSED: return {ErrorCode::unsupported, "execution outside admitted ownership profile"};
+    case BEAM_WORLD_ENVIRONMENT: return {ErrorCode::internal_error, "floating-point environment failure"};
+    case BEAM_WORLD_NO_MEMORY: return {ErrorCode::limit, "out of memory"};
+    case BEAM_WORLD_BAD_BEAM: return {ErrorCode::invalid_beam, "invalid BEAM image"};
+    case BEAM_WORLD_UNSUPPORTED: return {ErrorCode::unsupported, "unsupported BEAM profile or import"};
+    case BEAM_WORLD_NOT_FOUND: return {ErrorCode::invalid_argument, "unknown arity-one MFA"};
+    case BEAM_WORLD_EXCEPTION: return {ErrorCode::exception, "guest exception"};
+    case BEAM_WORLD_CANCELLED: return {ErrorCode::cancelled, "invocation cancelled"};
+    case BEAM_WORLD_BAD_RESULT: return {ErrorCode::unsupported, "call did not return a binary"};
     default: return {ErrorCode::internal_error, "unexpected runtime status"};
     }
 }
@@ -50,14 +50,14 @@ std::string diagnostic_name(const unsigned char* data, std::size_t size) {
     }
     return result;
 }
-LbBytesView bytes(ByteView view) { return {view.data, view.size}; }
-LbBytesView name(std::string_view view) {
+BeamBytesView bytes(ByteView view) { return {view.data, view.size}; }
+BeamBytesView name(std::string_view view) {
     return {reinterpret_cast<const unsigned char*>(view.data()), view.size()};
 }
-Error load_error(LbWorldStatus status, const LbWorldLoadReport& report) {
+Error load_error(BeamWorldStatus status, const BeamWorldLoadReport& report) {
     auto error = world_error(status);
-    if (status == LB_WORLD_BAD_BEAM || status == LB_WORLD_UNSUPPORTED || status == LB_WORLD_MEMORY_LIMIT ||
-        status == LB_WORLD_LIMIT) {
+    if (status == BEAM_WORLD_BAD_BEAM || status == BEAM_WORLD_UNSUPPORTED || status == BEAM_WORLD_MEMORY_LIMIT ||
+        status == BEAM_WORLD_LIMIT) {
         const std::string stage = report.stage ? report.stage : "unknown";
         error.message += " (stage=" + stage +
             (stage == "unresolved import" ? ", import_index=" : ", offset=") +
@@ -81,20 +81,20 @@ bool wait_tick(Deadline deadline) {
 
 // The adapter owns one C handle, not a parallel runtime/ownership graph.
 struct Engine::Impl : ControlThread {
-    LbEngine* runtime = nullptr;
-    ~Impl() { lb_engine_release(runtime); }
+    BeamEngine* runtime = nullptr;
+    ~Impl() { beam_engine_release(runtime); }
 };
 struct Isolate::Impl : ControlThread {
-    LbWorld* runtime = nullptr;
-    ~Impl() { lb_world_release(runtime); }
+    BeamWorld* runtime = nullptr;
+    ~Impl() { beam_world_release(runtime); }
 };
 struct Call::Impl : ControlThread {
-    LbCall* runtime = nullptr;
-    ~Impl() { lb_call_release(runtime); }
+    BeamCall* runtime = nullptr;
+    ~Impl() { beam_call_release(runtime); }
 };
 struct Reclamation::Impl : ControlThread {
-    LbReclamation* runtime = nullptr;
-    ~Impl() { lb_reclamation_release(runtime); }
+    BeamReclamation* runtime = nullptr;
+    ~Impl() { beam_reclamation_release(runtime); }
 };
 
 Engine::Engine(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
@@ -119,14 +119,14 @@ Result<Engine> Engine::create(ResourceLimits limits, EngineOptions options) {
         if (!limits.memory_limit_bytes || !limits.invocation_work_limit)
             return Error{ErrorCode::invalid_argument, "resource limits must be finite and positive"};
         auto impl = std::make_unique<Impl>();
-        const LbResourceLimits selected{limits.memory_limit_bytes, limits.invocation_work_limit};
+        const BeamResourceLimits selected{limits.memory_limit_bytes, limits.invocation_work_limit};
         if (options.worker_threads > 256)
             return Error{ErrorCode::invalid_argument, "at most 256 worker threads"};
-        const LbEngineOptions engine_options{options.worker_threads};
-        const auto status = lb_engine_create_with_options(nullptr, &selected, &engine_options, &impl->runtime);
-        if (status == LB_ENGINE_NO_MEMORY)
+        const BeamEngineOptions engine_options{options.worker_threads};
+        const auto status = beam_engine_create_with_options(nullptr, &selected, &engine_options, &impl->runtime);
+        if (status == BEAM_ENGINE_NO_MEMORY)
             return Error{ErrorCode::limit, "out of memory"};
-        if (status != LB_ENGINE_OK)
+        if (status != BEAM_ENGINE_OK)
             return Error{ErrorCode::internal_error, "Engine construction failed"};
         return Engine(std::move(impl));
     } catch (const std::bad_alloc&) {
@@ -142,23 +142,23 @@ Result<Isolate> Engine::create_isolate(ResourceOverrides overrides) {
                 std::numeric_limits<std::uint64_t>::max() / 1'000'000)
             return Error{ErrorCode::invalid_argument, "virtual-time epoch is out of range"};
         auto isolate = std::make_unique<Isolate::Impl>();
-        const LbResourceOverrides selected{
+        const BeamResourceOverrides selected{
             overrides.memory_limit_bytes.has_value(), overrides.invocation_work_limit.has_value(),
             overrides.memory_limit_bytes.value_or(0), overrides.invocation_work_limit.value_or(0),
             overrides.virtual_time.has_value(),
             overrides.virtual_time ? overrides.virtual_time->epoch_milliseconds : 0,
             overrides.virtual_time && overrides.virtual_time->auto_advance};
-        const auto status = lb_world_create_with_overrides(impl_->runtime, &selected, &isolate->runtime);
-        if (status != LB_WORLD_OK) return world_error(status);
+        const auto status = beam_world_create_with_overrides(impl_->runtime, &selected, &isolate->runtime);
+        if (status != BEAM_WORLD_OK) return world_error(status);
         return Isolate(std::move(isolate));
     } catch (const std::bad_alloc&) { return Error{ErrorCode::limit, {}}; }
 }
 Result<ResourceUsage> Isolate::resource_usage() {
     try {
         if (!usable(impl_)) return invalid_handle();
-        LbWorldResourceUsage usage;
-        const auto status = lb_world_resource_usage(impl_->runtime, &usage);
-        if (status != LB_WORLD_OK) return world_error(status);
+        BeamWorldResourceUsage usage;
+        const auto status = beam_world_resource_usage(impl_->runtime, &usage);
+        if (status != BEAM_WORLD_OK) return world_error(status);
         return ResourceUsage{{usage.limits.memory_bytes, usage.limits.invocation_work},
                              usage.current, usage.peak, usage.closed != 0};
     } catch (const std::bad_alloc&) { return Error{ErrorCode::limit, {}}; }
@@ -170,48 +170,48 @@ Status Isolate::advance_time(std::chrono::milliseconds amount) {
     if (static_cast<std::uint64_t>(amount.count()) >
             std::numeric_limits<std::uint64_t>::max() / 1'000'000)
         return Error{ErrorCode::invalid_argument, "virtual time advance is out of range"};
-    const auto status = lb_world_advance_time(
+    const auto status = beam_world_advance_time(
         impl_->runtime, static_cast<std::uint64_t>(amount.count()));
-    if (status == LB_WORLD_OK) return std::nullopt;
-    if (status == LB_WORLD_INVALID_STATE)
+    if (status == BEAM_WORLD_OK) return std::nullopt;
+    if (status == BEAM_WORLD_INVALID_STATE)
         return Error{ErrorCode::invalid_state, "Isolate was not created with virtual time"};
-    if (status == LB_WORLD_INVALID)
+    if (status == BEAM_WORLD_INVALID)
         return Error{ErrorCode::invalid_argument, "virtual time advance is out of range"};
     return world_error(status);
 }
 Status Engine::shutdown(Deadline deadline) {
     try {
         if (!usable(impl_)) return invalid_handle();
-        if (!lb_engine_is_open(impl_->runtime)) return Error{ErrorCode::closed, "Engine closed"};
+        if (!beam_engine_is_open(impl_->runtime)) return Error{ErrorCode::closed, "Engine closed"};
         if (std::chrono::steady_clock::now() >= deadline)
             return Error{ErrorCode::timeout, "shutdown deadline expired"};
-        switch (lb_engine_shutdown(impl_->runtime)) {
-        case LB_ENGINE_OK: return std::nullopt;
-        case LB_ENGINE_BUSY: return Error{ErrorCode::busy, "Engine has live children"};
-        case LB_ENGINE_CLOSED: return Error{ErrorCode::closed, "Engine closed"};
+        switch (beam_engine_shutdown(impl_->runtime)) {
+        case BEAM_ENGINE_OK: return std::nullopt;
+        case BEAM_ENGINE_BUSY: return Error{ErrorCode::busy, "Engine has live children"};
+        case BEAM_ENGINE_CLOSED: return Error{ErrorCode::closed, "Engine closed"};
         default: return Error{ErrorCode::internal_error, "Engine shutdown failed"};
         }
     } catch (const std::bad_alloc&) { return Error{ErrorCode::limit, {}}; }
 }
 Status Isolate::expose(std::string_view exposed) {
     if (!usable(impl_)) return invalid_handle();
-    const auto status = lb_world_expose(impl_->runtime, name(exposed));
-    if (status == LB_WORLD_OK) return std::nullopt;
-    if (status == LB_WORLD_INVALID_STATE)
+    const auto status = beam_world_expose(impl_->runtime, name(exposed));
+    if (status == BEAM_WORLD_OK) return std::nullopt;
+    if (status == BEAM_WORLD_INVALID_STATE)
         return Error{ErrorCode::invalid_state, "names are exposed before start, once each"};
-    if (status == LB_WORLD_INVALID) return Error{ErrorCode::invalid_argument, "invalid exposed name"};
+    if (status == BEAM_WORLD_INVALID) return Error{ErrorCode::invalid_argument, "invalid exposed name"};
     return world_error(status);
 }
 Status Isolate::bind(std::string_view local, const Isolate& target, std::string_view exposed) {
     if (!usable(impl_) || !usable(target.impl_)) return invalid_handle();
-    const auto status = lb_world_bind(impl_->runtime, name(local), target.impl_->runtime, name(exposed));
-    if (status == LB_WORLD_OK) return std::nullopt;
-    if (status == LB_WORLD_NOT_FOUND)
+    const auto status = beam_world_bind(impl_->runtime, name(local), target.impl_->runtime, name(exposed));
+    if (status == BEAM_WORLD_OK) return std::nullopt;
+    if (status == BEAM_WORLD_NOT_FOUND)
         return Error{ErrorCode::invalid_argument, "target Isolate does not expose " + diagnostic_name(
             reinterpret_cast<const unsigned char*>(exposed.data()), exposed.size())};
-    if (status == LB_WORLD_INVALID_STATE)
+    if (status == BEAM_WORLD_INVALID_STATE)
         return Error{ErrorCode::invalid_state, "names are bound before start, once each"};
-    if (status == LB_WORLD_INVALID)
+    if (status == BEAM_WORLD_INVALID)
         return Error{ErrorCode::invalid_argument, "bind needs another Isolate of the same Engine and valid names"};
     return world_error(status);
 }
@@ -224,16 +224,16 @@ Status Isolate::load_module(ByteView input) {
 Status Isolate::load_modules(const std::vector<ByteView>& modules, ModuleLoadOptions options) {
     try {
         if (!usable(impl_)) return invalid_handle();
-        std::vector<LbBytesView> views;
+        std::vector<BeamBytesView> views;
         views.reserve(modules.size());
         for (const auto& module : modules) views.push_back(bytes(module));
 
-        LbWorldLoadReport report{};
+        BeamWorldLoadReport report{};
         const auto policy=options.on_load==OnLoadPolicy::defer_denied_nif?
-            LB_WORLD_ON_LOAD_DEFER_DENIED_NIF:LB_WORLD_ON_LOAD_REJECT;
-        const auto status=lb_world_load_batch_report_with_policy(
+            BEAM_WORLD_ON_LOAD_DEFER_DENIED_NIF:BEAM_WORLD_ON_LOAD_REJECT;
+        const auto status=beam_world_load_batch_report_with_policy(
             impl_->runtime,views.data(),views.size(),policy,&report);
-        if (status != LB_WORLD_OK) return load_error(status, report);
+        if (status != BEAM_WORLD_OK) return load_error(status, report);
         return std::nullopt;
     } catch (const std::bad_alloc&) {
         return Error{ErrorCode::limit, {}};
@@ -244,9 +244,9 @@ Result<Call> Isolate::invoke(bool starting, std::string_view module, std::string
         if (!usable(impl_)) return invalid_handle();
         auto call = std::make_unique<Call::Impl>();
         const auto status = starting
-            ? lb_world_start(impl_->runtime, name(module), name(function), bytes(input), &call->runtime)
-            : lb_world_call(impl_->runtime, name(module), name(function), bytes(input), &call->runtime);
-        if (status != LB_WORLD_OK) return world_error(status);
+            ? beam_world_start(impl_->runtime, name(module), name(function), bytes(input), &call->runtime)
+            : beam_world_call(impl_->runtime, name(module), name(function), bytes(input), &call->runtime);
+        if (status != BEAM_WORLD_OK) return world_error(status);
         return Call(std::move(call));
     } catch (const std::bad_alloc&) { return Error{ErrorCode::limit, {}}; }
 }
@@ -260,32 +260,32 @@ Result<Reclamation> Isolate::stop() {
     try {
         if (!usable(impl_)) return invalid_handle();
         auto reclamation = std::make_unique<Reclamation::Impl>();
-        const auto status = lb_world_stop(impl_->runtime, &reclamation->runtime);
-        if (status != LB_WORLD_OK) return world_error(status);
+        const auto status = beam_world_stop(impl_->runtime, &reclamation->runtime);
+        if (status != BEAM_WORLD_OK) return world_error(status);
         return Reclamation(std::move(reclamation));
     } catch (const std::bad_alloc&) { return Error{ErrorCode::limit, {}}; }
 }
 Result<Bytes> Call::wait_until(Deadline deadline) {
     try {
         if (!usable(impl_)) return invalid_handle();
-        LbBytesView view{};
-        LbWorldStatus status;
-        while ((status = lb_call_poll(impl_->runtime, &view)) == LB_WORLD_PENDING)
+        BeamBytesView view{};
+        BeamWorldStatus status;
+        while ((status = beam_call_poll(impl_->runtime, &view)) == BEAM_WORLD_PENDING)
             if (!wait_tick(deadline)) return Error{ErrorCode::timeout, "call deadline expired"};
-        if (status == LB_WORLD_OK) {
+        if (status == BEAM_WORLD_OK) {
             Bytes result;
             if (view.size) result.assign(view.data, view.data + view.size);
-            if (lb_call_consume(impl_->runtime) != LB_WORLD_OK)
+            if (beam_call_consume(impl_->runtime) != BEAM_WORLD_OK)
                 return Error{ErrorCode::internal_error, "completion consumption failed"};
             return result;
         }
         auto error = world_error(status);
-        if (status == LB_WORLD_CAPABILITY_DENIED) {
-            const auto* failure = lb_call_capability_failure(impl_->runtime);
+        if (status == BEAM_WORLD_CAPABILITY_DENIED) {
+            const auto* failure = beam_call_capability_failure(impl_->runtime);
             if (!failure) return Error{ErrorCode::internal_error, "missing capability diagnostic"};
             error.message = failure->message;
         }
-        if (status != LB_WORLD_CLOSED) lb_call_consume(impl_->runtime);
+        if (status != BEAM_WORLD_CLOSED) beam_call_consume(impl_->runtime);
         return error;
     } catch (const std::bad_alloc&) {
         // Host-copy failure is retryable: the terminal C completion is untouched.
@@ -295,20 +295,20 @@ Result<Bytes> Call::wait_until(Deadline deadline) {
 Status Call::cancel() {
     try {
         if (!usable(impl_)) return invalid_handle();
-        const auto status = lb_call_cancel(impl_->runtime);
-        if (status != LB_WORLD_OK) return world_error(status);
+        const auto status = beam_call_cancel(impl_->runtime);
+        if (status != BEAM_WORLD_OK) return world_error(status);
         return std::nullopt;
     } catch (const std::bad_alloc&) { return Error{ErrorCode::limit, {}}; }
 }
 Status Reclamation::wait_until(Deadline deadline) {
     try {
         if (!usable(impl_)) return invalid_handle();
-        LbWorldStatus status;
-        while ((status = lb_reclamation_poll(impl_->runtime)) == LB_WORLD_PENDING)
+        BeamWorldStatus status;
+        while ((status = beam_reclamation_poll(impl_->runtime)) == BEAM_WORLD_PENDING)
             if (!wait_tick(deadline)) return Error{ErrorCode::timeout, "reclamation deadline expired"};
-        if (status != LB_WORLD_OK) return world_error(status);
-        status = lb_reclamation_consume(impl_->runtime);
-        if (status != LB_WORLD_OK) return world_error(status);
+        if (status != BEAM_WORLD_OK) return world_error(status);
+        status = beam_reclamation_consume(impl_->runtime);
+        if (status != BEAM_WORLD_OK) return world_error(status);
         return std::nullopt;
     } catch (const std::bad_alloc&) { return Error{ErrorCode::limit, {}}; }
 }

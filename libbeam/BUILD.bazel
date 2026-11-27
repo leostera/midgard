@@ -639,7 +639,7 @@ genrule(
   name = "atom_definitions",
   srcs = ["//bazel:atom_upstream/erl_atom_table.c", "//bazel:atom_upstream/erl_atom_table.h", "//bazel:atom_upstream/erl_bif_table.h"],
   tools = ["//bazel:atom_generator"],
-  outs = ["generated/atoms/lb_atoms_generated.h", "generated/atoms/lb_atoms_generated.inc", "generated/atoms/lb_bif_ids_generated.h"],
+  outs = ["generated/atoms/beam_atoms_generated.h", "generated/atoms/beam_atoms_generated.inc", "generated/atoms/beam_bif_ids_generated.h"],
   cmd = "$(location //bazel:atom_generator) $(location //bazel:atom_upstream/erl_atom_table.c) $(location //bazel:atom_upstream/erl_atom_table.h) $(location //bazel:atom_upstream/erl_bif_table.h) $(RULEDIR)/generated/atoms",
 )
 
@@ -648,7 +648,7 @@ genrule(
   testonly = True,
   srcs = ["//bazel:atom_upstream_repeat/erl_atom_table.c", "//bazel:atom_upstream_repeat/erl_atom_table.h", "//bazel:atom_upstream_repeat/erl_bif_table.h"],
   tools = ["//bazel:atom_generator"],
-  outs = ["generated/repeat/atoms/lb_atoms_generated.h", "generated/repeat/atoms/lb_atoms_generated.inc", "generated/repeat/atoms/lb_bif_ids_generated.h"],
+  outs = ["generated/repeat/atoms/beam_atoms_generated.h", "generated/repeat/atoms/beam_atoms_generated.inc", "generated/repeat/atoms/beam_bif_ids_generated.h"],
   cmd = "$(location //bazel:atom_generator) $(location //bazel:atom_upstream_repeat/erl_atom_table.c) $(location //bazel:atom_upstream_repeat/erl_atom_table.h) $(location //bazel:atom_upstream_repeat/erl_bif_table.h) $(RULEDIR)/generated/repeat/atoms",
 )
 
@@ -4801,7 +4801,7 @@ cc_library(
     name = "core",
     linkstatic = True,
     srcs = glob(["core/*.c"]),
-    hdrs = glob(["core/*.h", "core/*.def"]) + [":atom_definitions", ":preloaded_definitions"] + ["generated/opcodes/lb_opcodes_generated.h", "generated/opcodes/lb_opcodes_generated.inc", "generated/opcodes/lb_transform_generated.inc", "generated/opcodes/lb_dispatch_generated.inc", "generated/opcodes/lb_dispatch_support.inc"],
+    hdrs = glob(["core/*.h", "core/*.def"]) + [":atom_definitions", ":preloaded_definitions"] + ["generated/opcodes/beam_opcodes_generated.h", "generated/opcodes/beam_opcodes_generated.inc", "generated/opcodes/beam_transform_generated.inc", "generated/opcodes/beam_dispatch_generated.inc", "generated/opcodes/beam_dispatch_support.inc"],
     includes = ["core", "generated/atoms", "generated/opcodes"],
     copts = ["-std=c11"],
     linkopts = ["-lz", "-lm", "-pthread"],
@@ -6083,7 +6083,7 @@ cc_test(
 cc_library(
   name = "core_list_tuple_test_main",
   srcs = ["tests/core_tuple_list_test.c"],
-  local_defines = ["LB_TEST_LIST_INPUT=1"],
+  local_defines = ["BEAM_TEST_LIST_INPUT=1"],
   copts = ["-std=c11"],
   deps = ["core"],
 )
@@ -8114,19 +8114,19 @@ cc_test(
 
 genrule(
   name = "opcode_definitions",
-  srcs = ["//bazel:opcode_upstream/beam_opcodes.c","//bazel:opcode_upstream/beam_opcodes.h","//bazel:opcode_upstream/beam_hot.h","//bazel:opcode_upstream/beam_warm.h","//bazel:opcode_upstream/beam_cold.h","//bazel:opcode_projection/lb_transform_generated.inc","core/dispatch.inc","core/dispatch_support.inc"],
+  srcs = ["//bazel:opcode_upstream/beam_opcodes.c","//bazel:opcode_upstream/beam_opcodes.h","//bazel:opcode_upstream/beam_hot.h","//bazel:opcode_upstream/beam_warm.h","//bazel:opcode_upstream/beam_cold.h","//bazel:opcode_projection/beam_transform_generated.inc","core/dispatch.inc","core/dispatch_support.inc"],
   tools = ["@libbeam_host//:perl"],
-  outs = ["generated/opcodes/lb_opcodes_generated.h","generated/opcodes/lb_opcodes_generated.inc","generated/opcodes/lb_transform_generated.inc","generated/opcodes/lb_dispatch_generated.inc","generated/opcodes/lb_dispatch_support.inc","generated/opcodes/outputs.json"],
-  cmd = "cp $(location //bazel:opcode_upstream/beam_opcodes.h) $(RULEDIR)/generated/opcodes/lb_opcodes_generated.h; { awk '/^const char tag_to_letter\\[\\] = \\{/,/^};/' $(location //bazel:opcode_upstream/beam_opcodes.c); awk '/^const OpEntry opc\\[\\] = \\{/,/^};/' $(location //bazel:opcode_upstream/beam_opcodes.c); awk '/^const GenOpEntry gen_opc\\[\\] = \\{/,/^};/' $(location //bazel:opcode_upstream/beam_opcodes.c); } > $(RULEDIR)/generated/opcodes/lb_opcodes_generated.inc; cp $(location //bazel:opcode_projection/lb_transform_generated.inc) $(RULEDIR)/generated/opcodes/lb_transform_generated.inc; cp $(location core/dispatch.inc) $(RULEDIR)/generated/opcodes/lb_dispatch_generated.inc; cp $(location core/dispatch_support.inc) $(RULEDIR)/generated/opcodes/lb_dispatch_support.inc; $(location @libbeam_host//:perl) -MDigest::SHA=sha256_hex -e 'print q({); my $$comma=q(); for my $$p (@ARGV) { open my $$f, q(<:raw), $$p or die $$!; local $$/; my $$bytes=<$$f>; (my $$name=$$p)=~s{.*/}{}; print $$comma, qq(\"$$name\":\"),sha256_hex($$bytes),q(\"); $$comma=q(,); } print qq(}\n);' $(location //bazel:opcode_upstream/beam_opcodes.c) $(location //bazel:opcode_upstream/beam_opcodes.h) $(location //bazel:opcode_upstream/beam_hot.h) $(location //bazel:opcode_upstream/beam_warm.h) $(location //bazel:opcode_upstream/beam_cold.h) > $(RULEDIR)/generated/opcodes/outputs.json",
+  outs = ["generated/opcodes/beam_opcodes_generated.h","generated/opcodes/beam_opcodes_generated.inc","generated/opcodes/beam_transform_generated.inc","generated/opcodes/beam_dispatch_generated.inc","generated/opcodes/beam_dispatch_support.inc","generated/opcodes/outputs.json"],
+  cmd = "cp $(location //bazel:opcode_upstream/beam_opcodes.h) $(RULEDIR)/generated/opcodes/beam_opcodes_generated.h; { awk '/^const char tag_to_letter\\[\\] = \\{/,/^};/' $(location //bazel:opcode_upstream/beam_opcodes.c); awk '/^const OpEntry opc\\[\\] = \\{/,/^};/' $(location //bazel:opcode_upstream/beam_opcodes.c); awk '/^const GenOpEntry gen_opc\\[\\] = \\{/,/^};/' $(location //bazel:opcode_upstream/beam_opcodes.c); } > $(RULEDIR)/generated/opcodes/beam_opcodes_generated.inc; cp $(location //bazel:opcode_projection/beam_transform_generated.inc) $(RULEDIR)/generated/opcodes/beam_transform_generated.inc; cp $(location core/dispatch.inc) $(RULEDIR)/generated/opcodes/beam_dispatch_generated.inc; cp $(location core/dispatch_support.inc) $(RULEDIR)/generated/opcodes/beam_dispatch_support.inc; $(location @libbeam_host//:perl) -MDigest::SHA=sha256_hex -e 'print q({); my $$comma=q(); for my $$p (@ARGV) { open my $$f, q(<:raw), $$p or die $$!; local $$/; my $$bytes=<$$f>; (my $$name=$$p)=~s{.*/}{}; print $$comma, qq(\"$$name\":\"),sha256_hex($$bytes),q(\"); $$comma=q(,); } print qq(}\n);' $(location //bazel:opcode_upstream/beam_opcodes.c) $(location //bazel:opcode_upstream/beam_opcodes.h) $(location //bazel:opcode_upstream/beam_hot.h) $(location //bazel:opcode_upstream/beam_warm.h) $(location //bazel:opcode_upstream/beam_cold.h) > $(RULEDIR)/generated/opcodes/outputs.json",
 )
 
 genrule(
   name = "opcode_definitions_repeat",
   testonly = True,
-  srcs = ["//bazel:opcode_upstream_repeat/beam_opcodes.c","//bazel:opcode_upstream_repeat/beam_opcodes.h","//bazel:opcode_upstream_repeat/beam_hot.h","//bazel:opcode_upstream_repeat/beam_warm.h","//bazel:opcode_upstream_repeat/beam_cold.h","//bazel:opcode_projection_repeat/lb_transform_generated.inc","core/dispatch.inc","core/dispatch_support.inc"],
+  srcs = ["//bazel:opcode_upstream_repeat/beam_opcodes.c","//bazel:opcode_upstream_repeat/beam_opcodes.h","//bazel:opcode_upstream_repeat/beam_hot.h","//bazel:opcode_upstream_repeat/beam_warm.h","//bazel:opcode_upstream_repeat/beam_cold.h","//bazel:opcode_projection_repeat/beam_transform_generated.inc","core/dispatch.inc","core/dispatch_support.inc"],
   tools = ["@libbeam_host//:perl"],
-  outs = ["generated/repeat/opcodes/lb_opcodes_generated.h","generated/repeat/opcodes/lb_opcodes_generated.inc","generated/repeat/opcodes/lb_transform_generated.inc","generated/repeat/opcodes/lb_dispatch_generated.inc","generated/repeat/opcodes/lb_dispatch_support.inc","generated/repeat/opcodes/outputs.json"],
-  cmd = "cp $(location //bazel:opcode_upstream_repeat/beam_opcodes.h) $(RULEDIR)/generated/repeat/opcodes/lb_opcodes_generated.h; { awk '/^const char tag_to_letter\\[\\] = \\{/,/^};/' $(location //bazel:opcode_upstream_repeat/beam_opcodes.c); awk '/^const OpEntry opc\\[\\] = \\{/,/^};/' $(location //bazel:opcode_upstream_repeat/beam_opcodes.c); awk '/^const GenOpEntry gen_opc\\[\\] = \\{/,/^};/' $(location //bazel:opcode_upstream_repeat/beam_opcodes.c); } > $(RULEDIR)/generated/repeat/opcodes/lb_opcodes_generated.inc; cp $(location //bazel:opcode_projection_repeat/lb_transform_generated.inc) $(RULEDIR)/generated/repeat/opcodes/lb_transform_generated.inc; cp $(location core/dispatch.inc) $(RULEDIR)/generated/repeat/opcodes/lb_dispatch_generated.inc; cp $(location core/dispatch_support.inc) $(RULEDIR)/generated/repeat/opcodes/lb_dispatch_support.inc; $(location @libbeam_host//:perl) -MDigest::SHA=sha256_hex -e 'print q({); my $$comma=q(); for my $$p (@ARGV) { open my $$f, q(<:raw), $$p or die $$!; local $$/; my $$bytes=<$$f>; (my $$name=$$p)=~s{.*/}{}; print $$comma, qq(\"$$name\":\"),sha256_hex($$bytes),q(\"); $$comma=q(,); } print qq(}\n);' $(location //bazel:opcode_upstream_repeat/beam_opcodes.c) $(location //bazel:opcode_upstream_repeat/beam_opcodes.h) $(location //bazel:opcode_upstream_repeat/beam_hot.h) $(location //bazel:opcode_upstream_repeat/beam_warm.h) $(location //bazel:opcode_upstream_repeat/beam_cold.h) > $(RULEDIR)/generated/repeat/opcodes/outputs.json",
+  outs = ["generated/repeat/opcodes/beam_opcodes_generated.h","generated/repeat/opcodes/beam_opcodes_generated.inc","generated/repeat/opcodes/beam_transform_generated.inc","generated/repeat/opcodes/beam_dispatch_generated.inc","generated/repeat/opcodes/beam_dispatch_support.inc","generated/repeat/opcodes/outputs.json"],
+  cmd = "cp $(location //bazel:opcode_upstream_repeat/beam_opcodes.h) $(RULEDIR)/generated/repeat/opcodes/beam_opcodes_generated.h; { awk '/^const char tag_to_letter\\[\\] = \\{/,/^};/' $(location //bazel:opcode_upstream_repeat/beam_opcodes.c); awk '/^const OpEntry opc\\[\\] = \\{/,/^};/' $(location //bazel:opcode_upstream_repeat/beam_opcodes.c); awk '/^const GenOpEntry gen_opc\\[\\] = \\{/,/^};/' $(location //bazel:opcode_upstream_repeat/beam_opcodes.c); } > $(RULEDIR)/generated/repeat/opcodes/beam_opcodes_generated.inc; cp $(location //bazel:opcode_projection_repeat/beam_transform_generated.inc) $(RULEDIR)/generated/repeat/opcodes/beam_transform_generated.inc; cp $(location core/dispatch.inc) $(RULEDIR)/generated/repeat/opcodes/beam_dispatch_generated.inc; cp $(location core/dispatch_support.inc) $(RULEDIR)/generated/repeat/opcodes/beam_dispatch_support.inc; $(location @libbeam_host//:perl) -MDigest::SHA=sha256_hex -e 'print q({); my $$comma=q(); for my $$p (@ARGV) { open my $$f, q(<:raw), $$p or die $$!; local $$/; my $$bytes=<$$f>; (my $$name=$$p)=~s{.*/}{}; print $$comma, qq(\"$$name\":\"),sha256_hex($$bytes),q(\"); $$comma=q(,); } print qq(}\n);' $(location //bazel:opcode_upstream_repeat/beam_opcodes.c) $(location //bazel:opcode_upstream_repeat/beam_opcodes.h) $(location //bazel:opcode_upstream_repeat/beam_hot.h) $(location //bazel:opcode_upstream_repeat/beam_warm.h) $(location //bazel:opcode_upstream_repeat/beam_cold.h) > $(RULEDIR)/generated/repeat/opcodes/outputs.json",
 )
 
 cc_library(
@@ -8171,7 +8171,7 @@ genrule(
   name = "preloaded_definitions",
   srcs = ["//bazel:preloaded_input"],
   tools = ["//bazel:preloaded_generator"],
-  outs = ["generated/atoms/lb_preloaded_generated.inc"],
+  outs = ["generated/atoms/beam_preloaded_generated.inc"],
   cmd = "$(location //bazel:preloaded_generator) embed $(location //bazel:preloaded_input) $@",
 )
 
@@ -8180,7 +8180,7 @@ genrule(
   testonly = True,
   srcs = ["//bazel:preloaded_repeat_input"],
   tools = ["//bazel:preloaded_generator"],
-  outs = ["generated/repeat/atoms/lb_preloaded_generated.inc"],
+  outs = ["generated/repeat/atoms/beam_preloaded_generated.inc"],
   cmd = "$(location //bazel:preloaded_generator) embed $(location //bazel:preloaded_repeat_input) $@",
 )
 
@@ -8333,7 +8333,7 @@ cc_binary(
   name = "representation_binary_reference",
   testonly = True,
   srcs = ["tests/representation/binary_probe.c"],
-  local_defines = ["LB_REFERENCE=1"],
+  local_defines = ["BEAM_REFERENCE=1"],
   copts = ["-std=c11"],
   deps = ["core", "representation_includes"],
 )
@@ -8360,7 +8360,7 @@ cc_binary(
   name = "representation_exception_reference",
   testonly = True,
   srcs = ["tests/representation/exception_probe.c"],
-  local_defines = ["LB_REFERENCE=1"],
+  local_defines = ["BEAM_REFERENCE=1"],
   copts = ["-std=c11"],
   deps = ["core", "representation_includes"],
 )
@@ -8378,7 +8378,7 @@ cc_binary(
   name = "representation_flatmap_reference",
   testonly = True,
   srcs = ["tests/representation/flatmap_probe.c"],
-  local_defines = ["LB_REFERENCE=1"],
+  local_defines = ["BEAM_REFERENCE=1"],
   copts = ["-std=c11"],
   deps = ["core", "representation_includes"],
 )
@@ -8411,7 +8411,7 @@ cc_binary(
   name = "representation_term_reference",
   testonly = True,
   srcs = ["tests/representation/term_probe.c"],
-  local_defines = ["LB_REFERENCE=1"],
+  local_defines = ["BEAM_REFERENCE=1"],
   copts = ["-std=c11"],
   deps = ["core", "representation_includes"],
 )

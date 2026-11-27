@@ -5,22 +5,22 @@
  * boundary synthesis. Operations live in the bounded prepared-program arena.
  */
 #include "beam_program_internal.h"
-#define REQUIRE(x) do { if (!(x)) return lb_pfail(p,LB_BEAM_BAD_FORMAT); } while (0)
-static LbBeamOp *new_op(LbBeamProgram *p)
+#define REQUIRE(x) do { if (!(x)) return beam_pfail(p,BEAM_BEAM_BAD_FORMAT); } while (0)
+static BeamBeamOp *new_op(BeamBeamProgram *p)
 {
-    LbBeamOp *op;
-    if(!p->free_ops && !lb_program_allocate_op_block(p,&p->free_ops)) return NULL;
+    BeamBeamOp *op;
+    if(!p->free_ops && !beam_program_allocate_op_block(p,&p->free_ops)) return NULL;
     op=p->free_ops; p->free_ops=op->next; op->next=NULL; op->a=op->def_args;
     return op;
 }
-static int integer(LbBeamProgram *p,LbTaggedNumber *value)
+static int integer(BeamBeamProgram *p,BeamTaggedNumber *value)
 {
     unsigned char *conv;
     size_t i,n=value->size;
     int negative;
     Eterm term;
     if(!n) return 1;
-    conv=lb_palloc(p,n,1); if(!conv) return 0;
+    conv=beam_palloc(p,n,1); if(!conv) return 0;
     for(i=0;i<n;++i) conv[n-i-1]=value->bytes[i];
     negative=!!(conv[n-1]&128);
     if(negative) {
@@ -31,39 +31,39 @@ static int integer(LbBeamProgram *p,LbTaggedNumber *value)
     if(!conv[n-1]) {
         --n; REQUIRE(n && conv[n-1]);
     }
-    if(!lb_pinteger(p,conv,n,negative,LB_ETF_LITERAL,&term) || !lb_pdynamic(p,term,&value->word)) return 0;
+    if(!beam_pinteger(p,conv,n,negative,BEAM_ETF_LITERAL,&term) || !beam_pdynamic(p,term,&value->word)) return 0;
     value->tag=TAG_q; value->size=0; return 1;
 }
-static int allocation_list(LbBeamProgram *p,LbBeamReader *r,Sint *result)
+static int allocation_list(BeamBeamProgram *p,BeamBeamReader *r,Sint *result)
 {
-    LbTaggedNumber count,kind,number;
+    BeamTaggedNumber count,kind,number;
     Sint sum=0,i;
     /* Selected upstream flat-64 layouts: ordinary word, FLOAT_SIZE_OBJECT,
      * ERL_FUN_SIZE and RECORD_INST_SIZE(0). This does not admit fun/record use. */
     static const Sint words[]={1,2,2,2};
-    REQUIRE(lb_reader_tagged(r,&count) && count.tag==TAG_u && !count.size && count.word<=4);
+    REQUIRE(beam_reader_tagged(r,&count) && count.tag==TAG_u && !count.size && count.word<=4);
     for(i=0;i<count.word;++i) {
-        REQUIRE(lb_reader_tagged(r,&kind) && kind.tag==TAG_u && !kind.size && kind.word<4);
-        REQUIRE(lb_reader_tagged(r,&number) && number.tag==TAG_u && !number.size && number.word<=INT32_MAX/3);
+        REQUIRE(beam_reader_tagged(r,&kind) && kind.tag==TAG_u && !kind.size && kind.word<4);
+        REQUIRE(beam_reader_tagged(r,&number) && number.tag==TAG_u && !number.size && number.word<=INT32_MAX/3);
         REQUIRE(sum<=INT32_MAX-words[kind.word]*number.word);
         sum+=words[kind.word]*number.word;
     }
     *result=sum; return 1;
 }
-static int read_op(LbBeamProgram *p,LbBeamReader *r,LbBeamOp **out)
+static int read_op(BeamBeamProgram *p,BeamBeamReader *r,BeamBeamOp **out)
 {
     unsigned opcode,i,arity;
-    LbBeamOp *op;
-    const LbBeamImageInfo *info=lb_beam_image_info(p->image);
+    BeamBeamOp *op;
+    const BeamBeamImageInfo *info=beam_beam_image_info(p->image);
     size_t offset=r->pos;
-    REQUIRE(lb_reader_u8(r,&opcode) && opcode>0 && opcode<=MAX_GENERIC_OPCODE && opcode<=info->max_opcode);
+    REQUIRE(beam_reader_u8(r,&opcode) && opcode>0 && opcode<=MAX_GENERIC_OPCODE && opcode<=info->max_opcode);
     arity=(unsigned)gen_opc[opcode].arity;
     REQUIRE(arity<=8 && gen_opc[opcode].name[0]);
     op=new_op(p); if(!op) return 0;
     op->op=opcode; op->arity=arity; op->offset=offset;
     for(i=0;i<arity;++i) {
-        LbTaggedNumber arg;
-        REQUIRE(lb_reader_tagged(r,&arg));
+        BeamTaggedNumber arg;
+        REQUIRE(beam_reader_tagged(r,&arg));
         switch(arg.tag) {
         case TAG_u: case TAG_o: break;
         case TAG_a:
@@ -80,38 +80,38 @@ static int read_op(LbBeamProgram *p,LbBeamReader *r,LbBeamOp **out)
         case TAG_x: case TAG_y: REQUIRE((Uint)arg.word<MAX_REG); break;
         case TAG_z:
             switch(arg.word) {
-            case 0: return lb_pfail(p,LB_BEAM_UNSUPPORTED); /* old inline float */
+            case 0: return beam_pfail(p,BEAM_BEAM_UNSUPPORTED); /* old inline float */
             case 1: {
-                LbTaggedNumber extra;
+                BeamTaggedNumber extra;
                 REQUIRE(i+1==arity && op->a==op->def_args);
-                REQUIRE(lb_reader_tagged(r,&extra) && extra.tag==TAG_u && !extra.size);
+                REQUIRE(beam_reader_tagged(r,&extra) && extra.tag==TAG_u && !extra.size);
                 /* Every extra operand consumes >= 1 byte, before any growth. */
                 REQUIRE((Uint)extra.word<=r->size-r->pos);
-                if((Uint)extra.word>65536-arity) return lb_pfail(p,LB_BEAM_LIMIT);
+                if((Uint)extra.word>65536-arity) return beam_pfail(p,BEAM_BEAM_LIMIT);
                 arity+=(unsigned)extra.word; op->arity=arity;
                 if(arity>8) {
-                    op->a=lb_palloc(p,arity,sizeof(*op->a)); if(!op->a) return 0;
+                    op->a=beam_palloc(p,arity,sizeof(*op->a)); if(!op->a) return 0;
                     memcpy(op->a,op->def_args,i*sizeof(*op->a));
                 }
                 arg.tag=TAG_u; arg.word=extra.word; break;
             }
             case 2: {
-                LbTaggedNumber index;
-                REQUIRE(lb_reader_tagged(r,&index) && index.tag==TAG_u && !index.size && (Uint)index.word<MAX_REG);
+                BeamTaggedNumber index;
+                REQUIRE(beam_reader_tagged(r,&index) && index.tag==TAG_u && !index.size && (Uint)index.word<MAX_REG);
                 arg.tag=TAG_l; arg.word=index.word; break;
             }
             case 3:
                 if(!allocation_list(p,r,&arg.word)) return 0;
                 arg.tag=TAG_u; break;
             case 4: {
-                LbTaggedNumber index;
-                REQUIRE(lb_reader_tagged(r,&index) && index.tag==TAG_u && !index.size && (Uint)index.word<p->literal_count);
+                BeamTaggedNumber index;
+                REQUIRE(beam_reader_tagged(r,&index) && index.tag==TAG_u && !index.size && (Uint)index.word<p->literal_count);
                 arg.tag=TAG_q; arg.word=index.word; break;
             }
             case 5: {
-                LbTaggedNumber index;
-                REQUIRE(lb_reader_tagged(r,&arg) && (arg.tag==TAG_x || arg.tag==TAG_y) && !arg.size && (Uint)arg.word<MAX_REG);
-                REQUIRE(lb_reader_tagged(r,&index) && index.tag==TAG_u && !index.size);
+                BeamTaggedNumber index;
+                REQUIRE(beam_reader_tagged(r,&arg) && (arg.tag==TAG_x || arg.tag==TAG_y) && !arg.size && (Uint)arg.word<MAX_REG);
+                REQUIRE(beam_reader_tagged(r,&index) && index.tag==TAG_u && !index.size);
                 if(!p->type_fallback) {
                     REQUIRE((Uint)index.word<p->type_count && (Uint)index.word<=INTPTR_MAX>>10);
                     arg.word|=index.word<<10;
@@ -124,37 +124,37 @@ static int read_op(LbBeamProgram *p,LbBeamReader *r,LbBeamOp **out)
         default: REQUIRE(0);
         }
         REQUIRE(!arg.size || arg.tag==TAG_o);
-        op->a[i]=(LbBeamArg){arg.tag,arg.word};
+        op->a[i]=(BeamBeamArg){arg.tag,arg.word};
     }
     *out=op; return 1;
 }
-static int atom_equal(LbBeamProgram *p,Sint a,Sint b)
+static int atom_equal(BeamBeamProgram *p,Sint a,Sint b)
 {
-    LbBeamBytes aa,bb;
-    if(lb_beam_image_atom(p->image,(uint32_t)a,&aa)!=LB_BEAM_OK ||
-       lb_beam_image_atom(p->image,(uint32_t)b,&bb)!=LB_BEAM_OK) return 0;
+    BeamBeamBytes aa,bb;
+    if(beam_beam_image_atom(p->image,(uint32_t)a,&aa)!=BEAM_BEAM_OK ||
+       beam_beam_image_atom(p->image,(uint32_t)b,&bb)!=BEAM_BEAM_OK) return 0;
     return aa.size==bb.size && !memcmp(aa.data,bb.data,aa.size);
 }
-static LbBeamOp *func_end(LbBeamProgram *p,LbBeamOp *function)
+static BeamBeamOp *func_end(BeamBeamProgram *p,BeamBeamOp *function)
 {
-    LbBeamOp *end=new_op(p); if(!end) return NULL;
+    BeamBeamOp *end=new_op(p); if(!end) return NULL;
     end->op=genop_int_func_end_2; end->arity=2; end->offset=function->offset;
-    end->a[0]=(LbBeamArg){TAG_f,function->a[0].val};
-    end->a[1]=(LbBeamArg){TAG_f,function->next->a[0].val};
+    end->a[0]=(BeamBeamArg){TAG_f,function->a[0].val};
+    end->a[1]=(BeamBeamArg){TAG_f,function->next->a[0].val};
     return end;
 }
-int lb_pdecode(LbBeamProgram *p)
+int beam_pdecode(BeamBeamProgram *p)
 {
-    const LbBeamImageInfo *info=lb_beam_image_info(p->image);
-    LbBeamReader r={info->code.data,info->code.size,0};
-    LbBeamOp *op, **tail=&p->ops, **cursor, *current=NULL;
-    LbBeamOp **labels, **entries;
+    const BeamBeamImageInfo *info=beam_beam_image_info(p->image);
+    BeamBeamReader r={info->code.data,info->code.size,0};
+    BeamBeamOp *op, **tail=&p->ops, **cursor, *current=NULL;
+    BeamBeamOp **labels, **entries;
     size_t functions=0,i;
     p->error.stage="operands";
-    if(info->max_opcode>MAX_GENERIC_OPCODE) return lb_pfail(p,LB_BEAM_UNSUPPORTED);
-    if(info->label_count>info->code.size) return lb_pfail(p,LB_BEAM_BAD_FORMAT);
-    labels=lb_palloc(p,info->label_count,sizeof(*labels));
-    entries=lb_palloc(p,info->label_count,sizeof(*entries));
+    if(info->max_opcode>MAX_GENERIC_OPCODE) return beam_pfail(p,BEAM_BEAM_UNSUPPORTED);
+    if(info->label_count>info->code.size) return beam_pfail(p,BEAM_BEAM_BAD_FORMAT);
+    labels=beam_palloc(p,info->label_count,sizeof(*labels));
+    entries=beam_palloc(p,info->label_count,sizeof(*entries));
     if(!labels || !entries) return 0;
     do {
         if(!read_op(p,&r,&op)) { p->error.offset=r.pos; return 0; }
@@ -170,7 +170,7 @@ int lb_pdecode(LbBeamProgram *p)
     p->error.stage="function boundaries";
     cursor=&p->ops;
     while((op=*cursor)) {
-        LbBeamOp *line=NULL,*mfa,*entry,*start,*end;
+        BeamBeamOp *line=NULL,*mfa,*entry,*start,*end;
         p->error.offset=op->offset;
         if(op->op==genop_label_1 && op->next) {
             mfa=op->next;
@@ -183,7 +183,7 @@ int lb_pdecode(LbBeamProgram *p)
                 REQUIRE(mfa->a[1].type==TAG_a && mfa->a[2].type==TAG_u && (Uint)mfa->a[2].val<=255);
                 start=new_op(p); if(!start) return 0;
                 start->op=genop_int_func_start_5; start->arity=5; start->offset=op->offset;
-                start->a[0]=op->a[0]; start->a[1]=line ? line->a[0] : (LbBeamArg){TAG_n,NIL};
+                start->a[0]=op->a[0]; start->a[1]=line ? line->a[0] : (BeamBeamArg){TAG_n,NIL};
                 memcpy(start->a+2,mfa->a,3*sizeof(*mfa->a)); start->next=entry;
                 if(current) {
                     end=func_end(p,current); if(!end) return 0;
@@ -207,11 +207,11 @@ int lb_pdecode(LbBeamProgram *p)
         for(i=0;i<op->arity;++i) if(op->a[i].type==TAG_f) REQUIRE(labels[op->a[i].val]);
     }
     for(i=0;i<info->export_count;++i) {
-        LbBeamExport exp; REQUIRE(lb_beam_image_export(p->image,(uint32_t)i,&exp)==LB_BEAM_OK);
+        BeamBeamExport exp; REQUIRE(beam_beam_image_export(p->image,(uint32_t)i,&exp)==BEAM_BEAM_OK);
         op=entries[exp.label]; REQUIRE(op && atom_equal(p,op->a[3].val,exp.atom) && op->a[4].val==exp.arity);
     }
     for(i=0;i<p->lambda_count;++i) {
-        LbBeamLambda *l=&p->lambdas[i]; op=entries[l->label];
+        BeamBeamLambda *l=&p->lambdas[i]; op=entries[l->label];
         REQUIRE(op && atom_equal(p,op->a[3].val,(Sint)l->function) && op->a[4].val==l->arity);
     }
     return 1;

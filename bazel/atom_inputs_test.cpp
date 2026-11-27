@@ -11,9 +11,9 @@
 // Numeric identities are not capabilities. Compile the generated immutable data
 // in this test without bringing in the runtime or granting any BIF binding.
 #define make_atom(index) static_cast<std::size_t>(index)
-#include "libbeam/generated/atoms/lb_atoms_generated.h"
-#include "libbeam/generated/atoms/lb_atoms_generated.inc"
-#include "libbeam/generated/atoms/lb_bif_ids_generated.h"
+#include "libbeam/generated/atoms/beam_atoms_generated.h"
+#include "libbeam/generated/atoms/beam_atoms_generated.inc"
+#include "libbeam/generated/atoms/beam_bif_ids_generated.h"
 
 namespace {
 std::string paths[9];
@@ -52,17 +52,17 @@ TEST(AtomInputs, IndependentGenerationRootsProduceIdenticalOutputs) {
     }
 }
 TEST(AtomInputs, RealGeneratedDataCompilesWithAppendOnlyOwnedIdentities) {
-    constexpr auto count = sizeof(lb_predefined_names) / sizeof(lb_predefined_names[0]);
+    constexpr auto count = sizeof(beam_predefined_names) / sizeof(beam_predefined_names[0]);
     ASSERT_GT(count, 3u);
-    EXPECT_EQ(lb_predefined_names[count - 1], nullptr);
+    EXPECT_EQ(beam_predefined_names[count - 1], nullptr);
     EXPECT_EQ(am_set_cookie, count - 4);
     EXPECT_EQ(am_load_module, count - 3);
     EXPECT_EQ(am_spawn_monitor, count - 2);
-    EXPECT_STREQ(lb_predefined_names[am_spawn_monitor], "spawn_monitor");
-    EXPECT_STREQ(lb_predefined_names[am_set_cookie], "set_cookie");
-    EXPECT_STREQ(lb_predefined_names[am_load_module], "load_module");
-    EXPECT_STREQ(lb_predefined_names[am_true], "true");
-    EXPECT_STREQ(lb_predefined_names[am_false], "false");
+    EXPECT_STREQ(beam_predefined_names[am_spawn_monitor], "spawn_monitor");
+    EXPECT_STREQ(beam_predefined_names[am_set_cookie], "set_cookie");
+    EXPECT_STREQ(beam_predefined_names[am_load_module], "load_module");
+    EXPECT_STREQ(beam_predefined_names[am_true], "true");
+    EXPECT_STREQ(beam_predefined_names[am_false], "false");
     EXPECT_LT(BIF_self_0, BIF_SIZE);
 }
 } // namespace

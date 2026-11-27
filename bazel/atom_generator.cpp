@@ -27,9 +27,9 @@ int main(int argc, char** argv) {
         const auto result = libbeam_build::project_atoms(read(argv[1]), read(argv[2]), read(argv[3]));
         const std::filesystem::path directory(argv[4]);
         std::filesystem::create_directories(directory);
-        write(directory / "lb_atoms_generated.inc", result.source);
-        write(directory / "lb_atoms_generated.h", result.header);
-        write(directory / "lb_bif_ids_generated.h", result.bif_ids);
+        write(directory / "beam_atoms_generated.inc", result.source);
+        write(directory / "beam_atoms_generated.h", result.header);
+        write(directory / "beam_bif_ids_generated.h", result.bif_ids);
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

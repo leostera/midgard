@@ -107,7 +107,7 @@ typedef uint64_t Uint64; typedef _Atomic Uint erts_refc_t;
         while (names >> native) {
             if (!(aliases >> alias)) throw std::logic_error("Missing descriptor alias");
             header += "#define " + alias + " " + native + '\n';
-            core_aliases += "#define " + alias + " LB_" + native + '\n';
+            core_aliases += "#define " + alias + " BEAM_" + native + '\n';
         }
         if (aliases >> alias) throw std::logic_error("Unexpected descriptor alias");
         write(output / "flatmap_reference.h", header);
@@ -116,22 +116,22 @@ typedef uint64_t Uint64; typedef _Atomic Uint erts_refc_t;
         std::string names_to_copy;
         for (const auto& [name, variants] : owned_exception) {
             (void)variants;
-            if (name.rfind("LB_", 0) == 0) names_to_copy += name.substr(3) + ' ';
+            if (name.rfind("BEAM_", 0) == 0) names_to_copy += name.substr(5) + ' ';
         }
         if (names_to_copy.empty()) throw std::logic_error("Missing exception definitions");
         write(output / "exception_reference.h", notice + "#include \"term.h\"\n" + macros(error, names_to_copy));
         std::string body = R"(#include <stdio.h>
 #include <inttypes.h>
-#ifdef LB_REFERENCE
+#ifdef BEAM_REFERENCE
 #define VALUE(name) name
 #else
-#define VALUE(name) LB_##name
+#define VALUE(name) BEAM_##name
 #endif
 int main(void) {
 )";
         for (const auto& [name, variants] : owned_exception) {
-            if (name.rfind("LB_", 0) == 0 && !variants.front().function_like) {
-                const auto native_name = name.substr(3);
+            if (name.rfind("BEAM_", 0) == 0 && !variants.front().function_like) {
+                const auto native_name = name.substr(5);
                 body += "printf(\"" + native_name + "=%\" PRIuPTR \"\\n\", (Uint)VALUE(" + native_name + "));\n";
             }
         }

@@ -42,7 +42,7 @@ enum CompactShapeKind {
     COMPACT_BITSTRING, COMPACT_APPEND_CONTEXT, COMPACT_COPYABLE_APPEND,
     COMPACT_LIST_OR_NIL, COMPACT_NIL, COMPACT_EXCEPTION_COMPONENT, COMPACT_ATOM
 };
-#define REQUIRE(test) do { if(!(test)) return LB_CODE_FORMAT; } while(0)
+#define REQUIRE(test) do { if(!(test)) return BEAM_CODE_FORMAT; } while(0)
 _Static_assert(MAX_ARITYVAL==ARITY_MASK,"Shape facts cover native tuple arities");
 typedef struct {
     uint64_t x[BITS],y[BITS];
@@ -135,7 +135,7 @@ static int root_source(LoaderState *st,const Flow *f,BeamOpArg arg)
     case TAG_a:return is_atom((Eterm)arg.val);
     case TAG_i:return IS_SSMALL(arg.val);
     case TAG_n:return 1;
-    case TAG_q:{ Eterm term; return lb_beam_program_literal(st->program,st->space->atoms,arg.val,&term)==LB_BEAM_OK; }
+    case TAG_q:{ Eterm term; return beam_beam_program_literal(st->program,st->space->atoms,arg.val,&term)==BEAM_BEAM_OK; }
     default:return 0;
     }
 }
@@ -147,13 +147,13 @@ static uint32_t shape(LoaderState *st,const Flow *f,BeamOpArg arg)
     if(arg.type==TAG_n) return NIL_SHAPE;
     if(arg.type==TAG_a) return ATOM_SHAPE;
     if(arg.type==TAG_i) return KNOWN_NON_TUPLE;
-    if(arg.type==TAG_q && lb_beam_program_literal(st->program,st->space->atoms,arg.val,&term)==LB_BEAM_OK) {
+    if(arg.type==TAG_q && beam_beam_program_literal(st->program,st->space->atoms,arg.val,&term)==BEAM_BEAM_OK) {
         if(is_tuple(term)) return TUPLE_SHAPE | (uint32_t)arityval(*tuple_val(term));
         if(is_atom(term)) return ATOM_SHAPE;
         if(term==NIL) return NIL_SHAPE;
         if(is_list(term)) return LIST_SHAPE;
-        if(lb_is_flatmap(term)) return MAP_SHAPE;
-        LbBitstringView view; if(lb_bitstring_view(term,&view)) return BITSTRING_SHAPE;
+        if(beam_is_flatmap(term)) return MAP_SHAPE;
+        BeamBitstringView view; if(beam_bitstring_view(term,&view)) return BITSTRING_SHAPE;
         return KNOWN_NON_TUPLE;
     }
     return 0;
@@ -165,10 +165,10 @@ static int bs_match_flags_valid(LoaderState *st,BeamOpArg flags)
     Eterm options;
     if(flags.type==TAG_n) return 1;
     if(flags.type!=TAG_q || flags.val<0 || (Uint)flags.val>=st->program->literal_count ||
-       lb_beam_program_literal(st->program,st->space->atoms,flags.val,&options)!=LB_BEAM_OK) return 0;
+       beam_beam_program_literal(st->program,st->space->atoms,flags.val,&options)!=BEAM_BEAM_OK) return 0;
     while(is_list(options)) {
-        LbBeamBytes name; Eterm option=CAR(list_val(options));
-        if(!is_atom(option) || lb_atoms_name(st->space->atoms,option,&name)!=LB_ATOM_OK) return 0;
+        BeamBeamBytes name; Eterm option=CAR(list_val(options));
+        if(!is_atom(option) || beam_atoms_name(st->space->atoms,option,&name)!=BEAM_ATOM_OK) return 0;
         if(!((name.size==6 && !memcmp(name.data,"signed",6)) ||
              (name.size==6 && !memcmp(name.data,"little",6)) ||
              (name.size==6 && !memcmp(name.data,"native",6)))) return 0;
@@ -181,7 +181,7 @@ static int bs_match_flags_nonempty(LoaderState *st,BeamOpArg flags)
     Eterm options;
     if(flags.type==TAG_n) return 0;
     if(flags.type!=TAG_q || flags.val<0 || (Uint)flags.val>=st->program->literal_count ||
-       lb_beam_program_literal(st->program,st->space->atoms,flags.val,&options)!=LB_BEAM_OK) return 0;
+       beam_beam_program_literal(st->program,st->space->atoms,flags.val,&options)!=BEAM_BEAM_OK) return 0;
     return !is_nil(options);
 }
 static int bs_match_empty_flags_valid(LoaderState *st,BeamOpArg flags)
@@ -189,7 +189,7 @@ static int bs_match_empty_flags_valid(LoaderState *st,BeamOpArg flags)
     Eterm options;
     if(flags.type==TAG_n) return 1;
     return flags.type==TAG_q && flags.val>=0 && (Uint)flags.val<st->program->literal_count &&
-        lb_beam_program_literal(st->program,st->space->atoms,flags.val,&options)==LB_BEAM_OK &&
+        beam_beam_program_literal(st->program,st->space->atoms,flags.val,&options)==BEAM_BEAM_OK &&
         is_nil(options);
 }
 static int match_context_source(Analysis *w,LoaderState *st,Flow *f,BeamOpArg arg,size_t function)
@@ -267,7 +267,7 @@ static uint32_t common_shape(uint32_t a,uint32_t b)
     if(definitely_non_tuple(a) && definitely_non_tuple(b)) return KNOWN_NON_TUPLE;
     return a==b?a:0;
 }
-static LbCodeStatus propagate(Analysis *w,size_t target,size_t function,const Flow *flow)
+static BeamCodeStatus propagate(Analysis *w,size_t target,size_t function,const Flow *flow)
 {
     Node *node; size_t r; int changed=0;
     REQUIRE(target<w->count && w->nodes[target].function==function);
@@ -293,7 +293,7 @@ static LbCodeStatus propagate(Analysis *w,size_t target,size_t function,const Fl
         flow=&terminal;
     }
     /* func_info is a terminal exception boundary, never normal argument reentry. */
-    if(node->op->op==genop_int_func_start_5) return LB_CODE_OK;
+    if(node->op->op==genop_int_func_start_5) return BEAM_CODE_OK;
     if(!node->reached) { node->in=*flow; node->reached=1; changed=1; }
     else {
         Flow *old=&node->in;
@@ -318,28 +318,28 @@ static LbCodeStatus propagate(Analysis *w,size_t target,size_t function,const Fl
         REQUIRE(w->pending<w->count);
         w->queue[w->tail]=target; w->tail=(w->tail+1)%w->count; ++w->pending; node->queued=1;
     }
-    return LB_CODE_OK;
+    return BEAM_CODE_OK;
 }
 static int label(const LoaderState *st,BeamOpArg arg)
 {
     return arg.type==TAG_f && arg.val>0 && (Uint)arg.val<st->label_count;
 }
-static LbCodeStatus select_arities(LoaderState *st,Analysis *w,size_t index,Flow *flow,BeamOp *op)
+static BeamCodeStatus select_arities(LoaderState *st,Analysis *w,size_t index,Flow *flow,BeamOp *op)
 {
-    BeamOpArg *a=op->a; size_t r,j; LbCodeStatus status;
+    BeamOpArg *a=op->a; size_t r,j; BeamCodeStatus status;
     REQUIRE(source(st,flow,a[0]) && label(st,a[1]));
     REQUIRE(a[2].type==TAG_u && a[2].val>=2 && !(a[2].val&1) && (Uint)a[2].val==op->arity-3);
-    if(a[2].val>512) return LB_CODE_LIMIT; /* finite proof/sort work, not a guest quota */
+    if(a[2].val>512) return BEAM_CODE_LIMIT; /* finite proof/sort work, not a guest quota */
     status=propagate(w,w->labels[a[1].val],w->nodes[index].function,flow);
-    if(status!=LB_CODE_OK) return status;
+    if(status!=BEAM_CODE_OK) return status;
     for(r=3;r<op->arity;r+=2) {
         REQUIRE(a[r].type==TAG_u && (Uint)a[r].val<=MAX_ARITYVAL && label(st,a[r+1]));
         for(j=3;j<r;j+=2) REQUIRE(a[r].val!=a[j].val);
         refine(flow,a[0],TUPLE_SHAPE|(uint32_t)a[r].val);
         status=propagate(w,w->labels[a[r+1].val],w->nodes[index].function,flow);
-        if(status!=LB_CODE_OK) return status;
+        if(status!=BEAM_CODE_OK) return status;
     }
-    return LB_CODE_OK;
+    return BEAM_CODE_OK;
 }
 static void forget_append_facts(Flow *f,int allow_copy_fallback)
 {
@@ -382,7 +382,7 @@ static void refine_tuple_copies(Flow *f,const Node *nodes,size_t index,BeamOpArg
         break;
     }
 }
-static LbCodeStatus binary_flow(LoaderState *st,Analysis *w,size_t function,Flow *f,Flow *failed,BeamOp *op)
+static BeamCodeStatus binary_flow(LoaderState *st,Analysis *w,size_t function,Flow *f,Flow *failed,BeamOp *op)
 {
     BeamOpArg *a=op->a; uint32_t result_shape=BITSTRING_SHAPE; int consuming;
     st->program->error.offset=op->offset;
@@ -409,7 +409,7 @@ static LbCodeStatus binary_flow(LoaderState *st,Analysis *w,size_t function,Flow
         case am_append:case am_private_append:REQUIRE(i==6);break;
         case am_binary:case am_integer:case am_float:case am_utf8:case am_utf16:case am_utf32:break;
         case am_string:continue; /* raw string offsets/sizes, checked by generator */
-        default:return LB_CODE_FORMAT;
+        default:return BEAM_CODE_FORMAT;
         }
         REQUIRE(source(st,f,s[4]) && source(st,f,s[5]));
         if(consuming && i>6) REQUIRE(!same_register(a[10],s[4]) && !same_register(a[10],s[5]));
@@ -439,7 +439,7 @@ static LbCodeStatus binary_flow(LoaderState *st,Analysis *w,size_t function,Flow
      * still in its initialized slot. Promise no heap credit on that edge. */
     *failed=*f; failed->heap=0;
     REQUIRE(destination(f,a[4],result_shape)); f->heap=(Uint)a[1].val;
-    return LB_CODE_OK;
+    return BEAM_CODE_OK;
 }
 static int native_always_raises(const BifEntry *native)
 {
@@ -582,12 +582,12 @@ static uint32_t setelement_result_shape(LoaderState *st,const Flow *flow,const N
     if((Uint)position>minimum) minimum=(Uint)position;
     return TUPLE_SHAPE|POSSIBLE_TUPLE_ARITY|minimum;
 }
-static int plain_bif_allowed(const LbEngine *engine,const BifEntry *native,size_t arity)
+static int plain_bif_allowed(const BeamEngine *engine,const BifEntry *native,size_t arity)
 {
     static const unsigned unary[]={BIF_is_function_1,BIF_map_size_1,BIF_is_integer_1,BIF_hd_1,BIF_tl_1,BIF_is_list_1,BIF_not_1,BIF_is_atom_1,BIF_is_binary_1,
-#define LB_TYPE_PREDICATE(name, predicate) BIF_##name##_1,
+#define BEAM_TYPE_PREDICATE(name, predicate) BIF_##name##_1,
 #include "type_predicates.def"
-#undef LB_TYPE_PREDICATE
+#undef BEAM_TYPE_PREDICATE
         BIF_tuple_size_1,BIF_node_1,BIF_splus_1,BIF_bit_size_1};
     static const unsigned binary[]={BIF_is_function_2,BIF_map_get_2,BIF_element_2,BIF_max_2,BIF_min_2,BIF_is_map_key_2,BIF_seq_2,BIF_seqeq_2,BIF_sneq_2,BIF_sneqeq_2,BIF_slt_2,BIF_sle_2,BIF_sgt_2,BIF_sge_2,BIF_and_2,BIF_or_2,BIF_xor_2,BIF_is_record_2};
     static const unsigned ternary[]={BIF_is_integer_3,BIF_is_record_3};
@@ -600,9 +600,9 @@ static int plain_bif_allowed(const LbEngine *engine,const BifEntry *native,size_
     for(size_t i=0;i<count;++i) if(native==&engine->bifs[ids[i]]) return 1;
     return 0;
 }
-static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
+static BeamCodeStatus verify_flow(LoaderState *st,Analysis *w)
 {
-    LbBeamProgram *p=st->program; BeamOp *op;
+    BeamBeamProgram *p=st->program; BeamOp *op;
     Node *nodes=w->nodes; size_t *labels=w->labels,n=w->count,i,function=0,steps=0;
     memset(nodes,0,n*sizeof(*nodes)); w->head=w->tail=w->pending=w->deferred_tuple_uses=w->deferred_context_uses=w->deferred_append_uses=0;
     for(i=0;i<st->label_count;++i) labels[i]=SIZE_MAX;
@@ -638,7 +638,7 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
         case genop_fconv_2:case genop_fmove_2:case genop_fload_2:case genop_fstore_2:case genop_fadd_4:case genop_fsub_4:case genop_i_fsub_3:case genop_fnegate_3:case genop_fmul_4:case genop_i_fmul_3:case genop_fdiv_4:case genop_i_fdiv_3:
         case genop_badmatch_1:case genop_badrecord_1:case genop_case_end_1:case genop_if_end_0:case genop_raw_raise_0:case genop_catch_2:case genop_try_2:case genop_raise_2:case genop_try_end_1:case genop_catch_end_1:
         case genop_try_case_1:case genop_try_case_end_1:case genop_build_stacktrace_0:break;
-        default:p->error.stage=gen_opc[op->op].name; return LB_CODE_UNSUPPORTED;
+        default:p->error.stage=gen_opc[op->op].name; return BEAM_CODE_UNSUPPORTED;
         }
         if(op->op!=genop_select_val_3 && op->op!=genop_bs_match_3 && op->op!=genop_put_tuple2_2 && op->op!=genop_update_record_5 && op->op!=genop_put_record_6 && op->op!=genop_init_yregs_1 && op->op!=genop_select_tuple_arity_3 && op->op!=genop_bs_create_bin_6 && op->op!=genop_make_fun3_3 &&
            op->op!=genop_new_map_3 && op->op!=genop_put_map_assoc_5 && op->op!=genop_put_map_exact_5 &&
@@ -683,7 +683,7 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
     }
     p->error.stage="lambda target admission";
     for(i=0;i<p->lambda_count;++i) {
-        const LbBeamLambda *lambda=&p->lambdas[i]; size_t target=labels[lambda->label];
+        const BeamBeamLambda *lambda=&p->lambdas[i]; size_t target=labels[lambda->label];
         REQUIRE(target>0 && target<n && nodes[target-1].op->op==genop_int_func_start_5);
         const BeamOp *header=nodes[target-1].op;
         REQUIRE(header->a[3].type==TAG_a && (Eterm)header->a[3].val==lambda->function);
@@ -694,10 +694,10 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
         size_t index=w->queue[w->head],next=index+1,alternate=SIZE_MAX,r,live,imp;
         Flow f=nodes[index].in,failed;
         const Flow *failure=&nodes[index].in;
-        BeamOpArg *a; LbCodeStatus status; uint32_t s,t;
+        BeamOpArg *a; BeamCodeStatus status; uint32_t s,t;
         int terminal=0;
         w->head=(w->head+1)%n; --w->pending; nodes[index].queued=0;
-        if(++steps>16777216) { p->error.stage="flow analysis step limit"; return LB_CODE_LIMIT; }
+        if(++steps>16777216) { p->error.stage="flow analysis step limit"; return BEAM_CODE_LIMIT; }
         op=nodes[index].op; a=op->a;
         p->error.stage=gen_opc[op->op].name; p->error.offset=op->offset;
         switch(op->op) {
@@ -707,12 +707,12 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
             REQUIRE(source(st,&f,a[0]) && float_register(a[1])); break;
         case genop_fmove_2:
             if(float_register(a[0])) {
-                if(f.heap<2) { p->error.stage="float store heap credit"; return LB_CODE_FORMAT; }
-                if(!destination(&f,a[1],0)) { p->error.stage="float store destination"; return LB_CODE_FORMAT; }
+                if(f.heap<2) { p->error.stage="float store heap credit"; return BEAM_CODE_FORMAT; }
+                if(!destination(&f,a[1],0)) { p->error.stage="float store destination"; return BEAM_CODE_FORMAT; }
                 f.heap-=2;
             } else {
-                if(!source(st,&f,a[0])) { p->error.stage="float load source"; return LB_CODE_FORMAT; }
-                if(!float_register(a[1])) { p->error.stage="float load destination"; return LB_CODE_FORMAT; }
+                if(!source(st,&f,a[0])) { p->error.stage="float load source"; return BEAM_CODE_FORMAT; }
+                if(!float_register(a[1])) { p->error.stage="float load destination"; return BEAM_CODE_FORMAT; }
             }
             break;
         case genop_fload_2:
@@ -773,7 +773,7 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
                     (a[2].type==TAG_n || source(st,&f,a[2])) &&
                     a[4].type==TAG_u && a[4].val>=0 && (Uint)a[4].val<MAX_REG &&
                     a[5].type==TAG_u && a[5].val>=0 &&
-                    !(a[5].val&1) && (Uint)a[5].val<=2*LB_FLATMAP_MAX_SIZE &&
+                    !(a[5].val&1) && (Uint)a[5].val<=2*BEAM_FLATMAP_MAX_SIZE &&
                     op->arity==6+(Uint)a[5].val);
             for(r=6;r<op->arity;r+=2) {
                 REQUIRE(a[r].type==TAG_a && root_source(st,&f,a[r+1]));
@@ -880,7 +880,7 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
                    native!=&st->space->engine->bifs[BIF_sminus_1] &&
                    native!=&st->space->engine->bifs[BIF_splus_1] &&
                    native!=&st->space->engine->bifs[BIF_bnot_1] &&
-                   native!=&st->space->engine->bifs[BIF_list_to_atom_1]) return LB_CODE_UNSUPPORTED;
+                   native!=&st->space->engine->bifs[BIF_list_to_atom_1]) return BEAM_CODE_UNSUPPORTED;
             } else if(native!=&st->space->engine->bifs[BIF_splus_2] &&
                       native!=&st->space->engine->bifs[BIF_sminus_2] &&
                       native!=&st->space->engine->bifs[BIF_stimes_2] &&
@@ -891,7 +891,7 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
                       native!=&st->space->engine->bifs[BIF_bxor_2] &&
                       native!=&st->space->engine->bifs[BIF_bsl_2] &&
                       native!=&st->space->engine->bifs[BIF_bsr_2] &&
-                      native!=&st->space->engine->bifs[BIF_div_2]) return LB_CODE_UNSUPPORTED;
+                      native!=&st->space->engine->bifs[BIF_div_2]) return BEAM_CODE_UNSUPPORTED;
             int match_size_context=arity==1 &&
                 (native==&st->space->engine->bifs[BIF_byte_size_1] ||
                  native==&st->space->engine->bifs[BIF_bit_size_1]) &&
@@ -913,7 +913,7 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
             live=(Uint)a[2].val;
             REQUIRE(live==p->lambdas[a[0].val].num_free && op->arity==3+live);
             for(r=0;r<live;++r) REQUIRE(source(st,&f,a[3+r]));
-            if(live) { REQUIRE(f.heap>=LB_FUN_WORDS+live); f.heap-=LB_FUN_WORDS+live; }
+            if(live) { REQUIRE(f.heap>=BEAM_FUN_WORDS+live); f.heap-=BEAM_FUN_WORDS+live; }
             REQUIRE(destination(&f,a[1],0)); break;
         case genop_bif1_4:case genop_bif2_5:case genop_bif3_6: {
             size_t arity=op->op==genop_bif1_4?1:op->op==genop_bif2_5?2:3;
@@ -923,7 +923,7 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
                 /* Compiler get/1 lowers to non-allocating dictionary lookup,
                  * not a guard. Never admit an exceptional guard edge. */
                 REQUIRE((a[0].type==TAG_p || a[0].type==TAG_f) && !a[0].val);
-            } else if(!plain_bif_allowed(st->space->engine,native,arity)) return LB_CODE_UNSUPPORTED;
+            } else if(!plain_bif_allowed(st->space->engine,native,arity)) return BEAM_CODE_UNSUPPORTED;
             for(r=0;r<arity;++r) REQUIRE(source(st,&f,a[2+r]));
             if(native==&st->space->engine->bifs[BIF_map_get_2]) refine(&f,a[3],MAP_SHAPE);
             if(arity==1 && (native==&st->space->engine->bifs[BIF_hd_1] ||
@@ -939,7 +939,7 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
             size_t size,live;
             REQUIRE(a[0].type==TAG_x || a[0].type==TAG_y);
             REQUIRE(a[1].type==TAG_u && (Uint)a[1].val<=MAX_REG);
-            REQUIRE(a[2].type==TAG_u && !(a[2].val&1) && (Uint)a[2].val<=2*LB_FLATMAP_MAX_SIZE);
+            REQUIRE(a[2].type==TAG_u && !(a[2].val&1) && (Uint)a[2].val<=2*BEAM_FLATMAP_MAX_SIZE);
             size=(Uint)a[2].val; live=(Uint)a[1].val;
             REQUIRE(op->arity==3+size && roots(&f,live)); trim_live(&f,live);
             for(r=3;r<op->arity;++r) REQUIRE(source(st,&f,a[r]));
@@ -953,7 +953,7 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
             p->error.stage="put_map_assoc destination and live count";
             REQUIRE((a[2].type==TAG_x || a[2].type==TAG_y) && a[3].type==TAG_u && (Uint)a[3].val<MAX_REG);
             p->error.stage="put_map_assoc update count type"; REQUIRE(a[4].type==TAG_u);
-            p->error.stage="put_map_assoc update count range"; REQUIRE(a[4].val>=0 && (Uint)a[4].val<=2*LB_MAP_MAX_FIELDS);
+            p->error.stage="put_map_assoc update count range"; REQUIRE(a[4].val>=0 && (Uint)a[4].val<=2*BEAM_MAP_MAX_FIELDS);
             p->error.stage="put_map_assoc update count parity"; REQUIRE(!(a[4].val&1));
             size=(Uint)a[4].val; live=(Uint)a[3].val;
             p->error.stage="put_map_assoc update roots";
@@ -968,7 +968,7 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
             REQUIRE(((a[0].type==TAG_f && label(st,a[0])) || (a[0].type==TAG_p && !a[0].val)) &&
                     source(st,&f,a[1]));
             REQUIRE((a[2].type==TAG_x || a[2].type==TAG_y) && a[3].type==TAG_u && (Uint)a[3].val<MAX_REG);
-            REQUIRE(a[4].type==TAG_u && !(a[4].val&1) && (Uint)a[4].val<=2*LB_FLATMAP_MAX_SIZE);
+            REQUIRE(a[4].type==TAG_u && !(a[4].val&1) && (Uint)a[4].val<=2*BEAM_FLATMAP_MAX_SIZE);
             size=(Uint)a[4].val; live=(Uint)a[3].val;
             REQUIRE(op->arity==5+size && roots(&f,live));
             for(r=5;r<op->arity;++r) REQUIRE(source(st,&f,a[r]));
@@ -996,7 +996,7 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
             if(base==4) REQUIRE(a[1].type==TAG_a || a[1].type==TAG_q);
             REQUIRE(source(st,&f,a[base-2]) && a[base-1].type==TAG_u &&
                     a[base-1].val>0 && !(a[base-1].val&1) &&
-                    (Uint)a[base-1].val<=2*LB_FLATMAP_MAX_SIZE &&
+                    (Uint)a[base-1].val<=2*BEAM_FLATMAP_MAX_SIZE &&
                     op->arity==base+(Uint)a[base-1].val);
             for(r=base;r<op->arity;r+=2)
                 REQUIRE(a[r].type==TAG_a && destination(&f,a[r+1],0));
@@ -1008,7 +1008,7 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
         case genop_get_map_elements_3: {
             size_t size;
             REQUIRE(label(st,a[0]) && source(st,&f,a[1]));
-            REQUIRE(a[2].type==TAG_u && !(a[2].val&1) && (Uint)a[2].val<=2*LB_FLATMAP_MAX_SIZE);
+            REQUIRE(a[2].type==TAG_u && !(a[2].val&1) && (Uint)a[2].val<=2*BEAM_FLATMAP_MAX_SIZE);
             size=(Uint)a[2].val; REQUIRE(op->arity==3+size);
             for(r=3;r<op->arity;r+=2) REQUIRE(source(st,&f,a[r]) && destination(&f,a[r+1],0));
             alternate=labels[a[0].val]; REQUIRE(alternate<n && nodes[alternate].function==nodes[index].function);
@@ -1017,7 +1017,7 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
         case genop_has_map_fields_3: {
             size_t count;
             REQUIRE(label(st,a[0]) && source(st,&f,a[1]));
-            REQUIRE(a[2].type==TAG_u && (Uint)a[2].val<=LB_FLATMAP_MAX_SIZE);
+            REQUIRE(a[2].type==TAG_u && (Uint)a[2].val<=BEAM_FLATMAP_MAX_SIZE);
             count=(Uint)a[2].val; REQUIRE(op->arity==3+count);
             for(r=3;r<op->arity;++r) REQUIRE(source(st,&f,a[r]));
             alternate=labels[a[0].val]; REQUIRE(alternate<n && nodes[alternate].function==nodes[index].function);
@@ -1035,7 +1035,7 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
         case genop_bif0_2:
             REQUIRE(a[0].type==TAG_u && (Uint)a[0].val<st->beam.imports.count);
             if(st->bif_imports[a[0].val]!=&st->space->engine->bifs[BIF_self_0] &&
-               st->bif_imports[a[0].val]!=&st->space->engine->bifs[BIF_node_0]) return LB_CODE_UNSUPPORTED;
+               st->bif_imports[a[0].val]!=&st->space->engine->bifs[BIF_node_0]) return BEAM_CODE_UNSUPPORTED;
             REQUIRE(destination(&f,a[1],0)); break; /* identity storage never moves the term heap */
         case genop_bs_match_string_4:
             REQUIRE(label(st,a[0]) && match_context_source(w,st,&f,a[1],nodes[index].function));
@@ -1245,7 +1245,7 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
                     REQUIRE(destination(&f,a[pos+3],BITSTRING_SHAPE));
                     context_overwritten|=same_register(a[pos+3],a[1]);
                     f.heap=0; pos+=4;
-                } else return LB_CODE_UNSUPPORTED; /* other complete generator paths have no execution authority */
+                } else return BEAM_CODE_UNSUPPORTED; /* other complete generator paths have no execution authority */
             }
             if(!context_overwritten) refine(&f,a[1],MATCH_CONTEXT_SHAPE);
             break;
@@ -1267,7 +1267,7 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
                         (context==0 || context==POSSIBLE_MATCH_CONTEXT) &&
                         (function_parameter(w,nodes[index].function,a[2]) || context==POSSIBLE_MATCH_CONTEXT)) {
                     context=POSSIBLE_MATCH_CONTEXT; ++w->deferred_context_uses;
-                } else return LB_CODE_FORMAT;
+                } else return BEAM_CODE_FORMAT;
                 REQUIRE(destination(&f,a[3],context));
                 break;
             }
@@ -1317,7 +1317,7 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
             REQUIRE(destination(&f,(BeamOpArg){TAG_x,0},APPEND_SHAPE)); f.heap=0; break;
         case genop_bs_create_bin_6:
             p->error.stage="binary construction flow proof";
-            status=binary_flow(st,w,nodes[index].function,&f,&failed,op); if(status!=LB_CODE_OK) return status;
+            status=binary_flow(st,w,nodes[index].function,&f,&failed,op); if(status!=BEAM_CODE_OK) return status;
             failure=&failed;
             if(a[0].type==TAG_p) REQUIRE(!a[0].val);
             else {
@@ -1386,12 +1386,12 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
                 for(size_t arg=0;arg<live && arg<MAX_REG;++arg) {
                     uint32_t fact=expanded_shape(f.xs[arg]);
                     if(fact==CONSUMED_VALUE) {
-                        p->error.stage="external call consumed argument"; return LB_CODE_FORMAT;
+                        p->error.stage="external call consumed argument"; return BEAM_CODE_FORMAT;
                     }
                     if(fact&MATCH_CONTEXT_FLAGS) {
                         p->error.stage=arg==0?"external call argument zero is match context":
                                                  "external call argument one is match context";
-                        return LB_CODE_UNSUPPORTED;
+                        return BEAM_CODE_UNSUPPORTED;
                     }
                 }
             }
@@ -1420,7 +1420,7 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
                              "match-context callsite proof argument beyond 7"):
                             (actual==0?"match-context callsite argument shape is unknown":
                              "match-context callsite argument has incompatible shape");
-                        return LB_CODE_FORMAT;
+                        return BEAM_CODE_FORMAT;
                     }
                     p->error.stage=stage;
                 }
@@ -1434,14 +1434,14 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
             }
             forget_append_facts(&f,!append_passed_to_call(&f,live));
             if(op->op==genop_call_2 || op->op==genop_call_ext_2) {
-                if(f.frame==NO_FRAME) { p->error.stage="call result frame absent"; return LB_CODE_FORMAT; }
+                if(f.frame==NO_FRAME) { p->error.stage="call result frame absent"; return BEAM_CODE_FORMAT; }
                 memset(f.x,0,sizeof(f.x)); memset(f.xs,0,sizeof(f.xs)); define(f.x,0); f.heap=0;
                 f.xs[0]=compact_shape(returned);
                 if(op->op==genop_call_ext_2) {
                     Export *entry=st->module_code->imports[imp];
                     Eterm monitored;
                     if(entry->owner && entry->info.mfa.module==am_erlang && live==1 &&
-                       lb_atoms_find(st->space->atoms,"spawn_monitor",13,&monitored)==LB_ATOM_OK && entry->info.mfa.function==monitored)
+                       beam_atoms_find(st->space->atoms,"spawn_monitor",13,&monitored)==BEAM_ATOM_OK && entry->info.mfa.function==monitored)
                         f.xs[0]=compact_shape(TUPLE_SHAPE|2); /* protected complete pinned wrapper, not a BIF alias */
                 }
             } else {
@@ -1471,20 +1471,20 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
                 else if(key.type==TAG_i) REQUIRE(IS_SSMALL(key.val));
                 else if(key.type==TAG_n) { /* nil is an exact selection key */ }
                 else if(key.type==TAG_q) {
-                    Eterm literal; REQUIRE(lb_beam_program_literal(st->program,st->space->atoms,key.val,&literal)==LB_BEAM_OK);
-                } else return LB_CODE_FORMAT;
+                    Eterm literal; REQUIRE(beam_beam_program_literal(st->program,st->space->atoms,key.val,&literal)==BEAM_BEAM_OK);
+                } else return BEAM_CODE_FORMAT;
                 p->error.stage="select_val label admission";
                 REQUIRE(label(st,a[pair+1]));
                 p->error.stage="select_val edge admission";
                 status=propagate(w,labels[a[pair+1].val],nodes[index].function,&f);
-                if(status!=LB_CODE_OK) return status;
+                if(status!=BEAM_CODE_OK) return status;
             }
             status=propagate(w,labels[a[1].val],nodes[index].function,&f);
-            if(status!=LB_CODE_OK) return status;
+            if(status!=BEAM_CODE_OK) return status;
             terminal=1; break;
         }
         case genop_select_tuple_arity_3:
-            status=select_arities(st,w,index,&f,op); if(status!=LB_CODE_OK) return status; terminal=1; break;
+            status=select_arities(st,w,index,&f,op); if(status!=BEAM_CODE_OK) return status; terminal=1; break;
         case genop_is_lt_3:case genop_is_ge_3:case genop_is_eq_3:case genop_is_ne_3:case genop_is_eq_exact_3:case genop_is_ne_exact_3:case genop_is_nil_2:case genop_is_pid_2:case genop_is_reference_2:case genop_is_atom_2:
         case genop_is_binary_2:case genop_is_list_2:case genop_is_integer_2:case genop_is_map_2:case genop_is_function_2:case genop_is_function2_3:
         case genop_is_float_2:case genop_is_number_2:case genop_is_port_2:case genop_is_boolean_2:case genop_is_bitstr_2:
@@ -1630,19 +1630,19 @@ static LbCodeStatus verify_flow(LoaderState *st,Analysis *w)
         case genop_badmatch_1:case genop_case_end_1:case genop_badrecord_1:
             REQUIRE(source(st,&f,a[0])); terminal=1;break;
         case genop_if_end_0:terminal=1;break;
-        default:return LB_CODE_FORMAT;
+        default:return BEAM_CODE_FORMAT;
         }
         if(terminal) continue;
         p->error.stage="control-flow successor proof";
-        status=propagate(w,next,nodes[index].function,&f); if(status!=LB_CODE_OK) return status;
+        status=propagate(w,next,nodes[index].function,&f); if(status!=BEAM_CODE_OK) return status;
         if(alternate!=SIZE_MAX) {
             /* Failed tests carry their incoming facts, never success refinements. */
             p->error.stage="control-flow failure-edge proof";
             status=propagate(w,alternate,nodes[index].function,failure);
-            if(status!=LB_CODE_OK) return status;
+            if(status!=BEAM_CODE_OK) return status;
         }
     }
-    return LB_CODE_OK;
+    return BEAM_CODE_OK;
 }
 static int parameter_restarts_match_depth(const Analysis *,size_t,size_t,unsigned);
 static int parameter_restarts_match(const Analysis *w,size_t function,size_t parameter)
@@ -1808,37 +1808,37 @@ static int update_return_shapes(Analysis *w)
     }
     return changed;
 }
-LbCodeStatus lb_verify_program(LoaderState *st)
+BeamCodeStatus beam_verify_program(LoaderState *st)
 {
     Analysis w={0}; BeamOp *op; size_t node_bytes,label_bytes,queue_bytes,functions,offsets_bytes,arities_bytes,starts_bytes;
     size_t returns_bytes,param_capacity,param_bytes,candidate_bytes,state_bytes,inferable_bytes,total=0; void *storage;
-    LbCodeStatus status;
+    BeamCodeStatus status;
     for(op=st->program->ops;op;op=op->next) {
         ++w.count;
         if(op->op==genop_int_func_start_5) {
             size_t arity;
             ++w.function_count;
-            if(op->a[4].type!=TAG_u || op->a[4].val<0 || (Uint)op->a[4].val>MAX_REG) return LB_CODE_FORMAT;
+            if(op->a[4].type!=TAG_u || op->a[4].val<0 || (Uint)op->a[4].val>MAX_REG) return BEAM_CODE_FORMAT;
             arity=(Uint)op->a[4].val;
-            if(!lb_size_add(w.parameter_count,arity,&w.parameter_count)) return LB_CODE_LIMIT;
+            if(!beam_size_add(w.parameter_count,arity,&w.parameter_count)) return BEAM_CODE_LIMIT;
         }
     }
     REQUIRE(w.count && w.function_count);
-    if(!lb_size_add(w.function_count,1,&functions)) return LB_CODE_LIMIT;
+    if(!beam_size_add(w.function_count,1,&functions)) return BEAM_CODE_LIMIT;
     param_capacity=w.parameter_count?w.parameter_count:1;
-    if(!lb_size_mul(w.count,sizeof(Node),&node_bytes) || !lb_size_mul(st->label_count,sizeof(size_t),&label_bytes) ||
-       !lb_size_mul(w.count,sizeof(size_t),&queue_bytes) || !lb_size_mul(functions,sizeof(size_t),&offsets_bytes) ||
-       !lb_size_mul(functions,sizeof(size_t),&arities_bytes) || !lb_size_mul(functions,sizeof(size_t),&starts_bytes) ||
-       !lb_size_mul(functions,sizeof(uint32_t),&returns_bytes) || !lb_size_mul(param_capacity,sizeof(uint32_t),&param_bytes) ||
-       !lb_size_mul(param_capacity,sizeof(uint32_t),&candidate_bytes) ||
-       !lb_size_mul(param_capacity,sizeof(uint8_t),&state_bytes) || !lb_size_mul(functions,sizeof(uint8_t),&inferable_bytes) ||
-       !lb_size_add(total,node_bytes,&total) || !lb_size_add(total,label_bytes,&total) ||
-       !lb_size_add(total,queue_bytes,&total) || !lb_size_add(total,offsets_bytes,&total) ||
-       !lb_size_add(total,arities_bytes,&total) || !lb_size_add(total,starts_bytes,&total) ||
-       !lb_size_add(total,returns_bytes,&total) || !lb_size_add(total,param_bytes,&total) ||
-       !lb_size_add(total,candidate_bytes,&total) || !lb_size_add(total,state_bytes,&total) ||
-       !lb_size_add(total,inferable_bytes,&total)) return LB_CODE_LIMIT;
-    if(lb_alloc_domain_allocate(st->space->domain,total,&storage)!=LB_ALLOC_OK) return LB_CODE_NO_MEMORY;
+    if(!beam_size_mul(w.count,sizeof(Node),&node_bytes) || !beam_size_mul(st->label_count,sizeof(size_t),&label_bytes) ||
+       !beam_size_mul(w.count,sizeof(size_t),&queue_bytes) || !beam_size_mul(functions,sizeof(size_t),&offsets_bytes) ||
+       !beam_size_mul(functions,sizeof(size_t),&arities_bytes) || !beam_size_mul(functions,sizeof(size_t),&starts_bytes) ||
+       !beam_size_mul(functions,sizeof(uint32_t),&returns_bytes) || !beam_size_mul(param_capacity,sizeof(uint32_t),&param_bytes) ||
+       !beam_size_mul(param_capacity,sizeof(uint32_t),&candidate_bytes) ||
+       !beam_size_mul(param_capacity,sizeof(uint8_t),&state_bytes) || !beam_size_mul(functions,sizeof(uint8_t),&inferable_bytes) ||
+       !beam_size_add(total,node_bytes,&total) || !beam_size_add(total,label_bytes,&total) ||
+       !beam_size_add(total,queue_bytes,&total) || !beam_size_add(total,offsets_bytes,&total) ||
+       !beam_size_add(total,arities_bytes,&total) || !beam_size_add(total,starts_bytes,&total) ||
+       !beam_size_add(total,returns_bytes,&total) || !beam_size_add(total,param_bytes,&total) ||
+       !beam_size_add(total,candidate_bytes,&total) || !beam_size_add(total,state_bytes,&total) ||
+       !beam_size_add(total,inferable_bytes,&total)) return BEAM_CODE_LIMIT;
+    if(beam_alloc_domain_allocate(st->space->domain,total,&storage)!=BEAM_ALLOC_OK) return BEAM_CODE_NO_MEMORY;
     memset(storage,0,total); w.nodes=storage;
     w.labels=(size_t *)((unsigned char *)storage+node_bytes); w.queue=w.labels+st->label_count;
     w.parameter_offsets=(size_t *)((unsigned char *)w.queue+queue_bytes);
@@ -1857,33 +1857,33 @@ LbCodeStatus lb_verify_program(LoaderState *st)
         parameter_offset+=(Uint)op->a[4].val;
     }
     status=verify_flow(st,&w);
-    if(status!=LB_CODE_OK && w.deferred_append_uses) {
+    if(status!=BEAM_CODE_OK && w.deferred_append_uses) {
         /* A provisional, non-writable result can fail an unrelated proof.
          * Recheck without deferral so invalid BEAMs retain the actual strict
          * refusal; neither result is allowed to admit code. */
-        LbCodeStatus provisional=status;
+        BeamCodeStatus provisional=status;
         w.defer_append_shapes=0;
-        LbCodeStatus strict=verify_flow(st,&w);
-        status=strict==LB_CODE_OK?provisional:strict;
+        BeamCodeStatus strict=verify_flow(st,&w);
+        status=strict==BEAM_CODE_OK?provisional:strict;
     }
-    if(status==LB_CODE_OK) {
+    if(status==BEAM_CODE_OK) {
         int had_deferred=w.deferred_tuple_uses!=0 || w.deferred_context_uses!=0 || w.deferred_append_uses!=0;
         int changed=update_return_shapes(&w)|update_parameter_shapes(st,&w);
-        for(size_t pass=0;status==LB_CODE_OK && had_deferred && changed && pass<64;++pass) {
+        for(size_t pass=0;status==BEAM_CODE_OK && had_deferred && changed && pass<64;++pass) {
             status=verify_flow(st,&w);
-            if(status==LB_CODE_OK) {
+            if(status==BEAM_CODE_OK) {
                 had_deferred|=w.deferred_tuple_uses!=0 || w.deferred_context_uses!=0 || w.deferred_append_uses!=0;
                 changed=update_return_shapes(&w)|update_parameter_shapes(st,&w);
             }
         }
-        if(status==LB_CODE_OK && had_deferred && changed) status=LB_CODE_UNSUPPORTED;
-        if(status==LB_CODE_OK && had_deferred) {
+        if(status==BEAM_CODE_OK && had_deferred && changed) status=BEAM_CODE_UNSUPPORTED;
+        if(status==BEAM_CODE_OK && had_deferred) {
             w.defer_tuple_shapes=w.defer_append_shapes=0;
             status=verify_flow(st,&w);
         }
     }
-    if(lb_alloc_domain_release(st->space->domain,storage)!=LB_ALLOC_OK) abort();
-    if(status==LB_CODE_OK) {
+    if(beam_alloc_domain_release(st->space->domain,storage)!=BEAM_ALLOC_OK) abort();
+    if(status==BEAM_CODE_OK) {
         /* Hints are not proofs. Native adjacency predicates assume canonical
          * register numbers: x1023 followed by hinted x0 must not become a
          * contiguous two-register write. Preserve hints in the image/program

@@ -5,29 +5,29 @@
  */
 #include "beam_program_internal.h"
 #include <stdlib.h>
-#define REQUIRE(x) do { if (!(x)) return lb_pfail(p,LB_BEAM_BAD_FORMAT); } while (0)
+#define REQUIRE(x) do { if (!(x)) return beam_pfail(p,BEAM_BEAM_BAD_FORMAT); } while (0)
 static int64_t signed64(const unsigned char *s) { Uint v=0; unsigned i; for(i=0;i<8;++i) v=(v<<8)|s[i]; return (int64_t)v; }
-static int record_atom(LbBeamProgram *p,LbTaggedNumber value,LbBeamBytes *name)
+static int record_atom(BeamBeamProgram *p,BeamTaggedNumber value,BeamBeamBytes *name)
 {
-    const LbBeamImageInfo *info=lb_beam_image_info(p->image);
+    const BeamBeamImageInfo *info=beam_beam_image_info(p->image);
     return value.tag==TAG_a && !value.size && value.word>0 &&
         (Uint)value.word<=info->atom_count &&
-        lb_beam_image_atom(p->image,(uint32_t)value.word,name)==LB_BEAM_OK;
+        beam_beam_image_atom(p->image,(uint32_t)value.word,name)==BEAM_BEAM_OK;
 }
 static int record_field_order(const void *left,const void *right)
 {
-    const LbRecordField *a=left,*b=right;
+    const BeamRecordField *a=left,*b=right;
     if(a->key!=b->key) return (a->key>b->key)-(a->key<b->key);
     return (a->declaration_order>b->declaration_order)-(a->declaration_order<b->declaration_order);
 }
-void lb_pbind_records(LbBeamProgram *p)
+void beam_pbind_records(BeamBeamProgram *p)
 {
     for(size_t i=0;i<p->record_count;++i) {
-        LbRecordDefinition *def=&p->records[i];
+        BeamRecordDefinition *def=&p->records[i];
         def->name=p->file_atoms[def->name];
         for(size_t j=0;j<def->field_count;++j) {
-            LbRecordField *field=&def->fields[j];
-            LbBeamArg *value=&field->default_value;
+            BeamRecordField *field=&def->fields[j];
+            BeamBeamArg *value=&field->default_value;
             field->key=p->file_atoms[field->key];
             switch(value->type) {
             case TAG_a: value->val=(Sint)p->file_atoms[value->val]; break;
@@ -42,78 +42,78 @@ void lb_pbind_records(LbBeamProgram *p)
         qsort(def->fields,def->field_count,sizeof(*def->fields),record_field_order);
     }
 }
-static int record_definitions(LbBeamProgram *p,LbBeamReader *r)
+static int record_definitions(BeamBeamProgram *p,BeamBeamReader *r)
 {
     size_t i,j,total=0;
     unsigned opcode;
-    LbTaggedNumber name,exported,list,key,value;
-    LbBeamBytes atom;
+    BeamTaggedNumber name,exported,list,key,value;
+    BeamBeamBytes atom;
     if(p->record_count) {
-        p->records=lb_palloc(p,p->record_count,sizeof(*p->records));
+        p->records=beam_palloc(p,p->record_count,sizeof(*p->records));
         if(!p->records) return 0;
     }
     for(i=0;i<p->record_count;++i) {
-        LbRecordDefinition *def=&p->records[i];
-        REQUIRE(lb_reader_u8(r,&opcode) && opcode==genop_call_last_3);
-        REQUIRE(lb_reader_tagged(r,&name) && record_atom(p,name,&atom));
+        BeamRecordDefinition *def=&p->records[i];
+        REQUIRE(beam_reader_u8(r,&opcode) && opcode==genop_call_last_3);
+        REQUIRE(beam_reader_tagged(r,&name) && record_atom(p,name,&atom));
         def->name=(uint32_t)name.word;
-        REQUIRE(lb_reader_tagged(r,&exported) && record_atom(p,exported,&atom));
+        REQUIRE(beam_reader_tagged(r,&exported) && record_atom(p,exported,&atom));
         if(atom.size==4 && !memcmp(atom.data,"true",4)) def->exported=1;
         else REQUIRE(atom.size==5 && !memcmp(atom.data,"false",5));
-        REQUIRE(lb_reader_tagged(r,&list) && list.tag==TAG_z && list.word==1 && !list.size);
-        REQUIRE(lb_reader_tagged(r,&list) && list.tag==TAG_u && !list.size &&
+        REQUIRE(beam_reader_tagged(r,&list) && list.tag==TAG_z && list.word==1 && !list.size);
+        REQUIRE(beam_reader_tagged(r,&list) && list.tag==TAG_u && !list.size &&
                 list.word>=0 && (Uint)list.word<=2*(p->record_field_count-total) &&
                 !(list.word&1) && (Uint)list.word/2<=(r->size-r->pos)/2);
         def->field_count=(size_t)list.word/2; total+=def->field_count;
         if(def->field_count) {
-            def->fields=lb_palloc(p,def->field_count,sizeof(*def->fields));
+            def->fields=beam_palloc(p,def->field_count,sizeof(*def->fields));
             if(!def->fields) return 0;
         }
         for(j=0;j<def->field_count;++j) {
-            REQUIRE(lb_reader_tagged(r,&key) && record_atom(p,key,&atom));
+            REQUIRE(beam_reader_tagged(r,&key) && record_atom(p,key,&atom));
             def->fields[j].key=(uint32_t)key.word;
             def->fields[j].declaration_order=j;
-            REQUIRE(lb_reader_tagged(r,&value) && !value.size);
+            REQUIRE(beam_reader_tagged(r,&value) && !value.size);
             if(value.tag==TAG_a) REQUIRE(record_atom(p,value,&atom));
             else REQUIRE(value.tag==TAG_n || value.tag==TAG_i || value.tag==TAG_u ||
                          (value.tag==TAG_q && value.word>=0 && (Uint)value.word<p->literal_count));
-            def->fields[j].default_value=(LbBeamArg){value.tag,value.word};
+            def->fields[j].default_value=(BeamBeamArg){value.tag,value.word};
         }
     }
     REQUIRE(total==p->record_field_count && r->pos==r->size);
     return 1;
 }
-int lb_pmetadata(LbBeamProgram *p)
+int beam_pmetadata(BeamBeamProgram *p)
 {
-    LbBeamBytes chunk;
-    LbBeamReader r;
-    const LbBeamImageInfo *info=lb_beam_image_info(p->image);
+    BeamBeamBytes chunk;
+    BeamBeamReader r;
+    const BeamBeamImageInfo *info=beam_beam_image_info(p->image);
     uint32_t version,count;
     size_t i;
     p->error.stage="native record header";
-    if(lb_beam_image_chunk(p->image,LB_BEAM_ID('R','e','c','s'),&chunk)==LB_BEAM_OK) {
-        r=(LbBeamReader){chunk.data,chunk.size,0};
+    if(beam_beam_image_chunk(p->image,BEAM_BEAM_ID('R','e','c','s'),&chunk)==BEAM_BEAM_OK) {
+        r=(BeamBeamReader){chunk.data,chunk.size,0};
         uint32_t fields;
-        REQUIRE(lb_reader_u32(&r,&version) && version==0 &&
-                lb_reader_u32(&r,&count) && lb_reader_u32(&r,&fields));
+        REQUIRE(beam_reader_u32(&r,&version) && version==0 &&
+                beam_reader_u32(&r,&count) && beam_reader_u32(&r,&fields));
         REQUIRE(count<=(r.size-r.pos)/4 && fields<=(r.size-r.pos)/2);
         p->record_count=count; p->record_field_count=fields;
         if(!record_definitions(p,&r)) return 0;
     }
     p->error.stage="types";
     p->type_fallback=1; p->type_count=1;
-    if(lb_beam_image_chunk(p->image,LB_BEAM_ID('T','y','p','e'),&chunk)==LB_BEAM_OK) {
-        r=(LbBeamReader){chunk.data,chunk.size,0};
-        REQUIRE(lb_reader_u32(&r,&version));
+    if(beam_beam_image_chunk(p->image,BEAM_BEAM_ID('T','y','p','e'),&chunk)==BEAM_BEAM_OK) {
+        r=(BeamBeamReader){chunk.data,chunk.size,0};
+        REQUIRE(beam_reader_u32(&r,&version));
         if(version==3 || version==4) {
-            REQUIRE(lb_reader_u32(&r,&count) && count>=1 && count<=(r.size-r.pos)/2);
-            p->types=lb_palloc(p,count,sizeof(*p->types)); if(!p->types) return 0;
+            REQUIRE(beam_reader_u32(&r,&count) && count>=1 && count<=(r.size-r.pos)/2);
+            p->types=beam_palloc(p,count,sizeof(*p->types)); if(!p->types) return 0;
             p->type_count=count; p->type_fallback=0;
             for(i=0;i<count;++i) {
                 const unsigned char *s;
                 unsigned bits, flags;
-                LbBeamType *t=&p->types[i];
-                REQUIRE(lb_reader_bytes(&r,2,&s)); bits=((unsigned)s[0]<<8)|s[1];
+                BeamBeamType *t=&p->types[i];
+                REQUIRE(beam_reader_bytes(&r,2,&s)); bits=((unsigned)s[0]<<8)|s[1];
                 if(version==3) {
                     unsigned upper=(bits>>8)&15;
                     if(upper==15) upper=31;
@@ -123,35 +123,35 @@ int lb_pmetadata(LbBeamProgram *p)
                 t->types=(uint16_t)(bits&0x1fff); t->flags=(uint16_t)flags;
                 t->min=MAX_SMALL+1; t->max=MIN_SMALL-1; t->unit=1;
                 if(flags&0x6000) REQUIRE(t->types&((1<<3)|(1<<5)));
-                if(flags&0x2000) { REQUIRE(lb_reader_bytes(&r,8,&s)); t->min=signed64(s); }
-                if(flags&0x4000) { REQUIRE(lb_reader_bytes(&r,8,&s)); t->max=signed64(s); }
-                if(flags&0x8000) { REQUIRE(t->types&(1<<1)); REQUIRE(lb_reader_bytes(&r,1,&s)); t->unit=(uint16_t)(s[0]+1); }
+                if(flags&0x2000) { REQUIRE(beam_reader_bytes(&r,8,&s)); t->min=signed64(s); }
+                if(flags&0x4000) { REQUIRE(beam_reader_bytes(&r,8,&s)); t->max=signed64(s); }
+                if(flags&0x8000) { REQUIRE(t->types&(1<<1)); REQUIRE(beam_reader_bytes(&r,1,&s)); t->unit=(uint16_t)(s[0]+1); }
             }
             REQUIRE(r.pos==r.size && p->types[0].types==0x1fff && p->types[0].min>p->types[0].max);
         }
     }
     if(p->type_fallback) {
-        p->types=lb_palloc(p,1,sizeof(*p->types)); if(!p->types) return 0;
-        *p->types=(LbBeamType){0x1fff,0,1,MAX_SMALL+1,MIN_SMALL-1};
+        p->types=beam_palloc(p,1,sizeof(*p->types)); if(!p->types) return 0;
+        *p->types=(BeamBeamType){0x1fff,0,1,MAX_SMALL+1,MIN_SMALL-1};
     }
     /* Line/Dbgi/Attr/CInf payloads stay opaque in the owned image. This is the
      * explicit no-line-info policy, not a fabricated runtime source location.
      * Unknown Type versions use the upstream ANY fallback. */
     p->error.stage="lambdas";
-    if(lb_beam_image_chunk(p->image,LB_BEAM_ID('F','u','n','T'),&chunk)==LB_BEAM_NOT_FOUND) return 1;
-    r=(LbBeamReader){chunk.data,chunk.size,0};
-    REQUIRE(lb_reader_u32(&r,&count) && count==(r.size-r.pos)/24 && (r.size-r.pos)%24==0);
-    if(count) { p->lambdas=lb_palloc(p,count,sizeof(*p->lambdas)); if(!p->lambdas) return 0; }
+    if(beam_beam_image_chunk(p->image,BEAM_BEAM_ID('F','u','n','T'),&chunk)==BEAM_BEAM_NOT_FOUND) return 1;
+    r=(BeamBeamReader){chunk.data,chunk.size,0};
+    REQUIRE(beam_reader_u32(&r,&count) && count==(r.size-r.pos)/24 && (r.size-r.pos)%24==0);
+    if(count) { p->lambdas=beam_palloc(p,count,sizeof(*p->lambdas)); if(!p->lambdas) return 0; }
     p->lambda_count=count;
     for(i=0;i<count;++i) {
-        LbBeamLambda *lambda=&p->lambdas[i]; uint32_t atom;
-        REQUIRE(lb_reader_u32(&r,&atom) && atom>0 && atom<=info->atom_count);
+        BeamBeamLambda *lambda=&p->lambdas[i]; uint32_t atom;
+        REQUIRE(beam_reader_u32(&r,&atom) && atom>0 && atom<=info->atom_count);
         lambda->function=atom; /* resolved at the final namespace commit */
-        REQUIRE(lb_reader_u32(&r,&lambda->arity) && lambda->arity<=255);
-        REQUIRE(lb_reader_u32(&r,&lambda->label) && lambda->label>0 && lambda->label<info->label_count);
-        REQUIRE(lb_reader_u32(&r,&lambda->index) && lambda->index<count);
-        REQUIRE(lb_reader_u32(&r,&lambda->num_free) && lambda->num_free<=lambda->arity);
-        REQUIRE(lb_reader_u32(&r,&lambda->old_uniq));
+        REQUIRE(beam_reader_u32(&r,&lambda->arity) && lambda->arity<=255);
+        REQUIRE(beam_reader_u32(&r,&lambda->label) && lambda->label>0 && lambda->label<info->label_count);
+        REQUIRE(beam_reader_u32(&r,&lambda->index) && lambda->index<count);
+        REQUIRE(beam_reader_u32(&r,&lambda->num_free) && lambda->num_free<=lambda->arity);
+        REQUIRE(beam_reader_u32(&r,&lambda->old_uniq));
     }
     return 1;
 }

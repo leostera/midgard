@@ -9,6 +9,6 @@
 /* Immediate native uncaught-error trace materialization, not catch/unwind.
  * Code pointers/MFAs are borrowed only during serialized capture and building.
  */
-void lb_trace_callsite(LbProcess *,const BeamInstr *from,const BeamInstr *to);
-LbProcessStatus lb_error_down_reason(LbProcess *,Eterm *out);
+void beam_trace_callsite(BeamProcess *,const BeamInstr *from,const BeamInstr *to);
+BeamProcessStatus beam_error_down_reason(BeamProcess *,Eterm *out);
 #endif

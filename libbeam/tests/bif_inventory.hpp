@@ -153,7 +153,7 @@ inline Json audit(const Path& root, const Path& request, const std::optional<Pat
         auto text = read_file(path);
         registered += "\n" + text;
         if (file == "type_predicates.def") {
-            const std::regex pattern(R"(^LB_TYPE_PREDICATE\((\w+),)", std::regex::multiline);
+            const std::regex pattern(R"(^BEAM_TYPE_PREDICATE\((\w+),)", std::regex::multiline);
             for (auto it = std::sregex_iterator(text.begin(), text.end(), pattern); it != std::sregex_iterator(); ++it)
                 predicate_symbols.insert((*it)[1].str() + "_1");
         }
@@ -188,7 +188,7 @@ inline Json audit(const Path& root, const Path& request, const std::optional<Pat
                 if (std::string_view("\\.^$|()[]{}*+?").find(c) != std::string_view::npos) escaped += '\\';
                 escaped += c;
             }
-            const std::regex binding("(?:\\{BIF_|LB_DENIAL\\(BIF_)" + escaped + R"(\s*,)");
+            const std::regex binding("(?:\\{BIF_|BEAM_DENIAL\\(BIF_)" + escaped + R"(\s*,)");
             row["native_id_in_engine_catalog"] = std::regex_search(registered, binding) || predicate_symbols.count(symbol);
         } else {
             row["native_declaration"] = nullptr;

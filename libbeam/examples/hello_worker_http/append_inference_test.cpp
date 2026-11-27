@@ -16,10 +16,10 @@
 #include <vector>
 
 namespace {
-#if defined(LB_CALLBACK_APPEND_FIXTURE)
+#if defined(BEAM_CALLBACK_APPEND_FIXTURE)
 constexpr char module_name[] = "callback_append_slice";
 constexpr char function_name[] = "run";
-#elif defined(LB_REMOTE_APPEND_FIXTURE)
+#elif defined(BEAM_REMOTE_APPEND_FIXTURE)
 constexpr char module_name[] = "remote_append_slice";
 constexpr char function_name[] = "run";
 #else

@@ -2,15 +2,15 @@
  * Copyright 2026 Leandro Ostera <leandro@ostera.io>
  * Native probe retained from the representation checker, now built by Bazel.
  */
-#ifdef LB_REFERENCE
+#ifdef BEAM_REFERENCE
 #include "flatmap_reference.h"
 #else
 #include "flatmap.h"
 #include "binary_error.h"
 #include "flatmap_core_aliases.h"
-typedef LbFlatMap M;
-#define WORDS LB_MAP3_WORDS
-#define BUILD lb_map3
+typedef BeamFlatMap M;
+#define WORDS BEAM_MAP3_WORDS
+#define BUILD beam_map3
 
 #endif
 

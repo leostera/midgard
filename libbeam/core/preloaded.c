@@ -4,13 +4,13 @@
  * Ordinary compiler-produced pinned erlang.erl wrapper dependency.
  */
 #include "code_internal.h"
-#include "lb_preloaded_generated.inc"
-LbCodeStatus lb_code_preload(LbCodeSpace *space)
+#include "beam_preloaded_generated.inc"
+BeamCodeStatus beam_code_preload(BeamCodeSpace *space)
 {
-    if(!space || space->preloading || space->modules) return LB_CODE_INVALID;
-    LbCodeModule *module; LbBeamError error;
+    if(!space || space->preloading || space->modules) return BEAM_CODE_INVALID;
+    BeamCodeModule *module; BeamBeamError error;
     space->preloading=1;
-    LbCodeStatus status=lb_code_load(space,lb_preloaded_erlang,sizeof(lb_preloaded_erlang),&module,&error);
+    BeamCodeStatus status=beam_code_load(space,beam_preloaded_erlang,sizeof(beam_preloaded_erlang),&module,&error);
     space->preloading=0;
     return status;
 }

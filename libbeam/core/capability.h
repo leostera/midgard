@@ -6,20 +6,20 @@
 /* Only explicitly reviewed unavailable capabilities use this outcome. Unknown
  * imports/instructions and ordinary missing implementations remain refusals. */
 typedef enum {
-    LB_CAPABILITY_CODE_LOADING,
-    LB_CAPABILITY_NATIVE_LIBRARY,
-    LB_CAPABILITY_HOST_OUTPUT,
-    LB_CAPABILITY_HOST_CONTROL,
-    LB_CAPABILITY_HOST_PORT,
-    LB_CAPABILITY_DISTRIBUTION
-} LbCapability;
+    BEAM_CAPABILITY_CODE_LOADING,
+    BEAM_CAPABILITY_NATIVE_LIBRARY,
+    BEAM_CAPABILITY_HOST_OUTPUT,
+    BEAM_CAPABILITY_HOST_CONTROL,
+    BEAM_CAPABILITY_HOST_PORT,
+    BEAM_CAPABILITY_DISTRIBUTION
+} BeamCapability;
 /* Descriptors and all strings have static storage duration. Never point into
  * guest atoms, heaps, code arenas or arguments. This survives World teardown
  * without allocation, interning, GC roots or code leases. */
 typedef struct {
-    LbCapability capability;
+    BeamCapability capability;
     const char *module,*function;
     unsigned arity;
     const char *message; /* bounded compile-time MFA/capability diagnostic */
-} LbCapabilityFailure;
+} BeamCapabilityFailure;
 #endif

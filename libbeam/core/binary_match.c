@@ -6,29 +6,29 @@
 #include "process_internal.h"
 #include "binary_match.h"
 #include <string.h>
-LbSubBits *lb_bs_start_match(LbProcess *p,Eterm value)
+BeamSubBits *beam_bs_start_match(BeamProcess *p,Eterm value)
 {
     /* Whole native start-match dispatch reserves and reloads before entry.
      * Pinning is infallible: revoke a writable backing before borrowing base. */
-    if(!lb_bitstring_pin(value)) abort();
-    LbBitstringView view;
-    if(!lb_bitstring_view(value,&view)) abort();
+    if(!beam_bitstring_pin(value)) abort();
+    BeamBitstringView view;
+    if(!beam_bitstring_view(value,&view)) abort();
     Eterm orig=value;
-    if(*boxed_val(value)==LB_HEADER_SUB_BITS) orig=((LbSubBits *)boxed_val(value))->orig;
-    LbSubBits *sub=(LbSubBits *)p->htop; p->htop+=LB_SUB_BITS_WORDS;
-    sub->thing_word=LB_HEADER_SUB_BITS;
-    sub->base_flags=(Uint)view.data|LB_SUB_MUTABLE;
+    if(*boxed_val(value)==BEAM_HEADER_SUB_BITS) orig=((BeamSubBits *)boxed_val(value))->orig;
+    BeamSubBits *sub=(BeamSubBits *)p->htop; p->htop+=BEAM_SUB_BITS_WORDS;
+    sub->thing_word=BEAM_HEADER_SUB_BITS;
+    sub->base_flags=(Uint)view.data|BEAM_SUB_MUTABLE;
     sub->start=view.bit_offset; sub->end=view.bit_offset+view.bit_size;
     sub->orig=orig;
     return sub;
 }
 
-int lb_bs_match_string(LbSubBits *sub,const unsigned char *literal,size_t bits)
+int beam_bs_match_string(BeamSubBits *sub,const unsigned char *literal,size_t bits)
 {
-    if(!sub || !lb_is_match_context(sub) || sub->start>sub->end ||
+    if(!sub || !beam_is_match_context(sub) || sub->start>sub->end ||
        (bits && !literal)) return -1;
     if(bits>sub->end-sub->start) return 0;
-    const unsigned char *base=(const unsigned char *)(sub->base_flags&~(Uint)LB_SUB_WRITABLE);
+    const unsigned char *base=(const unsigned char *)(sub->base_flags&~(Uint)BEAM_SUB_WRITABLE);
     size_t offset=sub->start,whole=bits/8,tail=bits&7;
     if(!base) return -1;
     if(!(offset&7)) {

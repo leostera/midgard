@@ -47,14 +47,14 @@ typedef enum { HASH_TERM, HASH_MAP_NODE, HASH_PAIR_END, HASH_MAP_END,
                HASH_PHASH_TUPLE_END, HASH_PHASH_LIST_END } HashKind;
 typedef struct { HashKind kind; Eterm term; uint32_t hash,pairs; } HashFrame;
 typedef struct {
-    LbProcess *process;
+    BeamProcess *process;
     HashFrame local[64],*frames;
     size_t count,capacity;
 } HashStack;
 static int charge(HashStack *s,uint64_t amount)
 {
-    if(!lb_work_domain_charge(s->process->entry_module->space->domain,amount)) {
-        s->process->status=LB_PROCESS_WORK_LIMIT; return 0;
+    if(!beam_work_domain_charge(s->process->entry_module->space->domain,amount)) {
+        s->process->status=BEAM_PROCESS_WORK_LIMIT; return 0;
     }
     s->process->last_native_cost+=amount; return 1;
 }
@@ -63,19 +63,19 @@ static int push(HashStack *s,HashFrame frame)
     if(!charge(s,1)) return 0;
     if(s->count==s->capacity) {
         size_t capacity,bytes; void *memory;
-        if(!lb_size_add(s->capacity,s->capacity,&capacity) || !lb_size_mul(capacity,sizeof(HashFrame),&bytes)) {
-            s->process->status=LB_PROCESS_LIMIT; return 0;
+        if(!beam_size_add(s->capacity,s->capacity,&capacity) || !beam_size_mul(capacity,sizeof(HashFrame),&bytes)) {
+            s->process->status=BEAM_PROCESS_LIMIT; return 0;
         }
         if(!charge(s,s->count)) return 0;
-        LbAllocDomain *domain=s->process->entry_module->space->domain;
-        LbAllocStatus status=lb_alloc_domain_allocate(domain,bytes,&memory);
-        if(status!=LB_ALLOC_OK) {
-            s->process->status=status==LB_ALLOC_WORK_LIMIT?LB_PROCESS_WORK_LIMIT:
-                status==LB_ALLOC_NO_MEMORY?LB_PROCESS_NO_MEMORY:LB_PROCESS_LIMIT;
+        BeamAllocDomain *domain=s->process->entry_module->space->domain;
+        BeamAllocStatus status=beam_alloc_domain_allocate(domain,bytes,&memory);
+        if(status!=BEAM_ALLOC_OK) {
+            s->process->status=status==BEAM_ALLOC_WORK_LIMIT?BEAM_PROCESS_WORK_LIMIT:
+                status==BEAM_ALLOC_NO_MEMORY?BEAM_PROCESS_NO_MEMORY:BEAM_PROCESS_LIMIT;
             return 0;
         }
         memcpy(memory,s->frames,s->count*sizeof(HashFrame));
-        if(s->frames!=s->local) lb_release(domain,s->frames);
+        if(s->frames!=s->local) beam_release(domain,s->frames);
         s->frames=memory; s->capacity=capacity;
     }
     s->frames[s->count++]=frame; return 1;
@@ -86,21 +86,21 @@ static int push_pair(HashStack *s,Eterm key,Eterm value)
 {
     return push(s,(HashFrame){.kind=HASH_PAIR_END}) && push_term(s,value) && push_term(s,key);
 }
-static uint32_t atom_hash(LbProcess *p,Eterm atom)
+static uint32_t atom_hash(BeamProcess *p,Eterm atom)
 {
     uint32_t hash;
-    if(lb_atoms_hash(p->entry_module->space->atoms,atom,&hash)!=LB_ATOM_OK) abort();
+    if(beam_atoms_hash(p->entry_module->space->atoms,atom,&hash)!=BEAM_ATOM_OK) abort();
     return hash;
 }
 /* Read exactly the requested bits, including a partial final byte. Never read
  * past a backing allocation when an unaligned view ends on a byte boundary. */
-static uint32_t bits(const LbBitstringView *v,size_t position,unsigned count)
+static uint32_t bits(const BeamBitstringView *v,size_t position,unsigned count)
 {
     uint32_t result=0; size_t start=v->bit_offset+position;
     for(unsigned i=0;i<count;++i) result=(result<<1)|((v->data[(start+i)/8]>>(7-(start+i)%8))&1u);
     return result;
 }
-static uint32_t binary_hash(const LbBitstringView *v,uint32_t hash)
+static uint32_t binary_hash(const BeamBitstringView *v,uint32_t hash)
 {
     uint32_t length=(uint32_t)(v->bit_size/8),a=H,b=H,c=H*13u+hash;
     unsigned tail=(unsigned)(v->bit_size%8); size_t position=0;
@@ -127,7 +127,7 @@ static uint32_t binary_hash(const LbBitstringView *v,uint32_t hash)
 }
 static int hash_term(HashStack *s,Eterm input,uint32_t *out)
 {
-    uint32_t hash=0,pairs=0; LbProcess *p=s->process;
+    uint32_t hash=0,pairs=0; BeamProcess *p=s->process;
     if(!push_term(s,input)) return 0;
     while(s->count) {
         HashFrame frame=s->frames[--s->count]; Eterm term=frame.term;
@@ -142,7 +142,7 @@ static int hash_term(HashStack *s,Eterm input,uint32_t *out)
                 for(size_t i=1;i<=arityval(tuple[0]);++i)
                     if(!push(s,(HashFrame){.kind=HASH_MAP_NODE,.term=tuple[i]})) return 0;
             } else {
-                Eterm *node=boxed_val(term); size_t offset=lb_map_object_child_offset(node),count=lb_map_object_child_count(node);
+                Eterm *node=boxed_val(term); size_t offset=beam_map_object_child_offset(node),count=beam_map_object_child_count(node);
                 for(size_t i=0;i<count;++i)
                     if(!push(s,(HashFrame){.kind=HASH_MAP_NODE,.term=node[offset+i]})) return 0;
             }
@@ -178,15 +178,15 @@ static int hash_term(HashStack *s,Eterm input,uint32_t *out)
             hash=hash_words(hash,(uint32_t)count,0,9);
             for(size_t i=count;i;i--) if(!push_term(s,tuple[i])) return 0;
         } else if(is_record(term)) {
-            const LbRecordTermDefinition *def=lb_record_term_definition(term);
-            const LbRecordTermInstance *record=lb_record_instance(term);
-            size_t count=lb_record_term_field_count(term);
-            if(!def || !is_small(def->hash)) { p->status=LB_PROCESS_REFUSED; return 0; }
+            const BeamRecordTermDefinition *def=beam_record_term_definition(term);
+            const BeamRecordTermInstance *record=beam_record_instance(term);
+            size_t count=beam_record_term_field_count(term);
+            if(!def || !is_small(def->hash)) { p->status=BEAM_PROCESS_REFUSED; return 0; }
             hash=hash_words(hash,(uint32_t)count,(uint32_t)signed_val(def->hash),23);
             for(size_t i=count;i;i--) if(!push_term(s,record->values[i-1])) return 0;
-        } else if(lb_is_big(term)) {
+        } else if(beam_is_big(term)) {
             Eterm *big=boxed_val(term); uint32_t constant=(big[0]&_TAG_HEADER_MASK)==NEG_BIG_SUBTAG?10:11;
-            for(size_t i=1;i<=lb_big_size(term);++i) {
+            for(size_t i=1;i<=beam_big_size(term);++i) {
                 if(!charge(s,1)) return 0;
                 hash=hash_words(hash,(uint32_t)big[i],(uint32_t)(big[i]>>32),constant);
             }
@@ -198,29 +198,29 @@ static int hash_term(HashStack *s,Eterm input,uint32_t *out)
             if(count) {
                 if(!push(s,(HashFrame){.kind=HASH_MAP_END,.hash=hash,.pairs=pairs})) return 0;
                 hash=0; pairs=0;
-                if(lb_is_flatmap(term)) {
+                if(beam_is_flatmap(term)) {
                     Eterm *keys=tuple_val(map[2]);
                     for(size_t i=0;i<count;++i) if(!push_pair(s,keys[i+1],map[i+3])) return 0;
                 } else if(!push(s,(HashFrame){.kind=HASH_MAP_NODE,.term=term})) return 0;
             }
         } else {
-            LbBitstringView view; const LbFun *fun; const LbOrdinaryRef *ref;
-            if(lb_bitstring_view(term,&view)) {
+            BeamBitstringView view; const BeamFun *fun; const BeamOrdinaryRef *ref;
+            if(beam_bitstring_view(term,&view)) {
                 if(!charge(s,(uint32_t)(view.bit_size/8)+UINT64_C(1))) return 0;
                 hash=binary_hash(&view,hash);
-            } else if((fun=lb_fun(term))) {
-                if(lb_fun_is_external(fun)) {
-                    const LbMFA *mfa=&fun->entry.exp->info.mfa;
+            } else if((fun=beam_fun(term))) {
+                if(beam_fun_is_external(fun)) {
+                    const BeamMFA *mfa=&fun->entry.exp->info.mfa;
                     hash=hash_words(hash,mfa->arity,atom_hash(p,mfa->module),1);
                     hash=hash_words(hash,atom_hash(p,mfa->function),0,14);
                 } else {
-                    const LbFunEntry *entry=fun->entry.fun; size_t count=lb_fun_free(fun);
+                    const BeamFunEntry *entry=fun->entry.fun; size_t count=beam_fun_free(fun);
                     hash=hash_words(hash,(uint32_t)count,atom_hash(p,entry->module),1);
                     hash=hash_words(hash,(uint32_t)entry->index,(uint32_t)entry->old_uniq,1);
                     for(size_t i=count;i;i--) if(!push_term(s,fun->env[i-1])) return 0;
                 }
-            } else if((ref=lb_reference(term))) hash=hash_words(hash,ref->num[0],0,7);
-            else { p->status=LB_PROCESS_REFUSED; return 0; }
+            } else if((ref=beam_reference(term))) hash=hash_words(hash,ref->num[0],0,7);
+            else { p->status=BEAM_PROCESS_REFUSED; return 0; }
         }
     }
     *out=hash; return 1;
@@ -229,7 +229,7 @@ static void phash_integer_step(uint32_t *hash,uint32_t value,uint32_t prime)
 {
     for(unsigned byte=0;byte<4;++byte) { *hash=*hash*prime+(value&UINT32_C(0xff)); value>>=8; }
 }
-static uint32_t phash_binary(const LbBitstringView *view,uint32_t hash)
+static uint32_t phash_binary(const BeamBitstringView *view,uint32_t hash)
 {
     size_t bytes=view->bit_size/8; unsigned tail=(unsigned)(view->bit_size%8);
     for(size_t i=0;i<bytes;++i) hash=hash*PHASH_F1+bits(view,i*8,8);
@@ -238,7 +238,7 @@ static uint32_t phash_binary(const LbBitstringView *view,uint32_t hash)
 }
 static int hash_legacy(HashStack *s,Eterm input,uint32_t *out)
 {
-    uint32_t hash=0; LbProcess *p=s->process;
+    uint32_t hash=0; BeamProcess *p=s->process;
     if(!push_term(s,input)) return 0;
     while(s->count) {
         HashFrame frame=s->frames[--s->count]; Eterm term=frame.term;
@@ -252,8 +252,8 @@ static int hash_legacy(HashStack *s,Eterm input,uint32_t *out)
             phash_integer_step(&hash,(uint32_t)value,PHASH_F2);
             if(value>>32) phash_integer_step(&hash,(uint32_t)(value>>32),PHASH_F2);
             hash*=signed_value<0?PHASH_F4:PHASH_F3;
-        } else if(lb_is_big(term)) {
-            Eterm *big=boxed_val(term); size_t count=lb_big_size(term); int negative=(*big&_TAG_HEADER_MASK)==NEG_BIG_SUBTAG;
+        } else if(beam_is_big(term)) {
+            Eterm *big=boxed_val(term); size_t count=beam_big_size(term); int negative=(*big&_TAG_HEADER_MASK)==NEG_BIG_SUBTAG;
             for(size_t i=0;i<count;++i) {
                 Uint digit=big[i+1]; unsigned bytes=sizeof(Uint);
                 if(i+1==count && sizeof(Uint)>4 && !(digit>>32)) bytes=4;
@@ -284,21 +284,21 @@ static int hash_legacy(HashStack *s,Eterm input,uint32_t *out)
             uint32_t number=(uint32_t)((term>>_TAG_IMMED1_SIZE)&UINT32_C(0x7fff));
             phash_integer_step(&hash,number,PHASH_F5); hash*=PHASH_F6;
         } else {
-            LbBitstringView view; const LbOrdinaryRef *ref; const LbFun *fun;
-            if(lb_bitstring_view(term,&view)) {
+            BeamBitstringView view; const BeamOrdinaryRef *ref; const BeamFun *fun;
+            if(beam_bitstring_view(term,&view)) {
                 uint64_t cost=(uint64_t)(view.bit_size/8)+(view.bit_size%8!=0)+1;
                 if(!charge(s,cost)) return 0;
                 hash=phash_binary(&view,hash);
-            } else if((ref=lb_reference(term))) {
+            } else if((ref=beam_reference(term))) {
                 phash_integer_step(&hash,ref->num[0],PHASH_F9); hash*=PHASH_F10;
-            } else if((fun=lb_fun(term))) {
-                if(lb_fun_is_external(fun)) {
-                    const LbMFA *mfa=&fun->entry.exp->info.mfa;
+            } else if((fun=beam_fun(term))) {
+                if(beam_fun_is_external(fun)) {
+                    const BeamMFA *mfa=&fun->entry.exp->info.mfa;
                     hash=hash*PHASH_F11+mfa->arity;
                     hash=hash*PHASH_F1+atom_hash(p,mfa->module);
                     hash=hash*PHASH_F1+atom_hash(p,mfa->function);
                 } else {
-                    const LbFunEntry *entry=fun->entry.fun; size_t count=lb_fun_free(fun);
+                    const BeamFunEntry *entry=fun->entry.fun; size_t count=beam_fun_free(fun);
                     hash=hash*PHASH_F10+(uint32_t)count;
                     hash=hash*PHASH_F1+atom_hash(p,entry->module);
                     hash=hash*PHASH_F2+(uint32_t)entry->index;
@@ -308,45 +308,45 @@ static int hash_legacy(HashStack *s,Eterm input,uint32_t *out)
             } else if(is_boxed(term) && (*boxed_val(term)&_HEADER_SUBTAG_MASK)==MAP_SUBTAG) {
                 HashStack nested={.process=p,.capacity=64}; nested.frames=nested.local;
                 uint32_t map_hash; int ok=hash_term(&nested,term,&map_hash);
-                if(nested.frames!=nested.local) lb_release(p->entry_module->space->domain,nested.frames);
+                if(nested.frames!=nested.local) beam_release(p->entry_module->space->domain,nested.frames);
                 if(!ok) return 0;
                 hash=hash*PHASH_F13+PHASH_F14+map_hash;
-            } else { p->status=LB_PROCESS_REFUSED; return 0; }
+            } else { p->status=BEAM_PROCESS_REFUSED; return 0; }
         }
     }
     *out=hash; return 1;
 }
-static Eterm phash2(LbProcess *p,Eterm term,uint64_t range)
+static Eterm phash2(BeamProcess *p,Eterm term,uint64_t range)
 {
     HashStack stack={.process=p,.capacity=64}; stack.frames=stack.local;
     uint32_t hash; int ok=hash_term(&stack,term,&hash);
-    if(stack.frames!=stack.local) lb_release(p->entry_module->space->domain,stack.frames);
+    if(stack.frames!=stack.local) beam_release(p->entry_module->space->domain,stack.frames);
     return ok?make_small((Sint)(hash%range)):THE_NON_VALUE;
 }
-Eterm lb_bif_phash_2(LbProcess *p,Eterm *args,const BeamInstr *pc)
+Eterm beam_bif_phash_2(BeamProcess *p,Eterm *args,const BeamInstr *pc)
 {
     (void)pc; p->last_native_cost=1;
-    if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     if(!is_small(args[1]) || signed_val(args[1])<1 || (uint64_t)signed_val(args[1])>(UINT64_C(1)<<32)) {
-        p->freason=LB_EXC_BADARG; return THE_NON_VALUE;
+        p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
     }
     HashStack stack={.process=p,.capacity=64}; stack.frames=stack.local; uint32_t hash;
     int ok=hash_legacy(&stack,args[0],&hash);
-    if(stack.frames!=stack.local) lb_release(p->entry_module->space->domain,stack.frames);
+    if(stack.frames!=stack.local) beam_release(p->entry_module->space->domain,stack.frames);
     return ok?make_small((Sint)(1+(uint64_t)hash%(uint64_t)signed_val(args[1]))):THE_NON_VALUE;
 }
-Eterm lb_bif_phash2_1(LbProcess *p,Eterm *args,const BeamInstr *pc)
+Eterm beam_bif_phash2_1(BeamProcess *p,Eterm *args,const BeamInstr *pc)
 {
     (void)pc; p->last_native_cost=1;
-    if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     return phash2(p,args[0],UINT64_C(1)<<27);
 }
-Eterm lb_bif_phash2_2(LbProcess *p,Eterm *args,const BeamInstr *pc)
+Eterm beam_bif_phash2_2(BeamProcess *p,Eterm *args,const BeamInstr *pc)
 {
     (void)pc; p->last_native_cost=1;
-    if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     if(!is_small(args[1]) || signed_val(args[1])<1 || (uint64_t)signed_val(args[1])>(UINT64_C(1)<<32)) {
-        p->freason=LB_EXC_BADARG; return THE_NON_VALUE;
+        p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
     }
     return phash2(p,args[0],(uint64_t)signed_val(args[1]));
 }

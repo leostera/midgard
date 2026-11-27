@@ -29,30 +29,30 @@ static void begin(Program *p)
     memset(p,0,sizeof(*p));
     ADD(p,int_func_start_5,U(1),U(0),A(0),A(1),U(2)); ADD(p,label_1,U(2));
 }
-static void verify_using_bif(LbCodeSpace *space,Program *input,LbCodeStatus expected,Eterm *literals,size_t count,unsigned id)
+static void verify_using_bif(BeamCodeSpace *space,Program *input,BeamCodeStatus expected,Eterm *literals,size_t count,unsigned id)
 {
-    LbBeamProgram program={0}; LoaderState st={0}; LbCodeStatus status;
+    BeamBeamProgram program={0}; LoaderState st={0}; BeamCodeStatus status;
     const BifEntry *bif=&space->engine->bifs[id];
     BeamFile_ImportEntry import={bif->module,bif->name,(unsigned)bif->arity};
-    LbCodeModule module={0}; Export entry={0}; Export *imports[]={&entry};
+    BeamCodeModule module={0}; Export entry={0}; Export *imports[]={&entry};
     module.imports=imports; st.module_code=&module;
     program.ops=input->ops; program.atoms=space->atoms; program.literals=literals; program.literal_count=count;
     st.program=&program; st.space=space; st.label_count=10;
     st.beam.imports.count=1; st.beam.imports.entries=&import; st.bif_imports=&bif;
-    status=lb_verify_program(&st);
+    status=beam_verify_program(&st);
     if(status!=expected) fprintf(stderr,"status=%d expected=%d stage=%s\n",status,expected,program.error.stage);
     CHECK(status==expected);
-    if(status==LB_CODE_OK) {
+    if(status==BEAM_CODE_OK) {
         BeamOp *op; size_t arg;
         for(op=program.ops;op;op=op->next) for(arg=0;arg<op->arity;++arg)
             if(op->a[arg].type==TAG_x || op->a[arg].type==TAG_y) CHECK((Uint)op->a[arg].val<MAX_REG);
     }
 }
-static void verify_literals(LbCodeSpace *space,Program *input,LbCodeStatus expected,Eterm *literals,size_t count)
+static void verify_literals(BeamCodeSpace *space,Program *input,BeamCodeStatus expected,Eterm *literals,size_t count)
 { verify_using_bif(space,input,expected,literals,count,BIF_splus_2); }
-static void verify(LbCodeSpace *space,Program *input,LbCodeStatus expected)
+static void verify(BeamCodeSpace *space,Program *input,BeamCodeStatus expected)
 { verify_literals(space,input,expected,NULL,0); }
-static void forwarding_returns(LbCodeSpace *space)
+static void forwarding_returns(BeamCodeSpace *space)
 {
     for(unsigned mode=0;mode<10;++mode) {
         Program p; begin(&p); ADD(&p,allocate_2,U(0),U(2));
@@ -70,10 +70,10 @@ static void forwarding_returns(LbCodeSpace *space)
         else if(mode==9) ADD(&p,call_only_2,U(2),F(6)); /* Tail calls retain the proven external tuple result. */
         else ADD(&p,call_ext_only_2,U(mode==6?2:arity),U(0));
         if(mode==3) { ADD(&p,label_1,U(7)); ADD(&p,move_2,A(0),X(0)); ret(&p); }
-        verify_using_bif(space,&p,(mode<=5 || mode==8 || mode==9)?LB_CODE_OK:LB_CODE_FORMAT,NULL,0,id);
+        verify_using_bif(space,&p,(mode<=5 || mode==8 || mode==9)?BEAM_CODE_OK:BEAM_CODE_FORMAT,NULL,0,id);
     }
 }
-static void terminal_frame_joins(LbCodeSpace *space)
+static void terminal_frame_joins(BeamCodeSpace *space)
 {
     for(unsigned kind=0;kind<8;++kind) {
         Program p; begin(&p); ADD(&p,allocate_2,U(2),U(2));
@@ -95,10 +95,10 @@ static void terminal_frame_joins(LbCodeSpace *space)
         /* A terminal badmatch may read one initialized Y slot shared by
          * differently sized frames. Normal Y reads, deallocation, undefined
          * operands, and all normal continuations retain strict frame proof. */
-        verify(space,&p,(kind<2 || kind==5)?LB_CODE_OK:LB_CODE_FORMAT);
+        verify(space,&p,(kind<2 || kind==5)?BEAM_CODE_OK:BEAM_CODE_FORMAT);
     }
 }
-static void apply_boundaries(LbCodeSpace *space)
+static void apply_boundaries(BeamCodeSpace *space)
 {
     for(unsigned kind=0;kind<6;++kind) {
         Program p; begin(&p); ADD(&p,allocate_2,U(0),U(2));
@@ -109,10 +109,10 @@ static void apply_boundaries(LbCodeSpace *space)
         else ADD(&p,apply_1,U(1));
         if(kind==5) ADD(&p,move_2,X(1),X(0)); /* all but the result were clobbered */
         ADD(&p,deallocate_1,U(0)); ret(&p);
-        verify(space,&p,(kind==0 || kind==4)?LB_CODE_OK:LB_CODE_FORMAT);
+        verify(space,&p,(kind==0 || kind==4)?BEAM_CODE_OK:BEAM_CODE_FORMAT);
     }
 }
-static void exception_handler_calls(LbCodeSpace *space)
+static void exception_handler_calls(BeamCodeSpace *space)
 {
     for(unsigned raises=0;raises<2;++raises) {
         Program p; begin(&p); ADD(&p,allocate_2,U(1),U(1));
@@ -127,10 +127,10 @@ static void exception_handler_calls(LbCodeSpace *space)
         } else {
             ADD(&p,move_2,N,X(0)); ret(&p);
         }
-        verify_using_bif(space,&p,raises?LB_CODE_OK:LB_CODE_FORMAT,NULL,0,BIF_exit_1);
+        verify_using_bif(space,&p,raises?BEAM_CODE_OK:BEAM_CODE_FORMAT,NULL,0,BIF_exit_1);
     }
 }
-static void predicate_scratch(LbCodeSpace *space)
+static void predicate_scratch(BeamCodeSpace *space)
 {
     Eterm big[]={_make_header(2,POS_BIG_SUBTAG),0,1};
     Eterm floating[2]={_make_header(1,FLOAT_SUBTAG),0}; double value=1.0;
@@ -152,19 +152,19 @@ static void predicate_scratch(LbCodeSpace *space)
             if(unsafe) ADD(&p,get_tuple_element_3,X(MAX_REG-1),U(0),X(0));
             else ADD(&p,move_2,X(MAX_REG-1),X(0));
         }
-        ret(&p); verify_literals(space,&p,unsafe?LB_CODE_FORMAT:LB_CODE_OK,&literal,1);
+        ret(&p); verify_literals(space,&p,unsafe?BEAM_CODE_FORMAT:BEAM_CODE_OK,&literal,1);
     }
 }
-static void list_is_not_cons(LbCodeSpace *space)
+static void list_is_not_cons(BeamCodeSpace *space)
 {
     for(unsigned nonempty=0;nonempty<2;++nonempty) {
         Program p; begin(&p);
         if(nonempty) ADD(&p,is_nonempty_list_2,F(1),X(0));
         ADD(&p,is_list_2,F(1),X(0)); ADD(&p,get_hd_2,X(0),X(0)); ret(&p);
-        verify(space,&p,LB_CODE_OK); /* is_list includes NIL; get_hd rejects NIL at runtime. */
+        verify(space,&p,BEAM_CODE_OK); /* is_list includes NIL; get_hd rejects NIL at runtime. */
     }
 }
-static void joins(LbCodeSpace *space)
+static void joins(BeamCodeSpace *space)
 {
     Program p; unsigned mode,i;
     for(mode=0;mode<2;++mode) {
@@ -174,7 +174,7 @@ static void joins(LbCodeSpace *space)
         for(i=0;i<12;++i) ADD(&p,move_2,X(1),X(1));
         if(mode) ADD(&p,is_nonempty_list_2,F(1),X(0));
         ADD(&p,label_1,U(4)); ADD(&p,get_hd_2,X(0),X(0)); ret(&p);
-        verify(space,&p,LB_CODE_OK); /* get_hd checks the cons tag at runtime. */
+        verify(space,&p,BEAM_CODE_OK); /* get_hd checks the cons tag at runtime. */
     }
     for(mode=0;mode<2;++mode) {
         begin(&p); ADD(&p,is_tuple_2,F(1),X(0)); ADD(&p,is_nil_2,F(3),X(1));
@@ -182,41 +182,41 @@ static void joins(LbCodeSpace *space)
         for(i=0;i<12;++i) ADD(&p,move_2,X(1),X(1));
         ADD(&p,test_arity_3,F(1),X(0),U(2)); ADD(&p,label_1,U(4));
         ADD(&p,get_tuple_element_3,X(0),U(mode?2:1),X(0)); ret(&p);
-        verify(space,&p,LB_CODE_OK); /* Runtime tuple guards handle an unproven field range. */
+        verify(space,&p,BEAM_CODE_OK); /* Runtime tuple guards handle an unproven field range. */
     }
     for(mode=0;mode<2;++mode) {
         begin(&p); ADD(&p,is_nonempty_list_2,F(1),X(0)); ADD(&p,label_1,U(3));
         ADD(&p,get_hd_2,X(0),X(1));
         if(mode) ADD(&p,move_2,N,X(0));
-        ADD(&p,jump_1,F(3)); verify(space,&p,LB_CODE_OK); /* Runtime cons checks guard every iteration. */
+        ADD(&p,jump_1,F(3)); verify(space,&p,BEAM_CODE_OK); /* Runtime cons checks guard every iteration. */
     }
 }
-static void transfers(LbCodeSpace *space)
+static void transfers(BeamCodeSpace *space)
 {
     Program p; unsigned mode;
     begin(&p); ADD(&p,is_nonempty_list_2,F(3),X(0)); ret(&p); ADD(&p,label_1,U(3));
-    ADD(&p,get_hd_2,X(0),X(0)); ret(&p); verify(space,&p,LB_CODE_OK); /* Runtime badarg on non-cons. */
+    ADD(&p,get_hd_2,X(0),X(0)); ret(&p); verify(space,&p,BEAM_CODE_OK); /* Runtime badarg on non-cons. */
     for(mode=0;mode<2;++mode) {
         begin(&p); ADD(&p,is_nonempty_list_2,F(1),X(0));
         if(mode) ADD(&p,move_2,N,X(0)); else ADD(&p,move_2,X(0),X(0));
-        ADD(&p,get_hd_2,X(0),X(0)); ret(&p); verify(space,&p,LB_CODE_OK); /* Runtime badarg on non-cons. */
+        ADD(&p,get_hd_2,X(0),X(0)); ret(&p); verify(space,&p,BEAM_CODE_OK); /* Runtime badarg on non-cons. */
         begin(&p); ADD(&p,is_nonempty_list_2,F(1),X(0)); ADD(&p,swap_2,X(0),X(1));
-        ADD(&p,get_hd_2,X(mode?0:1),X(0)); ret(&p); verify(space,&p,LB_CODE_OK); /* Runtime badarg on non-cons. */
+        ADD(&p,get_hd_2,X(mode?0:1),X(0)); ret(&p); verify(space,&p,BEAM_CODE_OK); /* Runtime badarg on non-cons. */
         begin(&p); ADD(&p,test_heap_2,U(3),U(2));
         ADD(&p,put_tuple2_2,X(0),U(2),X(0),X(1)); ADD(&p,get_tuple_element_3,X(0),U(mode?2:1),X(0)); ret(&p);
-        verify(space,&p,LB_CODE_OK); /* Tuple accesses are guarded by the executor. */
+        verify(space,&p,BEAM_CODE_OK); /* Tuple accesses are guarded by the executor. */
     }
     begin(&p); ADD(&p,test_heap_2,U(2),U(2)); ADD(&p,put_list_3,X(0),X(1),X(0));
-    ADD(&p,get_tl_2,X(0),X(0)); ret(&p); verify(space,&p,LB_CODE_OK);
+    ADD(&p,get_tl_2,X(0),X(0)); ret(&p); verify(space,&p,BEAM_CODE_OK);
     begin(&p); ADD(&p,is_nonempty_list_2,F(1),X(0)); ADD(&p,allocate_2,U(2),U(2));
     ADD(&p,move_2,X(0),Y(1)); ADD(&p,trim_2,U(1),U(1)); ADD(&p,get_hd_2,Y(0),X(0));
-    ADD(&p,deallocate_1,U(1)); ret(&p); verify(space,&p,LB_CODE_OK);
-    p.ops[5].a[1].val=2; verify(space,&p,LB_CODE_FORMAT);
+    ADD(&p,deallocate_1,U(1)); ret(&p); verify(space,&p,BEAM_CODE_OK);
+    p.ops[5].a[1].val=2; verify(space,&p,BEAM_CODE_FORMAT);
     /* Without hint removal, native succ() could fuse these destinations into
      * x1023 and the out-of-bounds x1024, instead of distinct x1023 and x0. */
     begin(&p); ADD(&p,test_heap_2,U(3),U(2)); ADD(&p,put_tuple2_2,X(1),U(2),X(0),X(0));
     ADD(&p,get_tuple_element_3,X(1),U(0),X(1023)); ADD(&p,get_tuple_element_3,X(1),U(1),X(1<<10)); ret(&p);
-    verify(space,&p,LB_CODE_OK); CHECK(p.ops[4].a[2].val==1023 && p.ops[5].a[2].val==0);
+    verify(space,&p,BEAM_CODE_OK); CHECK(p.ops[4].a[2].val==1023 && p.ops[5].a[2].val==0);
     /* Call results are unknown, while an initialized Y root retains its fact. */
     for(mode=0;mode<2;++mode) {
         begin(&p); ADD(&p,is_nonempty_list_2,F(1),X(0)); ADD(&p,allocate_2,U(1),U(2));
@@ -225,10 +225,10 @@ static void transfers(LbCodeSpace *space)
         ADD(&p,deallocate_1,U(1)); ret(&p);
         ADD(&p,int_func_start_5,U(7),U(0),A(0),A(0),U(0)); ADD(&p,label_1,U(8));
         ADD(&p,move_2,N,X(0)); ret(&p);
-        verify(space,&p,LB_CODE_OK); /* The runtime guard handles unknown call results. */
+        verify(space,&p,BEAM_CODE_OK); /* The runtime guard handles unknown call results. */
     }
 }
-static void arithmetic_edges(LbCodeSpace *space)
+static void arithmetic_edges(BeamCodeSpace *space)
 {
     Program p;
     /* A successful arithmetic destination loses its old list fact. The
@@ -236,17 +236,17 @@ static void arithmetic_edges(LbCodeSpace *space)
     begin(&p); ADD(&p,is_nonempty_list_2,F(1),X(0));
     ADD(&p,gc_bif2_6,F(3),U(2),U(0),X(0),X(1),X(0));
     ADD(&p,get_hd_2,X(0),X(0)); ret(&p); ADD(&p,label_1,U(3)); ret(&p);
-    verify(space,&p,LB_CODE_OK); /* The dynamic BIF result is guarded by get_hd. */
+    verify(space,&p,BEAM_CODE_OK); /* The dynamic BIF result is guarded by get_hd. */
     begin(&p); ADD(&p,is_nonempty_list_2,F(1),X(0));
     ADD(&p,gc_bif2_6,F(3),U(2),U(0),X(0),X(1),X(0));
     ret(&p); ADD(&p,label_1,U(3)); ADD(&p,get_hd_2,X(0),X(0)); ret(&p);
-    verify(space,&p,LB_CODE_OK);
+    verify(space,&p,BEAM_CODE_OK);
     begin(&p); ADD(&p,is_nonempty_list_2,F(1),X(1));
     ADD(&p,gc_bif2_6,F(3),U(1),U(0),X(0),X(1),X(0));
     ret(&p); ADD(&p,label_1,U(3)); ADD(&p,get_hd_2,X(1),X(0)); ret(&p);
-    verify(space,&p,LB_CODE_FORMAT);
+    verify(space,&p,BEAM_CODE_FORMAT);
 }
-static void tested_tuple_copy(LbCodeSpace *space)
+static void tested_tuple_copy(BeamCodeSpace *space)
 {
     for(unsigned mode=0;mode<4;++mode) {
         Program p; begin(&p);
@@ -257,10 +257,10 @@ static void tested_tuple_copy(LbCodeSpace *space)
         ADD(&p,is_tuple_2,F(3),X(0)); ADD(&p,test_arity_3,F(3),X(0),U(2));
         ADD(&p,get_tuple_element_3,Y(0),U(1),X(0)); ADD(&p,deallocate_1,U(1)); ret(&p);
         ADD(&p,label_1,U(3)); ADD(&p,move_2,N,X(0)); ADD(&p,deallocate_1,U(1)); ret(&p);
-        verify(space,&p,LB_CODE_OK); /* The runtime tuple guard protects unproven aliases. */
+        verify(space,&p,BEAM_CODE_OK); /* The runtime tuple guard protects unproven aliases. */
     }
 }
-static void proven_match_start(LbCodeSpace *space)
+static void proven_match_start(BeamCodeSpace *space)
 {
     Eterm empty[2]={_make_header(1,HEAP_BITS_SUBTAG),0};
     Eterm literals[]={make_boxed(empty),make_small(0)};
@@ -269,15 +269,15 @@ static void proven_match_start(LbCodeSpace *space)
         if(mode!=1) ADD(&p,move_2,((BeamOpArg){TAG_q,mode==2?1:0}),X(0));
         ADD(&p,bs_start_match4_4,((BeamOpArg){TAG_a,mode==3?am_resume:am_no_fail}),U(2),X(0),X(1));
         ADD(&p,move_2,N,X(0)); ret(&p);
-        verify_literals(space,&p,mode==3?LB_CODE_FORMAT:LB_CODE_OK,literals,2); /* Input shape is checked at runtime. */
+        verify_literals(space,&p,mode==3?BEAM_CODE_FORMAT:BEAM_CODE_OK,literals,2); /* Input shape is checked at runtime. */
     }
 }
-static void interprocedural_match_context_restart(LbCodeSpace *space)
+static void interprocedural_match_context_restart(BeamCodeSpace *space)
 {
     Eterm empty[2]={_make_header(1,HEAP_BITS_SUBTAG),0},literals[]={make_boxed(empty)};
     for(unsigned mode=0;mode<3;++mode) {
-        Program p={0}; LbBeamProgram program={0}; LoaderState st={0}; LbCodeStatus status;
-        LbCodeModule module={0};
+        Program p={0}; BeamBeamProgram program={0}; LoaderState st={0}; BeamCodeStatus status;
+        BeamCodeModule module={0};
         /* The first caller seeds the callee's parameter fact with a context.
          * Its self-call receives an unclassified result, so only an immediate
          * no-fail match start can prove the value is safely revalidated. */
@@ -304,33 +304,33 @@ static void interprocedural_match_context_restart(LbCodeSpace *space)
         ADD(&p,move_2,X(0),X(0)); ret(&p);
         program.ops=p.ops; program.atoms=space->atoms; program.literals=literals; program.literal_count=1;
         st.program=&program; st.space=space; st.label_count=11; st.module_code=&module;
-        status=lb_verify_program(&st);
-        LbCodeStatus expected=mode==1?LB_CODE_FORMAT:LB_CODE_OK;
+        status=beam_verify_program(&st);
+        BeamCodeStatus expected=mode==1?BEAM_CODE_FORMAT:BEAM_CODE_OK;
         if(status!=expected) fprintf(stderr,"match-context restart status=%d expected=%d stage=%s offset=%zu\n",
                                      status,expected,program.error.stage,program.error.offset);
         CHECK(status==expected);
         if(mode==1) CHECK(!strcmp(program.error.stage,"match-context callsite argument shape is unknown"));
     }
 }
-static void list_can_root_match_context(LbCodeSpace *space)
+static void list_can_root_match_context(BeamCodeSpace *space)
 {
     Program p; begin(&p);
     ADD(&p,bs_start_match3_4,F(3),X(0),U(1),X(1));
     ADD(&p,test_heap_2,U(2),U(2));
     ADD(&p,put_list_3,X(0),X(1),X(0)); ret(&p);
     ADD(&p,label_1,U(3)); ADD(&p,move_2,A(0),X(0)); ret(&p);
-    verify(space,&p,LB_CODE_OK);
+    verify(space,&p,BEAM_CODE_OK);
 }
-static void if_end_frame_join(LbCodeSpace *space)
+static void if_end_frame_join(BeamCodeSpace *space)
 {
     Program p; begin(&p);
     ADD(&p,is_nil_2,F(3),X(0));
     ADD(&p,allocate_2,U(1),U(1)); ADD(&p,move_2,X(0),Y(0));
     ADD(&p,is_nil_2,F(3),X(0)); ADD(&p,deallocate_1,U(1)); ret(&p);
     ADD(&p,label_1,U(3)); ADD(&p,line_1,U(0)); ADD(&p,if_end_0);
-    verify(space,&p,LB_CODE_OK);
+    verify(space,&p,BEAM_CODE_OK);
 }
-static void set_tuple_element_proof(LbCodeSpace *space)
+static void set_tuple_element_proof(BeamCodeSpace *space)
 {
     for(unsigned mode=0;mode<3;++mode) {
         Program p; begin(&p); ADD(&p,allocate_2,U(1),U(2));
@@ -340,15 +340,15 @@ static void set_tuple_element_proof(LbCodeSpace *space)
         if(mode==1) ADD(&p,move_2,X(0),X(1));
         ADD(&p,set_tuple_element_3,Y(0),((BeamOpArg){TAG_x,mode==1?1:0}),U(mode==2?2:0));
         ADD(&p,deallocate_1,U(1)); ret(&p);
-        verify_using_bif(space,&p,mode?LB_CODE_FORMAT:LB_CODE_OK,NULL,0,BIF_setelement_3);
+        verify_using_bif(space,&p,mode?BEAM_CODE_FORMAT:BEAM_CODE_OK,NULL,0,BIF_setelement_3);
     }
 }
 int main(void)
 {
-    LbEngine *engine; LbCodeSpace *space;
-    CHECK(lb_engine_create(NULL,&engine)==LB_ENGINE_OK && lb_code_space_create(engine,&space)==LB_CODE_OK);
+    BeamEngine *engine; BeamCodeSpace *space;
+    CHECK(beam_engine_create(NULL,&engine)==BEAM_ENGINE_OK && beam_code_space_create(engine,&space)==BEAM_CODE_OK);
     tested_tuple_copy(space); proven_match_start(space); interprocedural_match_context_restart(space); list_can_root_match_context(space); if_end_frame_join(space); set_tuple_element_proof(space); joins(space); transfers(space); arithmetic_edges(space); forwarding_returns(space); apply_boundaries(space); exception_handler_calls(space); predicate_scratch(space); list_is_not_cons(space); terminal_frame_joins(space);
-    CHECK(lb_code_space_destroy(space)==LB_CODE_OK && lb_engine_shutdown(engine)==LB_ENGINE_OK); lb_engine_release(engine);
+    CHECK(beam_code_space_destroy(space)==BEAM_CODE_OK && beam_engine_shutdown(engine)==BEAM_ENGINE_OK); beam_engine_release(engine);
     puts("CORE_SHAPE_PROOF_OK failure_edges=true late_joins=true backedges=true bounds=true alias_moves=true call_clobbers=true y_facts=true hints_not_authority=true arithmetic_edges=true predicate_scratch=true list_not_cons=true trim_facts=true execution=false");
     return 0;
 }

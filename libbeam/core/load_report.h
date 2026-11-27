@@ -17,5 +17,5 @@ typedef struct {
     size_t module_size,function_size;
     unsigned arity;
     unsigned char module[1020],function[1020];
-} LbLoadReport;
+} BeamLoadReport;
 #endif

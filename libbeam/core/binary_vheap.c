@@ -31,9 +31,9 @@ static uint64_t grow(uint64_t current)
      * intent. Keep the previous threshold; never wrap to a tiny value. */
     return next>UINT64_MAX?current:(uint64_t)next;
 }
-uint64_t lb_binary_vheap_next(uint64_t used,uint64_t current)
+uint64_t beam_binary_vheap_next(uint64_t used,uint64_t current)
 {
-    if(current<LB_BINARY_VHEAP_MIN_WORDS) current=LB_BINARY_VHEAP_MIN_WORDS;
+    if(current<BEAM_BINARY_VHEAP_MIN_WORDS) current=BEAM_BINARY_VHEAP_MIN_WORDS;
     if(used/3>current/4) {
         while(used/3>current/4) {
             uint64_t next=grow(current);
@@ -43,9 +43,9 @@ uint64_t lb_binary_vheap_next(uint64_t used,uint64_t current)
         return current;
     }
     if(used<current/4) current>>=1;
-    return current<LB_BINARY_VHEAP_MIN_WORDS?LB_BINARY_VHEAP_MIN_WORDS:current;
+    return current<BEAM_BINARY_VHEAP_MIN_WORDS?BEAM_BINARY_VHEAP_MIN_WORDS:current;
 }
-int lb_binary_vheap_pressure(uint64_t used,uint64_t incoming,uint64_t threshold)
+int beam_binary_vheap_pressure(uint64_t used,uint64_t incoming,uint64_t threshold)
 {
     return used>=threshold || incoming>=threshold-used;
 }

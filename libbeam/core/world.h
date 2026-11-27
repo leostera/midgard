@@ -9,42 +9,42 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-typedef struct LbWorld LbWorld;
-typedef struct LbCall LbCall;
-typedef struct LbReclamation LbReclamation;
-typedef enum { LB_WORLD_ON_LOAD_REJECT, LB_WORLD_ON_LOAD_DEFER_DENIED_NIF } LbWorldOnLoadPolicy;
+typedef struct BeamWorld BeamWorld;
+typedef struct BeamCall BeamCall;
+typedef struct BeamReclamation BeamReclamation;
+typedef enum { BEAM_WORLD_ON_LOAD_REJECT, BEAM_WORLD_ON_LOAD_DEFER_DENIED_NIF } BeamWorldOnLoadPolicy;
 typedef enum {
-    LB_WORLD_OK, LB_WORLD_PENDING, LB_WORLD_INVALID, LB_WORLD_INVALID_STATE,
-    LB_WORLD_CLOSED, LB_WORLD_FULL, LB_WORLD_LIMIT, LB_WORLD_NO_MEMORY,
-    LB_WORLD_BAD_BEAM, LB_WORLD_UNSUPPORTED, LB_WORLD_NOT_FOUND,
-    LB_WORLD_EXCEPTION, LB_WORLD_CANCELLED, LB_WORLD_BAD_RESULT,
-    LB_WORLD_RESOURCE_LIMIT, LB_WORLD_EXECUTION_REFUSED, LB_WORLD_ENVIRONMENT,
-    LB_WORLD_MEMORY_LIMIT, LB_WORLD_WORK_LIMIT, LB_WORLD_CAPABILITY_DENIED
-} LbWorldStatus;
-typedef struct { const unsigned char *data; size_t size; } LbBytesView;
-#define LB_CALL_BYTES_LIMIT (64u * 1024u)
-#define LB_CALL_COUNT_LIMIT 64u
-#define LB_CALL_QUEUE_LIMIT (1024u * 1024u)
+    BEAM_WORLD_OK, BEAM_WORLD_PENDING, BEAM_WORLD_INVALID, BEAM_WORLD_INVALID_STATE,
+    BEAM_WORLD_CLOSED, BEAM_WORLD_FULL, BEAM_WORLD_LIMIT, BEAM_WORLD_NO_MEMORY,
+    BEAM_WORLD_BAD_BEAM, BEAM_WORLD_UNSUPPORTED, BEAM_WORLD_NOT_FOUND,
+    BEAM_WORLD_EXCEPTION, BEAM_WORLD_CANCELLED, BEAM_WORLD_BAD_RESULT,
+    BEAM_WORLD_RESOURCE_LIMIT, BEAM_WORLD_EXECUTION_REFUSED, BEAM_WORLD_ENVIRONMENT,
+    BEAM_WORLD_MEMORY_LIMIT, BEAM_WORLD_WORK_LIMIT, BEAM_WORLD_CAPABILITY_DENIED
+} BeamWorldStatus;
+typedef struct { const unsigned char *data; size_t size; } BeamBytesView;
+#define BEAM_CALL_BYTES_LIMIT (64u * 1024u)
+#define BEAM_CALL_COUNT_LIMIT 64u
+#define BEAM_CALL_QUEUE_LIMIT (1024u * 1024u)
 
 /* Serialized host control. Actual guest execution occurs only on the Engine
  * worker. Opaque handles retain finite control state, not reclaimed VM storage. */
-typedef struct { LbResourceLimits limits; size_t current,peak; int closed; } LbWorldResourceUsage;
-LbWorldStatus lb_world_create_with_overrides(LbEngine *,const LbResourceOverrides *,LbWorld **);
-LbWorldStatus lb_world_create(LbEngine *,LbWorld **);
+typedef struct { BeamResourceLimits limits; size_t current,peak; int closed; } BeamWorldResourceUsage;
+BeamWorldStatus beam_world_create_with_overrides(BeamEngine *,const BeamResourceOverrides *,BeamWorld **);
+BeamWorldStatus beam_world_create(BeamEngine *,BeamWorld **);
 /* Virtual time is opt-in per world. Advance is monotonic and wakes the serialized worker. */
-LbWorldStatus lb_world_advance_time(LbWorld *,uint64_t milliseconds);
+BeamWorldStatus beam_world_advance_time(BeamWorld *,uint64_t milliseconds);
 /* Read-only accounting also works on a retained closed control. */
-LbWorldStatus lb_world_resource_usage(LbWorld *,LbWorldResourceUsage *);
+BeamWorldStatus beam_world_resource_usage(BeamWorld *,BeamWorldResourceUsage *);
 /* Diagnostic stage points only to static runtime metadata, never guest/arena
  * storage. Offset is an import-table index for "unresolved import", otherwise
  * the loader's byte/instruction location. It remains valid after rollback. */
-typedef LbLoadReport LbWorldLoadReport;
-LbWorldStatus lb_world_load_report(LbWorld *,LbBytesView,LbWorldLoadReport *);
+typedef BeamLoadReport BeamWorldLoadReport;
+BeamWorldStatus beam_world_load_report(BeamWorld *,BeamBytesView,BeamWorldLoadReport *);
 /* Eagerly admits one exact-name application/module group in one transaction. */
-LbWorldStatus lb_world_load_batch_report(LbWorld *,const LbBytesView *,size_t,LbWorldLoadReport *);
-LbWorldStatus lb_world_load_batch_report_with_policy(LbWorld *,const LbBytesView *,size_t,
-                                                     LbWorldOnLoadPolicy,LbWorldLoadReport *);
-LbWorldStatus lb_world_load(LbWorld *,LbBytesView);
+BeamWorldStatus beam_world_load_batch_report(BeamWorld *,const BeamBytesView *,size_t,BeamWorldLoadReport *);
+BeamWorldStatus beam_world_load_batch_report_with_policy(BeamWorld *,const BeamBytesView *,size_t,
+                                                     BeamWorldOnLoadPolicy,BeamWorldLoadReport *);
+BeamWorldStatus beam_world_load(BeamWorld *,BeamBytesView);
 /* Cross-world names, configured while loading and before start.
  * Expose publishes one of this world's registered names to other worlds of the
  * same Engine. Bind makes `local` in this world name `exposed` in `target`:
@@ -54,27 +54,27 @@ LbWorldStatus lb_world_load(LbWorld *,LbBytesView);
  * references, funs and ports have no meaning in another world and raise badarg.
  * A binding never keeps its target alive: a stopped target behaves as an
  * unregistered name. */
-LbWorldStatus lb_world_expose(LbWorld *,LbBytesView name);
-LbWorldStatus lb_world_bind(LbWorld *,LbBytesView local,LbWorld *target,LbBytesView exposed);
-LbWorldStatus lb_world_start(LbWorld *,LbBytesView module,LbBytesView function,LbBytesView input,LbCall **);
-LbWorldStatus lb_world_call(LbWorld *,LbBytesView module,LbBytesView function,LbBytesView input,LbCall **);
-LbWorldStatus lb_world_stop(LbWorld *,LbReclamation **);
+BeamWorldStatus beam_world_expose(BeamWorld *,BeamBytesView name);
+BeamWorldStatus beam_world_bind(BeamWorld *,BeamBytesView local,BeamWorld *target,BeamBytesView exposed);
+BeamWorldStatus beam_world_start(BeamWorld *,BeamBytesView module,BeamBytesView function,BeamBytesView input,BeamCall **);
+BeamWorldStatus beam_world_call(BeamWorld *,BeamBytesView module,BeamBytesView function,BeamBytesView input,BeamCall **);
+BeamWorldStatus beam_world_stop(BeamWorld *,BeamReclamation **);
 /* Drop closes admission and physically drains this selected world. Pending calls
  * become cancelled; completed results survive in their own host controls. */
-void lb_world_release(LbWorld *);
+void beam_world_release(BeamWorld *);
 /* Poll never runs BEAM. The result view is borrowed until consume/release.
  * A host-copy allocation failure can leave a ready completion unconsumed. */
-LbWorldStatus lb_call_poll(LbCall *,LbBytesView *);
+BeamWorldStatus beam_call_poll(BeamCall *,BeamBytesView *);
 /* Static diagnostic on an unconsumed denied completion, otherwise NULL. */
-const LbCapabilityFailure *lb_call_capability_failure(LbCall *);
-LbWorldStatus lb_call_consume(LbCall *);
+const BeamCapabilityFailure *beam_call_capability_failure(BeamCall *);
+BeamWorldStatus beam_call_consume(BeamCall *);
 /* Pending invocation cancellation uses causal containment, not state rollback.
  * Private families permit reuse; escaped effects require world closure. */
-LbWorldStatus lb_call_cancel(LbCall *);
-void lb_call_release(LbCall *);
-LbWorldStatus lb_reclamation_poll(LbReclamation *);
-LbWorldStatus lb_reclamation_consume(LbReclamation *);
-void lb_reclamation_release(LbReclamation *);
+BeamWorldStatus beam_call_cancel(BeamCall *);
+void beam_call_release(BeamCall *);
+BeamWorldStatus beam_reclamation_poll(BeamReclamation *);
+BeamWorldStatus beam_reclamation_consume(BeamReclamation *);
+void beam_reclamation_release(BeamReclamation *);
 #ifdef __cplusplus
 }
 #endif

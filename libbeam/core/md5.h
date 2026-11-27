@@ -26,10 +26,10 @@
 #include <stdint.h>
 #include <stddef.h>
 /* Private symbols avoid collisions with a diagnostic archive. */
-#define erts_md5 lb_md5
-#define erts_md5_init lb_md5_init
-#define erts_md5_update lb_md5_update
-#define erts_md5_finish lb_md5_finish
+#define erts_md5 beam_md5
+#define erts_md5_init beam_md5_init
+#define erts_md5_update beam_md5_update
+#define erts_md5_finish beam_md5_finish
 
 #define MD5_DIGEST_LENGTH 16
 

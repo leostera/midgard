@@ -17,7 +17,7 @@ OpCase(is_any_native_record_fy):
 OpCase(i_is_native_record_fxaa): {
     Uint fail=I[1]&BEAM_WIDE_MASK;
     Eterm source=xb(I[1]>>BEAM_WIDE_SHIFT);
-    LbRecordTermDefinition *definition=lb_record_term_definition(source);
+    BeamRecordTermDefinition *definition=beam_record_term_definition(source);
     if(!definition || definition->module!=I[2] || definition->name!=I[3]) {
         I+=fb(fail); Goto(*I);
     }
@@ -26,7 +26,7 @@ OpCase(i_is_native_record_fxaa): {
 OpCase(i_is_native_record_fyaa): {
     Uint fail=I[1]&BEAM_WIDE_MASK;
     Eterm source=yb(I[1]>>BEAM_WIDE_SHIFT);
-    LbRecordTermDefinition *definition=lb_record_term_definition(source);
+    BeamRecordTermDefinition *definition=beam_record_term_definition(source);
     if(!definition || definition->module!=I[2] || definition->name!=I[3]) {
         I+=fb(fail); Goto(*I);
     }
@@ -36,7 +36,7 @@ OpCase(i_is_record_accessible_fx):
 OpCase(i_is_record_accessible_fy): {
     Uint fail=I[1]&BEAM_WIDE_MASK,source_offset=I[1]>>BEAM_WIDE_SHIFT;
     Eterm source=*I==op_i_is_record_accessible_fx?xb(source_offset):yb(source_offset);
-    LbRecordTermDefinition *definition=lb_record_term_definition(source);
+    BeamRecordTermDefinition *definition=beam_record_term_definition(source);
     if(!definition || definition->is_exported!=am_true) {
         I+=fb(fail); Goto(*I);
     }
@@ -46,7 +46,7 @@ OpCase(i_is_wildcard_record_accessible_fxa):
 OpCase(i_is_wildcard_record_accessible_fya): {
     Uint fail=I[1]&BEAM_WIDE_MASK,source_offset=I[1]>>BEAM_WIDE_SHIFT;
     Eterm source=*I==op_i_is_wildcard_record_accessible_fxa?xb(source_offset):yb(source_offset);
-    LbRecordTermDefinition *definition=lb_record_term_definition(source);
+    BeamRecordTermDefinition *definition=beam_record_term_definition(source);
     if(!definition || (definition->is_exported!=am_true && definition->module!=I[2])) {
         I+=fb(fail); Goto(*I);
     }
@@ -56,15 +56,15 @@ OpCase(i_get_record_elements_jxI):
 OpCase(i_get_record_elements_jyI): {
     Uint size=I[2]>>BEAM_WIDE_SHIFT,source_offset=I[2]&BEAM_WIDE_MASK;
     Eterm source=*I==op_i_get_record_elements_jxI?xb(source_offset):yb(source_offset);
-    LbRecordTermInstance *instance=lb_record_instance(source);
-    LbRecordTermDefinition *definition=lb_record_term_definition(source);
+    BeamRecordTermInstance *instance=beam_record_instance(source);
+    BeamRecordTermDefinition *definition=beam_record_term_definition(source);
     if(!instance || !definition || !size || size%2 ||
-       size>2*lb_record_term_field_count(source)) {
+       size>2*beam_record_term_field_count(source)) {
         if(!I[1]) goto malformed_code;
         I+=fb(I[1]); Goto(*I);
     }
     size_t next=0;
-    for(size_t i=0;i<lb_record_term_field_count(source) && next<size;i++) {
+    for(size_t i=0;i<beam_record_term_field_count(source) && next<size;i++) {
         if(I[3+next]!=definition->keys[i]) continue;
         Eterm destination=I[4+next];
         if(loader_tag(destination)==LOADER_X_REG) x(loader_x_reg_index(destination))=instance->values[i];
@@ -92,7 +92,7 @@ OpCase(i_get_record_field_jycad): {
     Eterm source=(opcode==op_i_get_local_record_field_jxaad ||
                   opcode==op_i_get_record_field_jxcad)?xb(source_offset):yb(source_offset);
     SWAPOUT;
-    Eterm value=lb_record_get_field(c_p,source,I[3],I[4],local);
+    Eterm value=beam_record_get_field(c_p,source,I[3],I[4],local);
     SWAPIN;
     if(is_non_value(value)) {
         if(I[1]) { I+=fb(I[1]); Goto(*I); }
@@ -107,7 +107,7 @@ OpCase(padding):
     ++I; Goto(*I);
 
 OpCase(system_limit_body):
-    c_p->freason=LB_EXC_SYSTEM_LIMIT; goto find_func_info;
+    c_p->freason=BEAM_EXC_SYSTEM_LIMIT; goto find_func_info;
 
 OpCase(trace_jump_W):
     SET_I((const BeamInstr *)(uintptr_t)I[1]); Goto(*I);
@@ -172,28 +172,28 @@ OpCase(i_length_jtd):
   Uint live=tb(packed&BEAM_LOOSE_MASK);
   if(!c_p->length_arity_active || live>MAX_REG-3 || c_p->arity!=live+3) goto malformed_code;
   --FCALLS;
-  LbLengthStep step=lb_length_step(c_p,live,&FCALLS);
-  if(step==LB_LENGTH_MORE) { c_p->arity=live+3; goto context_switch3; }
+  BeamLengthStep step=beam_length_step(c_p,live,&FCALLS);
+  if(step==BEAM_LENGTH_MORE) { c_p->arity=live+3; goto context_switch3; }
   c_p->arity=c_p->length_saved_arity; c_p->length_arity_active=0;
-  if(step==LB_LENGTH_WORK_LIMIT) goto work_failure;
-  if(step==LB_LENGTH_BADARG || step==LB_LENGTH_SYSTEM_LIMIT) {
+  if(step==BEAM_LENGTH_WORK_LIMIT) goto work_failure;
+  if(step==BEAM_LENGTH_BADARG || step==BEAM_LENGTH_SYSTEM_LIMIT) {
     if(I[1]) { I+=(Sint)I[1]; if(FCALLS<=0) goto context_switch3; Goto(*I); }
-    c_p->freason=step==LB_LENGTH_BADARG?LB_EXC_BADARG:LB_EXC_SYSTEM_LIMIT;
+    c_p->freason=step==BEAM_LENGTH_BADARG?BEAM_EXC_BADARG:BEAM_EXC_SYSTEM_LIMIT;
     goto find_func_info;
   }
   Eterm result=x(live+1); Eterm *dst_ptr=REG_TARGET_PTR(dst); *dst_ptr=result;
   I+=3; if(FCALLS<=0) goto context_switch3; Goto(*I);
 }
 
-#define LB_RUN_MINUS(left,right,packed,words) do { \
+#define BEAM_RUN_MINUS(left,right,packed,words) do { \
   Eterm minus_args[2]={(left),(right)}; Eterm minus_result; \
   Eterm minus_dst=db((packed)>>BEAM_WIDE_SHIFT); Sint minus_fail=fb((packed)&BEAM_WIDE_MASK); \
-  c_p->last_native_cost=0; SWAPOUT; minus_result=lb_bif_minus_2(c_p,minus_args,I); SWAPIN; \
+  c_p->last_native_cost=0; SWAPOUT; minus_result=beam_bif_minus_2(c_p,minus_args,I); SWAPIN; \
   FCALLS-=1+(Sint)c_p->last_native_cost; \
-  if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure; \
-  if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure; \
-  if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit; \
-  if(c_p->status==LB_PROCESS_INVALID) goto malformed_code; \
+  if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure; \
+  if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure; \
+  if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit; \
+  if(c_p->status==BEAM_PROCESS_INVALID) goto malformed_code; \
   if(is_non_value(minus_result)) { \
     if(minus_fail) { I+=minus_fail; if(FCALLS<=0) goto context_switch3; Goto(*I); } \
     goto find_func_info; \
@@ -203,18 +203,18 @@ OpCase(i_length_jtd):
 } while(0)
 
 OpCase(i_minus_xxjd):
-{ Eterm pair=I[1]; LB_RUN_MINUS(xb(pair&BEAM_LOOSE_MASK),xb(pair>>BEAM_LOOSE_SHIFT),I[2],3); }
+{ Eterm pair=I[1]; BEAM_RUN_MINUS(xb(pair&BEAM_LOOSE_MASK),xb(pair>>BEAM_LOOSE_SHIFT),I[2],3); }
 OpCase(i_minus_xyjd):
-{ Eterm pair=I[1]; LB_RUN_MINUS(xb(pair&BEAM_LOOSE_MASK),yb(pair>>BEAM_LOOSE_SHIFT),I[2],3); }
+{ Eterm pair=I[1]; BEAM_RUN_MINUS(xb(pair&BEAM_LOOSE_MASK),yb(pair>>BEAM_LOOSE_SHIFT),I[2],3); }
 OpCase(i_minus_yxjd):
-{ Eterm pair=I[1]; LB_RUN_MINUS(yb(pair&BEAM_LOOSE_MASK),xb(pair>>BEAM_LOOSE_SHIFT),I[2],3); }
+{ Eterm pair=I[1]; BEAM_RUN_MINUS(yb(pair&BEAM_LOOSE_MASK),xb(pair>>BEAM_LOOSE_SHIFT),I[2],3); }
 OpCase(i_minus_yyjd):
-{ Eterm pair=I[1]; LB_RUN_MINUS(yb(pair&BEAM_LOOSE_MASK),yb(pair>>BEAM_LOOSE_SHIFT),I[2],3); }
+{ Eterm pair=I[1]; BEAM_RUN_MINUS(yb(pair&BEAM_LOOSE_MASK),yb(pair>>BEAM_LOOSE_SHIFT),I[2],3); }
 OpCase(i_minus_cxjd):
-{ LB_RUN_MINUS(I[1],xb(I[2]),I[3],4); }
+{ BEAM_RUN_MINUS(I[1],xb(I[2]),I[3],4); }
 OpCase(i_minus_cyjd):
-{ LB_RUN_MINUS(I[1],yb(I[2]),I[3],4); }
-#undef LB_RUN_MINUS
+{ BEAM_RUN_MINUS(I[1],yb(I[2]),I[3],4); }
+#undef BEAM_RUN_MINUS
 
 OpCase(i_fast_element_xjId):
 {
@@ -225,7 +225,7 @@ OpCase(i_fast_element_xjId):
     *REG_TARGET_PTR(dst)=tuple_val(tuple)[index]; I+=4; Goto(*I);
   }
   if(I[2]) { I+=(Sint)I[2]; Goto(*I); }
-  c_p->freason=LB_EXC_BADARG; goto find_func_info;
+  c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
 }
 
 OpCase(i_fast_element_yjId):
@@ -237,7 +237,7 @@ OpCase(i_fast_element_yjId):
     *REG_TARGET_PTR(dst)=tuple_val(tuple)[index]; I+=4; Goto(*I);
   }
   if(I[2]) { I+=(Sint)I[2]; Goto(*I); }
-  c_p->freason=LB_EXC_BADARG; goto find_func_info;
+  c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
 }
 
 OpCase(i_element_xjsd):
@@ -249,7 +249,7 @@ OpCase(i_element_xjsd):
     *REG_TARGET_PTR(dst)=tuple_val(tuple)[signed_val(index)]; I+=4; Goto(*I);
   }
   if(fail) { I+=fail; Goto(*I); }
-  c_p->freason=LB_EXC_BADARG; goto find_func_info;
+  c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
 }
 
 OpCase(i_element_yjsd):
@@ -261,7 +261,7 @@ OpCase(i_element_yjsd):
     *REG_TARGET_PTR(dst)=tuple_val(tuple)[signed_val(index)]; I+=4; Goto(*I);
   }
   if(fail) { I+=fail; Goto(*I); }
-  c_p->freason=LB_EXC_BADARG; goto find_func_info;
+  c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
 }
 
 OpCase(i_select_val_bins_xfI):
@@ -272,7 +272,7 @@ OpCase(i_select_val_bins_xfI):
   const struct Singleton *low=(const struct Singleton *)(I+3),*high=low+count;
   if(!count) goto malformed_code;
   while(low<high) {
-    if(!lb_work_domain_charge(c_p->entry_module->space->domain,1)) goto work_failure;
+    if(!beam_work_domain_charge(c_p->entry_module->space->domain,1)) goto work_failure;
     const struct Singleton *middle=low+(high-low)/2;
     if(selected<middle->value) high=middle;
     else if(selected>middle->value) low=middle+1;
@@ -293,7 +293,7 @@ OpCase(i_select_val_bins_yfI):
   const struct Singleton *low=(const struct Singleton *)(I+3),*high=low+count;
   if(!count) goto malformed_code;
   while(low<high) {
-    if(!lb_work_domain_charge(c_p->entry_module->space->domain,1)) goto work_failure;
+    if(!beam_work_domain_charge(c_p->entry_module->space->domain,1)) goto work_failure;
     const struct Singleton *middle=low+(high-low)/2;
     if(selected<middle->value) high=middle;
     else if(selected>middle->value) low=middle+1;
@@ -361,12 +361,12 @@ OpCase(i_select_val_bins_yfI):
       *destination_ptr=band_left&band_right; I+=4; Goto(*I);
     }
     reg[0]=band_left; reg[1]=band_right;
-    SWAPOUT; Eterm result=lb_bif_band_2(c_p,reg,I); SWAPIN;
+    SWAPOUT; Eterm result=beam_bif_band_2(c_p,reg,I); SWAPIN;
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-    if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-    if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-    if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
+    if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+    if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+    if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+    if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
     if(is_value(result)) {
       destination_ptr=REG_TARGET_PTR(destination); *destination_ptr=result; I+=4; Goto(*I);
     }
@@ -389,12 +389,12 @@ OpCase(i_select_val_bins_yfI):
       *destination_ptr=bor_left|bor_right; I+=4; Goto(*I);
     }
     reg[0]=bor_left; reg[1]=bor_right;
-    SWAPOUT; Eterm result=lb_bif_bor_2(c_p,reg,I); SWAPIN;
+    SWAPOUT; Eterm result=beam_bif_bor_2(c_p,reg,I); SWAPIN;
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-    if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-    if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-    if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
+    if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+    if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+    if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+    if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
     if(is_value(result)) {
       destination_ptr=REG_TARGET_PTR(destination); *destination_ptr=result; I+=4; Goto(*I);
     }
@@ -418,12 +418,12 @@ OpCase(i_select_val_bins_yfI):
       }
     }
     reg[0]=bxor_left; reg[1]=bxor_right;
-    SWAPOUT; Eterm result=lb_bif_bxor_2(c_p,reg,I); SWAPIN;
+    SWAPOUT; Eterm result=beam_bif_bxor_2(c_p,reg,I); SWAPIN;
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-    if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-    if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-    if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
+    if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+    if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+    if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+    if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
     if(is_value(result)) {
       destination_ptr=REG_TARGET_PTR(destination); *destination_ptr=result; I+=4; Goto(*I);
     }
@@ -442,9 +442,9 @@ OpCase(i_select_val_bins_yfI):
   OpCase(i_bs_get_integer_32_yfd): context=yb(I[1]); packed=I[2]; extraction_size=32; goto i_bs_get_integer_fixed__execute;
   i_bs_get_integer_fixed__execute: {
     Sint fail=fb(packed>>BEAM_WIDE_SHIFT); Eterm destination=db(packed&BEAM_WIDE_MASK);
-    if(!is_boxed(context) || *boxed_val(context)!=LB_HEADER_SUB_BITS) goto malformed_code;
+    if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) goto malformed_code;
     ErlSubBits *sb=(ErlSubBits *)boxed_val(context);
-    if(!lb_is_match_context(sb) || sb->start>sb->end) goto malformed_code;
+    if(!beam_is_match_context(sb) || sb->start>sb->end) goto malformed_code;
     if(sb->end-sb->start<extraction_size) {
       if(!fail) goto malformed_code;
       ASSERT(VALID_INSTR(*(I+fail))); I+=fail; Goto(*I);
@@ -469,10 +469,10 @@ OpCase(i_select_val_bins_yfI):
   i_bs_test_unit__execute: {
     Sint fail=fb(I[1]); Uint unit=packed>>BEAM_LOOSE_SHIFT; int failed=0;
     if(unit==0) goto malformed_code;
-    if(!is_boxed(context) || *boxed_val(context)!=LB_HEADER_SUB_BITS) failed=1;
+    if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) failed=1;
     else {
       ErlSubBits *sb=(ErlSubBits *)boxed_val(context);
-      if(!lb_is_match_context(sb) || sb->start>sb->end) goto malformed_code;
+      if(!beam_is_match_context(sb) || sb->start>sb->end) goto malformed_code;
       failed=((sb->end-sb->start)%unit)!=0;
     }
     if(failed) {
@@ -492,12 +492,12 @@ OpCase(i_select_val_bins_yfI):
     Sint fail=jb(packed&BEAM_WIDE_MASK);
     Uint previous_freason=c_p->freason;
     reg[0]=div_left; reg[1]=div_right;
-    SWAPOUT; Eterm result=lb_bif_div_2(c_p,reg,I); SWAPIN;
+    SWAPOUT; Eterm result=beam_bif_div_2(c_p,reg,I); SWAPIN;
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-    if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-    if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-    if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
+    if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+    if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+    if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+    if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
     if(is_value(result)) {
       destination_ptr=REG_TARGET_PTR(destination); *destination_ptr=result; I+=4; Goto(*I);
     }
@@ -518,12 +518,12 @@ OpCase(i_select_val_bins_yfI):
       *destination_ptr=make_small(~signed_val(bnot_operand)); I+=3; Goto(*I);
     }
     reg[0]=bnot_operand;
-    SWAPOUT; Eterm result=lb_bif_bnot_1(c_p,reg,I); SWAPIN;
+    SWAPOUT; Eterm result=beam_bif_bnot_1(c_p,reg,I); SWAPIN;
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-    if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-    if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-    if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
+    if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+    if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+    if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+    if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
     if(is_value(result)) {
       destination_ptr=REG_TARGET_PTR(destination); *destination_ptr=result; I+=3; Goto(*I);
     }
@@ -543,12 +543,12 @@ OpCase(i_select_val_bins_yfI):
     Uint previous_freason=c_p->freason;
     reg[0]=shift_left; reg[1]=shift_amount;
     SWAPOUT;
-    Eterm result=next_op==op_i_bsr_ssjd?lb_bif_bsr_2(c_p,reg,I):lb_bif_bsl_2(c_p,reg,I);
+    Eterm result=next_op==op_i_bsr_ssjd?beam_bif_bsr_2(c_p,reg,I):beam_bif_bsl_2(c_p,reg,I);
     SWAPIN; FCALLS-=(Sint)c_p->last_native_cost;
-    if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-    if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-    if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-    if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
+    if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+    if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+    if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+    if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
     if(is_value(result)) {
       destination_ptr=REG_TARGET_PTR(destination); *destination_ptr=result; I+=4; Goto(*I);
     }
@@ -560,14 +560,14 @@ OpCase(i_select_val_bins_yfI):
 OpCase(i_hibernate):
 {
   SWAPOUT;
-  Eterm result=lb_bif_hibernate_0(c_p,c_p->reg,I);
+  Eterm result=beam_bif_hibernate_0(c_p,c_p->reg,I);
   SWAPIN;
   FCALLS-=1+(Sint)c_p->last_native_cost;
   if(is_non_value(result)) {
-    if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-    if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-    if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-    if(c_p->status==LB_PROCESS_INVALID) goto malformed_code;
+    if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+    if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+    if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+    if(c_p->status==BEAM_PROCESS_INVALID) goto malformed_code;
     goto find_func_info;
   }
   x(0)=result; c_p->yield_requested=0; c_p->arity=1; ++I;
@@ -580,10 +580,10 @@ OpCase(fconv_Sl):
   Uint destination=packed>>BEAM_LOOSE_SHIFT;
   if(!FLOAT_REG_VALID(destination)) goto malformed_code;
   if(is_small(source)) FLOAT_REG(destination)=(double)signed_val(source);
-  else if(lb_is_big(source)) {
-    if(lb_big_to_double(source,&FLOAT_REG(destination))<0) { c_p->freason=LB_EXC_BADARITH; goto find_func_info; }
+  else if(beam_is_big(source)) {
+    if(beam_big_to_double(source,&FLOAT_REG(destination))<0) { c_p->freason=BEAM_EXC_BADARITH; goto find_func_info; }
   } else if(!is_not_float(source)) memcpy(&FLOAT_REG(destination),boxed_val(source)+1,sizeof(double));
-  else { c_p->freason=LB_EXC_BADARITH; goto find_func_info; }
+  else { c_p->freason=BEAM_EXC_BADARITH; goto find_func_info; }
   BeamInstr next=I[2]; I+=2; GotoPF(next);
 }
 OpCase(fload_Sl):
@@ -591,7 +591,7 @@ OpCase(fload_Sl):
   Eterm packed=I[1],source=Sb(packed&BEAM_LOOSE_MASK);
   Uint destination=packed>>BEAM_LOOSE_SHIFT;
   if(!FLOAT_REG_VALID(destination)) goto malformed_code;
-  if(is_not_float(source)) { c_p->freason=LB_EXC_BADARITH; goto find_func_info; }
+  if(is_not_float(source)) { c_p->freason=BEAM_EXC_BADARITH; goto find_func_info; }
   memcpy(&FLOAT_REG(destination),boxed_val(source)+1,sizeof(double));
   BeamInstr next=I[2]; I+=2; GotoPF(next);
 }
@@ -615,10 +615,10 @@ OpCase(fstore_ld):
 OpCase(i_perf_counter): {
   struct timespec sample;
   if(clock_gettime(CLOCK_MONOTONIC,&sample)!=0 || sample.tv_sec<0 || sample.tv_nsec<0 || sample.tv_nsec>=1000000000L) {
-    c_p->freason=LB_EXC_SYSTEM_LIMIT; goto find_func_info;
+    c_p->freason=BEAM_EXC_SYSTEM_LIMIT; goto find_func_info;
   }
   if((uint64_t)sample.tv_sec>UINT64_MAX/UINT64_C(1000000000)) {
-    c_p->freason=LB_EXC_SYSTEM_LIMIT; goto find_func_info;
+    c_p->freason=BEAM_EXC_SYSTEM_LIMIT; goto find_func_info;
   }
   uint64_t counter=(uint64_t)sample.tv_sec*UINT64_C(1000000000)+(uint64_t)sample.tv_nsec;
   if(counter<=(uint64_t)MAX_SMALL) x(0)=make_small((Sint)counter);
@@ -638,10 +638,10 @@ OpCase(i_fadd_lll):
   Uint destination=packed>>(2*BEAM_TIGHT_SHIFT);
   if(!FLOAT_REG_VALID(left) || !FLOAT_REG_VALID(right) || !FLOAT_REG_VALID(destination)) goto malformed_code;
   fenv_t previous;
-  if(fegetenv(&previous) || fesetenv(FE_DFL_ENV)) { c_p->status=LB_PROCESS_ENVIRONMENT; goto environment_failure; }
+  if(fegetenv(&previous) || fesetenv(FE_DFL_ENV)) { c_p->status=BEAM_PROCESS_ENVIRONMENT; goto environment_failure; }
   double result=FLOAT_REG(left)+FLOAT_REG(right); int finite=isfinite(result);
-  if(fesetenv(&previous)) { c_p->status=LB_PROCESS_ENVIRONMENT; goto environment_failure; }
-  if(!finite) { c_p->freason=LB_EXC_BADARITH; goto find_func_info; }
+  if(fesetenv(&previous)) { c_p->status=BEAM_PROCESS_ENVIRONMENT; goto environment_failure; }
+  if(!finite) { c_p->freason=BEAM_EXC_BADARITH; goto find_func_info; }
   FLOAT_REG(destination)=result; BeamInstr next=I[2]; I+=2; GotoPF(next);
 }
 OpCase(i_fsub_lll):
@@ -651,10 +651,10 @@ OpCase(i_fsub_lll):
   Uint destination=packed>>(2*BEAM_TIGHT_SHIFT);
   if(!FLOAT_REG_VALID(left) || !FLOAT_REG_VALID(right) || !FLOAT_REG_VALID(destination)) goto malformed_code;
   fenv_t previous;
-  if(fegetenv(&previous) || fesetenv(FE_DFL_ENV)) { c_p->status=LB_PROCESS_ENVIRONMENT; goto environment_failure; }
+  if(fegetenv(&previous) || fesetenv(FE_DFL_ENV)) { c_p->status=BEAM_PROCESS_ENVIRONMENT; goto environment_failure; }
   double result=FLOAT_REG(left)-FLOAT_REG(right); int finite=isfinite(result);
-  if(fesetenv(&previous)) { c_p->status=LB_PROCESS_ENVIRONMENT; goto environment_failure; }
-  if(!finite) { c_p->freason=LB_EXC_BADARITH; goto find_func_info; }
+  if(fesetenv(&previous)) { c_p->status=BEAM_PROCESS_ENVIRONMENT; goto environment_failure; }
+  if(!finite) { c_p->freason=BEAM_EXC_BADARITH; goto find_func_info; }
   FLOAT_REG(destination)=result; BeamInstr next=I[2]; I+=2; GotoPF(next);
 }
 OpCase(i_fnegate_ll):
@@ -673,7 +673,7 @@ OpCase(i_fmul_lll):
   Uint destination=packed>>(2*BEAM_TIGHT_SHIFT);
   if(!FLOAT_REG_VALID(left) || !FLOAT_REG_VALID(right) || !FLOAT_REG_VALID(destination)) goto malformed_code;
   double result=FLOAT_REG(left)*FLOAT_REG(right);
-  if(!isfinite(result)) { c_p->freason=LB_EXC_BADARITH; goto find_func_info; }
+  if(!isfinite(result)) { c_p->freason=BEAM_EXC_BADARITH; goto find_func_info; }
   FLOAT_REG(destination)=result; BeamInstr next=I[2]; I+=2; GotoPF(next);
 }
 OpCase(i_fdiv_lll):
@@ -683,10 +683,10 @@ OpCase(i_fdiv_lll):
   Uint destination=packed>>(2*BEAM_TIGHT_SHIFT);
   if(!FLOAT_REG_VALID(left) || !FLOAT_REG_VALID(right) || !FLOAT_REG_VALID(destination)) goto malformed_code;
   fenv_t previous;
-  if(fegetenv(&previous) || fesetenv(FE_DFL_ENV)) { c_p->status=LB_PROCESS_ENVIRONMENT; goto environment_failure; }
+  if(fegetenv(&previous) || fesetenv(FE_DFL_ENV)) { c_p->status=BEAM_PROCESS_ENVIRONMENT; goto environment_failure; }
   double result=FLOAT_REG(left)/FLOAT_REG(right); int finite=isfinite(result);
-  if(fesetenv(&previous)) { c_p->status=LB_PROCESS_ENVIRONMENT; goto environment_failure; }
-  if(!finite) { c_p->freason=LB_EXC_BADARITH; goto find_func_info; }
+  if(fesetenv(&previous)) { c_p->status=BEAM_PROCESS_ENVIRONMENT; goto environment_failure; }
+  if(!finite) { c_p->freason=BEAM_EXC_BADARITH; goto find_func_info; }
   FLOAT_REG(destination)=result; BeamInstr next=I[2]; I+=2; GotoPF(next);
 }
 
@@ -694,13 +694,13 @@ OpCase(is_ge_fxx):
 {
   Eterm tmp_packed1 = I[2];
   Eterm operands[2]={xb(tmp_packed1&BEAM_LOOSE_MASK),xb((tmp_packed1>>BEAM_LOOSE_SHIFT))},comparison;
-  SWAPOUT; comparison=lb_bif_sge_2(c_p,operands,I); SWAPIN;
+  SWAPOUT; comparison=beam_bif_sge_2(c_p,operands,I); SWAPIN;
   FCALLS-=(Sint)c_p->last_native_cost;
-  if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-  if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-  if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-  if(c_p->status==LB_PROCESS_ENVIRONMENT) goto environment_failure;
-  if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
+  if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+  if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+  if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+  if(c_p->status==BEAM_PROCESS_ENVIRONMENT) goto environment_failure;
+  if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
   if(comparison!=am_true && comparison!=am_false) goto malformed_code;
   if(comparison==am_false) { ASSERT(VALID_INSTR(*(I + (I[1]) + 0)));
   I += I[1] + 0;;
@@ -714,13 +714,13 @@ OpCase(is_ge_literal_fcx):
 {
   Eterm tmp_packed1 = I[1];
   Eterm operands[2]={I[2],xb((tmp_packed1>>BEAM_WIDE_SHIFT))},comparison;
-  SWAPOUT; comparison=lb_bif_sge_2(c_p,operands,I); SWAPIN;
+  SWAPOUT; comparison=beam_bif_sge_2(c_p,operands,I); SWAPIN;
   FCALLS-=(Sint)c_p->last_native_cost;
-  if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-  if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-  if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-  if(c_p->status==LB_PROCESS_ENVIRONMENT) goto environment_failure;
-  if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
+  if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+  if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+  if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+  if(c_p->status==BEAM_PROCESS_ENVIRONMENT) goto environment_failure;
+  if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
   if(comparison!=am_true && comparison!=am_false) goto malformed_code;
   if(comparison==am_false) { ASSERT(VALID_INSTR(*(I + (fb(tmp_packed1&BEAM_WIDE_MASK)) + 0)));
   I += fb(tmp_packed1&BEAM_WIDE_MASK) + 0;;
@@ -734,13 +734,13 @@ OpCase(is_ge_literal_fxc):
 {
   Eterm tmp_packed1 = I[1];
   Eterm operands[2]={xb((tmp_packed1>>BEAM_WIDE_SHIFT)),I[2]},comparison;
-  SWAPOUT; comparison=lb_bif_sge_2(c_p,operands,I); SWAPIN;
+  SWAPOUT; comparison=beam_bif_sge_2(c_p,operands,I); SWAPIN;
   FCALLS-=(Sint)c_p->last_native_cost;
-  if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-  if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-  if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-  if(c_p->status==LB_PROCESS_ENVIRONMENT) goto environment_failure;
-  if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
+  if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+  if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+  if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+  if(c_p->status==BEAM_PROCESS_ENVIRONMENT) goto environment_failure;
+  if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
   if(comparison!=am_true && comparison!=am_false) goto malformed_code;
   if(comparison==am_false) { ASSERT(VALID_INSTR(*(I + (fb(tmp_packed1&BEAM_WIDE_MASK)) + 0)));
   I += fb(tmp_packed1&BEAM_WIDE_MASK) + 0;;
@@ -754,13 +754,13 @@ OpCase(is_lt_fxx):
 {
   Eterm tmp_packed1 = I[2];
   Eterm operands[2]={xb(tmp_packed1&BEAM_LOOSE_MASK),xb((tmp_packed1>>BEAM_LOOSE_SHIFT))},comparison;
-  SWAPOUT; comparison=lb_bif_slt_2(c_p,operands,I); SWAPIN;
+  SWAPOUT; comparison=beam_bif_slt_2(c_p,operands,I); SWAPIN;
   FCALLS-=(Sint)c_p->last_native_cost;
-  if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-  if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-  if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-  if(c_p->status==LB_PROCESS_ENVIRONMENT) goto environment_failure;
-  if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
+  if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+  if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+  if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+  if(c_p->status==BEAM_PROCESS_ENVIRONMENT) goto environment_failure;
+  if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
   if(comparison!=am_true && comparison!=am_false) goto malformed_code;
   if(comparison==am_false) { ASSERT(VALID_INSTR(*(I + (I[1]) + 0)));
   I += I[1] + 0;;
@@ -774,13 +774,13 @@ OpCase(is_lt_literal_fcx):
 {
   Eterm tmp_packed1 = I[1];
   Eterm operands[2]={I[2],xb((tmp_packed1>>BEAM_WIDE_SHIFT))},comparison;
-  SWAPOUT; comparison=lb_bif_slt_2(c_p,operands,I); SWAPIN;
+  SWAPOUT; comparison=beam_bif_slt_2(c_p,operands,I); SWAPIN;
   FCALLS-=(Sint)c_p->last_native_cost;
-  if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-  if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-  if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-  if(c_p->status==LB_PROCESS_ENVIRONMENT) goto environment_failure;
-  if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
+  if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+  if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+  if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+  if(c_p->status==BEAM_PROCESS_ENVIRONMENT) goto environment_failure;
+  if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
   if(comparison!=am_true && comparison!=am_false) goto malformed_code;
   if(comparison==am_false) { ASSERT(VALID_INSTR(*(I + (fb(tmp_packed1&BEAM_WIDE_MASK)) + 0)));
   I += fb(tmp_packed1&BEAM_WIDE_MASK) + 0;;
@@ -794,13 +794,13 @@ OpCase(is_lt_literal_fxc):
 {
   Eterm tmp_packed1 = I[1];
   Eterm operands[2]={xb((tmp_packed1>>BEAM_WIDE_SHIFT)),I[2]},comparison;
-  SWAPOUT; comparison=lb_bif_slt_2(c_p,operands,I); SWAPIN;
+  SWAPOUT; comparison=beam_bif_slt_2(c_p,operands,I); SWAPIN;
   FCALLS-=(Sint)c_p->last_native_cost;
-  if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-  if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-  if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-  if(c_p->status==LB_PROCESS_ENVIRONMENT) goto environment_failure;
-  if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
+  if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+  if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+  if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+  if(c_p->status==BEAM_PROCESS_ENVIRONMENT) goto environment_failure;
+  if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
   if(comparison!=am_true && comparison!=am_false) goto malformed_code;
   if(comparison==am_false) { ASSERT(VALID_INSTR(*(I + (fb(tmp_packed1&BEAM_WIDE_MASK)) + 0)));
   I += fb(tmp_packed1&BEAM_WIDE_MASK) + 0;;
@@ -818,13 +818,13 @@ OpCase(is_ge_fss):
   GetSource(I[3], targ2);
   {
     Eterm operands[2]={targ1,targ2},comparison;
-  SWAPOUT; comparison=lb_bif_sge_2(c_p,operands,I); SWAPIN;
+  SWAPOUT; comparison=beam_bif_sge_2(c_p,operands,I); SWAPIN;
   FCALLS-=(Sint)c_p->last_native_cost;
-  if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-  if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-  if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-  if(c_p->status==LB_PROCESS_ENVIRONMENT) goto environment_failure;
-  if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
+  if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+  if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+  if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+  if(c_p->status==BEAM_PROCESS_ENVIRONMENT) goto environment_failure;
+  if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
   if(comparison!=am_true && comparison!=am_false) goto malformed_code;
   if(comparison==am_false) { ASSERT(VALID_INSTR(*(I + (I[1]) + 0)));
     I += I[1] + 0;;
@@ -843,13 +843,13 @@ OpCase(is_lt_fss):
   GetSource(I[3], targ2);
   {
     Eterm operands[2]={targ1,targ2},comparison;
-  SWAPOUT; comparison=lb_bif_slt_2(c_p,operands,I); SWAPIN;
+  SWAPOUT; comparison=beam_bif_slt_2(c_p,operands,I); SWAPIN;
   FCALLS-=(Sint)c_p->last_native_cost;
-  if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-  if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-  if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-  if(c_p->status==LB_PROCESS_ENVIRONMENT) goto environment_failure;
-  if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
+  if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+  if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+  if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+  if(c_p->status==BEAM_PROCESS_ENVIRONMENT) goto environment_failure;
+  if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
   if(comparison!=am_true && comparison!=am_false) goto malformed_code;
   if(comparison==am_false) { ASSERT(VALID_INSTR(*(I + (I[1]) + 0)));
     I += I[1] + 0;;
@@ -1091,7 +1091,7 @@ OpCase(put_tuple2_xI):
   Eterm* dst_ptr = &(xb(tmp_packed1&BEAM_WIDE_MASK));
 
   if (!arity || (Uint)(E-HTOP) < arity+1+S_RESERVED || c_p->heap_reserved < arity+1) goto malformed_code;
-  if(!lb_work_domain_charge(c_p->entry_module->space->domain,arity+lb_work_bulk_units(arity+1))) goto work_failure;
+  if(!beam_work_domain_charge(c_p->entry_module->space->domain,arity+beam_work_bulk_units(arity+1))) goto work_failure;
   c_p->heap_reserved -= arity+1;
   *hp++ = make_arityval(arity);
   I = I+2;
@@ -1129,7 +1129,7 @@ OpCase(put_tuple2_yI):
   Eterm* dst_ptr = &(yb(tmp_packed1&BEAM_WIDE_MASK));
 
   if (!arity || (Uint)(E-HTOP) < arity+1+S_RESERVED || c_p->heap_reserved < arity+1) goto malformed_code;
-  if(!lb_work_domain_charge(c_p->entry_module->space->domain,arity+lb_work_bulk_units(arity+1))) goto work_failure;
+  if(!beam_work_domain_charge(c_p->entry_module->space->domain,arity+beam_work_bulk_units(arity+1))) goto work_failure;
   c_p->heap_reserved -= arity+1;
   *hp++ = make_arityval(arity);
   I = I+2;
@@ -1174,9 +1174,9 @@ OpCase(put_tuple2_yI):
       goto malformed_code;
     GetSource(I[1],element);
     if(!is_tuple(source) || arityval(*tuple_val(source))!=size) {
-      c_p->freason=LB_EXC_BADRECORD; c_p->fvalue=source; goto find_func_info;
+      c_p->freason=BEAM_EXC_BADRECORD; c_p->fvalue=source; goto find_func_info;
     }
-    if(!lb_work_domain_charge(c_p->entry_module->space->domain,size+lb_work_bulk_units(size+1))) goto work_failure;
+    if(!beam_work_domain_charge(c_p->entry_module->space->domain,size+beam_work_bulk_units(size+1))) goto work_failure;
     reg[MAX_REG-1]=*destination;
     memcpy(HTOP,tuple_val(source),(size+1)*sizeof(Eterm)); HTOP[offset]=element;
     *destination=make_tuple(HTOP); HTOP+=size+1; c_p->heap_reserved-=size+1;
@@ -1191,7 +1191,7 @@ OpCase(put_tuple2_yI):
     Uint offset=Ib(I[1]);
     if(!offset || offset>MAX_REG-1 || (size_t)(HTOP-c_p->heap)<offset) goto malformed_code;
     GetSource(I[2],element);
-    if(!lb_work_domain_charge(c_p->entry_module->space->domain,1)) goto work_failure;
+    if(!beam_work_domain_charge(c_p->entry_module->space->domain,1)) goto work_failure;
     HTOP[-(Sint)offset]=element; I+=3; ASSERT(VALID_INSTR(*I)); Goto(*I);
   }
   OpCase(i_update_record_in_place_done): I+=1; ASSERT(VALID_INSTR(*I)); Goto(*I);
@@ -1205,7 +1205,7 @@ OpCase(test_heap_1_put_list_Iy):
   if (ERTS_UNLIKELY((Uint)(E - HTOP) < (need + S_RESERVED))) {
     SWAPOUT;
     c_p->i = I;
-    if (!lb_process_collect_live(c_p, need, 1)) goto memory_failure;
+    if (!beam_process_collect_live(c_p, need, 1)) goto memory_failure;
     FCALLS -= (Sint)c_p->last_gc_cost;
     SWAPIN;
   }
@@ -1237,7 +1237,7 @@ OpCase(test_heap_It):
         c_p->i = I;
       } while (0);
 
-      if (!lb_process_collect_live(c_p, need, tb((tmp_packed1>>BEAM_WIDE_SHIFT)))) goto memory_failure;
+      if (!beam_process_collect_live(c_p, need, tb((tmp_packed1>>BEAM_WIDE_SHIFT)))) goto memory_failure;
       FCALLS -= (Sint)c_p->last_gc_cost;
 
 
@@ -1324,14 +1324,14 @@ OpCase(case_end_x):
 OpCase(badrecord_s):
 {
   c_p->fvalue = Sb(I[1]);
-  c_p->freason = LB_EXC_BADRECORD;
+  c_p->freason = BEAM_EXC_BADRECORD;
   goto find_func_info;
   ASSERT(!"Fell through 'badrecord' (-no_next)");
 }
 
 OpCase(if_end):
 {
-  c_p->freason = LB_EXC_IF_CLAUSE;
+  c_p->freason = BEAM_EXC_IF_CLAUSE;
   goto find_func_info;
   ASSERT(!"Fell through 'if_end' (-no_next)");
 }
@@ -1343,48 +1343,48 @@ OpCase(build_stacktrace):
 
 OpCase(i_raise):
 {
-  Eterm caught_class=lb_exception_class(c_p->freason);
+  Eterm caught_class=beam_exception_class(c_p->freason);
   if(!is_atom(caught_class)) goto malformed_code;
   x(0)=caught_class;
-  Eterm raised=lb_bif_raise_3(c_p,reg,I);
+  Eterm raised=beam_bif_raise_3(c_p,reg,I);
   FCALLS-=1+(Sint)c_p->last_native_cost;
-  if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-  if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-  if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-  if(c_p->status!=LB_PROCESS_READY) goto malformed_code;
+  if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+  if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+  if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+  if(c_p->status!=BEAM_PROCESS_READY) goto malformed_code;
   if(!is_non_value(raised)) {
     if(raised!=am_badarg) goto malformed_code;
-    c_p->fvalue=am_badarg; c_p->freason=LB_EXC_BADARG;
-  } else if(c_p->freason==LB_EXC_NULL) goto malformed_code;
+    c_p->fvalue=am_badarg; c_p->freason=BEAM_EXC_BADARG;
+  } else if(c_p->freason==BEAM_EXC_NULL) goto malformed_code;
   goto find_func_info;
 }
 
 OpCase(raw_raise):
 {
-  Eterm raised=lb_bif_raise_3(c_p,reg,I);
+  Eterm raised=beam_bif_raise_3(c_p,reg,I);
   FCALLS-=1+(Sint)c_p->last_native_cost;
-  if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-  if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-  if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-  if(c_p->status!=LB_PROCESS_READY) goto malformed_code;
+  if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+  if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+  if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+  if(c_p->status!=BEAM_PROCESS_READY) goto malformed_code;
   if(!is_non_value(raised)) {
     if(raised!=am_badarg) goto malformed_code;
     x(0)=am_badarg; I++; Goto(*I);
   }
-  if(c_p->freason==LB_EXC_NULL) goto malformed_code;
+  if(c_p->freason==BEAM_EXC_NULL) goto malformed_code;
   goto find_func_info;
 }
 
 OpCase(catch_yf):
 {
-  LbCatchFrame *frame; void *memory; LbAllocStatus allocated;
+  BeamCatchFrame *frame; void *memory; BeamAllocStatus allocated;
   const BeamInstr *failure=I+(Sint)I[2];
   if(I[1]%sizeof(Eterm) || !pc_valid(c_p,failure)) goto malformed_code;
-  if(!lb_work_domain_charge(c_p->entry_module->space->domain,2)) goto work_failure;
-  allocated=lb_alloc_domain_allocate(c_p->entry_module->space->domain,sizeof(*frame),&memory);
-  if(allocated==LB_ALLOC_WORK_LIMIT) goto work_failure;
-  if(allocated==LB_ALLOC_LIMIT) goto resource_limit;
-  if(allocated!=LB_ALLOC_OK) goto memory_failure;
+  if(!beam_work_domain_charge(c_p->entry_module->space->domain,2)) goto work_failure;
+  allocated=beam_alloc_domain_allocate(c_p->entry_module->space->domain,sizeof(*frame),&memory);
+  if(allocated==BEAM_ALLOC_WORK_LIMIT) goto work_failure;
+  if(allocated==BEAM_ALLOC_LIMIT) goto resource_limit;
+  if(allocated!=BEAM_ALLOC_OK) goto memory_failure;
   frame=memory; frame->previous=c_p->catch_frames;
   frame->stack_offset=(size_t)(c_p->hend-E); frame->y_offset=(size_t)I[1];
   frame->failure_pc=failure; frame->saved_freason=c_p->freason; c_p->catch_frames=frame;
@@ -1394,11 +1394,11 @@ OpCase(catch_yf):
 OpCase(try_end_y):
 OpCase(try_case_y):
 {
-  LbCatchFrame *frame=c_p->catch_frames;
+  BeamCatchFrame *frame=c_p->catch_frames;
   if(!frame || frame->stack_offset!=(size_t)(c_p->hend-E) || frame->y_offset!=(size_t)I[1]) goto malformed_code;
   Uint saved_freason=frame->saved_freason;
   c_p->catch_frames=frame->previous;
-  lb_release(c_p->entry_module->space->domain,frame);
+  beam_release(c_p->entry_module->space->domain,frame);
   make_blank(yb(I[1]));
   if(next_op==op_try_case_y) {
     if(!is_non_value(x(0))) goto malformed_code;
@@ -1409,19 +1409,19 @@ OpCase(try_case_y):
 
 OpCase(catch_end_y):
 {
-  LbCatchFrame *frame=c_p->catch_frames;
+  BeamCatchFrame *frame=c_p->catch_frames;
   if(!frame || frame->stack_offset!=(size_t)(c_p->hend-E) || frame->y_offset!=(size_t)I[1]) goto malformed_code;
   c_p->catch_frames=frame->previous;
   c_p->freason=frame->saved_freason;
-  lb_release(c_p->entry_module->space->domain,frame);
+  beam_release(c_p->entry_module->space->domain,frame);
   make_blank(yb(I[1])); I+=2;
   if(is_non_value(x(0))) {
     if(x(3)==am_throw) x(0)=x(1);
     else if(x(3)==am_error || x(3)==am_exit) {
-      if(!lb_work_domain_charge(c_p->entry_module->space->domain,3)) goto work_failure;
+      if(!beam_work_domain_charge(c_p->entry_module->space->domain,3)) goto work_failure;
       if((Uint)(E-HTOP)<3+S_RESERVED) {
         SWAPOUT;
-        if(!lb_process_collect_live(c_p,3,MAX_REG)) goto memory_failure;
+        if(!beam_process_collect_live(c_p,3,MAX_REG)) goto memory_failure;
         SWAPIN; FCALLS-=(Sint)c_p->last_gc_cost;
       }
       HEAP_SPACE_VERIFIED(3); x(0)=TUPLE2(HTOP,am_EXIT,x(1)); HTOP+=3;
@@ -1432,7 +1432,7 @@ OpCase(catch_end_y):
 
 OpCase(try_case_end_s):
 {
-  c_p->fvalue=Sb(I[1]); c_p->freason=LB_EXC_TRY_CLAUSE; goto find_func_info;
+  c_p->fvalue=Sb(I[1]); c_p->freason=BEAM_EXC_TRY_CLAUSE; goto find_func_info;
 }
 
 OpCase(i_allocate_zero_tt):
@@ -1443,7 +1443,7 @@ OpCase(i_allocate_zero_tt):
   int i = tb(tmp_packed1&BEAM_LOOSE_MASK);
   do {
     unsigned needed = i + 1;
-    if(!lb_work_domain_charge(c_p->entry_module->space->domain,lb_work_bulk_units(needed))) goto work_failure;
+    if(!beam_work_domain_charge(c_p->entry_module->space->domain,beam_work_bulk_units(needed))) goto work_failure;
     do {
       Uint need = 0 + needed;
       if (ERTS_UNLIKELY((Uint)(E - HTOP) < (need + S_RESERVED))) {
@@ -1458,7 +1458,7 @@ OpCase(i_allocate_zero_tt):
           c_p->i = I;
         } while (0);
 
-        if (!lb_process_collect_live(c_p, need, tb((tmp_packed1>>BEAM_LOOSE_SHIFT)))) goto memory_failure;
+        if (!beam_process_collect_live(c_p, need, tb((tmp_packed1>>BEAM_LOOSE_SHIFT)))) goto memory_failure;
       FCALLS -= (Sint)c_p->last_gc_cost;
 
 
@@ -1486,7 +1486,7 @@ OpCase(i_allocate_heap_zero_tIt):
   int i = tb(tmp_packed1&BEAM_WIDE_MASK);
   do {
     unsigned needed = i + 1;
-    if(!lb_work_domain_charge(c_p->entry_module->space->domain,lb_work_bulk_units(needed))) goto work_failure;
+    if(!beam_work_domain_charge(c_p->entry_module->space->domain,beam_work_bulk_units(needed))) goto work_failure;
     do {
       Uint need = Ib((tmp_packed1>>BEAM_WIDE_SHIFT)) + needed;
       if (ERTS_UNLIKELY((Uint)(E - HTOP) < (need + S_RESERVED))) {
@@ -1501,7 +1501,7 @@ OpCase(i_allocate_heap_zero_tIt):
           c_p->i = I;
         } while (0);
 
-        if (!lb_process_collect_live(c_p, need, I[2])) goto memory_failure;
+        if (!beam_process_collect_live(c_p, need, I[2])) goto memory_failure;
       FCALLS -= (Sint)c_p->last_gc_cost;
 
 
@@ -1526,18 +1526,18 @@ OpCase(allocate_init_tty):
   Eterm tmp_packed1 = I[1];
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   unsigned needed = tb(tmp_packed1&BEAM_TIGHT_MASK) + 1;
-  if(!lb_work_domain_charge(c_p->entry_module->space->domain,lb_work_bulk_units(needed))) goto work_failure;
+  if(!beam_work_domain_charge(c_p->entry_module->space->domain,beam_work_bulk_units(needed))) goto work_failure;
   if (ERTS_UNLIKELY((Uint)(E - HTOP) < (needed + S_RESERVED))) {
     SWAPOUT;
     c_p->i = I;
-    if (!lb_process_collect_live(c_p, needed, tb((tmp_packed1>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK))) goto memory_failure;
+    if (!beam_process_collect_live(c_p, needed, tb((tmp_packed1>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK))) goto memory_failure;
     FCALLS -= (Sint)c_p->last_gc_cost;
     SWAPIN;
   }
   HEAP_SPACE_VERIFIED(0);
   E -= needed;
   *E = NIL;
-  for (unsigned lb_y=1; lb_y<needed; ++lb_y) E[lb_y]=NIL;
+  for (unsigned beam_y=1; beam_y<needed; ++beam_y) E[beam_y]=NIL;
   make_blank(yb((tmp_packed1>>(2*BEAM_TIGHT_SHIFT))));
   I += 2;
   ASSERT(VALID_INSTR(next_pf));
@@ -1550,7 +1550,7 @@ OpCase(allocate_tt):
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   do {
     unsigned needed = tb(tmp_packed1&BEAM_LOOSE_MASK) + 1;
-    if(!lb_work_domain_charge(c_p->entry_module->space->domain,lb_work_bulk_units(needed))) goto work_failure;
+    if(!beam_work_domain_charge(c_p->entry_module->space->domain,beam_work_bulk_units(needed))) goto work_failure;
     do {
       Uint need = 0 + needed;
       if (ERTS_UNLIKELY((Uint)(E - HTOP) < (need + S_RESERVED))) {
@@ -1565,7 +1565,7 @@ OpCase(allocate_tt):
           c_p->i = I;
         } while (0);
 
-        if (!lb_process_collect_live(c_p, need, tb((tmp_packed1>>BEAM_LOOSE_SHIFT)))) goto memory_failure;
+        if (!beam_process_collect_live(c_p, need, tb((tmp_packed1>>BEAM_LOOSE_SHIFT)))) goto memory_failure;
       FCALLS -= (Sint)c_p->last_gc_cost;
 
 
@@ -1576,7 +1576,7 @@ OpCase(allocate_tt):
     } while (0);
     E -= needed;
     *E = NIL;
-    for (unsigned lb_y=1; lb_y<needed; ++lb_y) E[lb_y]=NIL;
+    for (unsigned beam_y=1; beam_y<needed; ++beam_y) E[beam_y]=NIL;
   } while (0);
   I += 2;
   ASSERT(VALID_INSTR(next_pf));
@@ -1589,7 +1589,7 @@ OpCase(allocate_heap_tIt):
   BeamInstr next_pf = BeamCodeAddr(I[3]);
   do {
     unsigned needed = tb(tmp_packed1&BEAM_WIDE_MASK) + 1;
-    if(!lb_work_domain_charge(c_p->entry_module->space->domain,lb_work_bulk_units(needed))) goto work_failure;
+    if(!beam_work_domain_charge(c_p->entry_module->space->domain,beam_work_bulk_units(needed))) goto work_failure;
     do {
       Uint need = Ib((tmp_packed1>>BEAM_WIDE_SHIFT)) + needed;
       if (ERTS_UNLIKELY((Uint)(E - HTOP) < (need + S_RESERVED))) {
@@ -1604,7 +1604,7 @@ OpCase(allocate_heap_tIt):
           c_p->i = I;
         } while (0);
 
-        if (!lb_process_collect_live(c_p, need, I[2])) goto memory_failure;
+        if (!beam_process_collect_live(c_p, need, I[2])) goto memory_failure;
       FCALLS -= (Sint)c_p->last_gc_cost;
 
 
@@ -1615,7 +1615,7 @@ OpCase(allocate_heap_tIt):
     } while (0);
     E -= needed;
     *E = NIL;
-    for (unsigned lb_y=1; lb_y<needed; ++lb_y) E[lb_y]=NIL;
+    for (unsigned beam_y=1; beam_y<needed; ++beam_y) E[beam_y]=NIL;
   } while (0);
   I += 3;
   ASSERT(VALID_INSTR(next_pf));
@@ -1628,18 +1628,18 @@ OpCase(i_create_local_native_record_qdtI): {
     if(!is_list(I[1]) || !is_tuple(CAR(list_val(I[1]))) ||
        arityval(*tuple_val(CAR(list_val(I[1]))))<5 ||
        !c_p->pc_module || !c_p->pc_module->program ||
-       size%2 || size>2*LB_FLATMAP_MAX_SIZE || live>MAX_REG ||
+       size%2 || size>2*BEAM_FLATMAP_MAX_SIZE || live>MAX_REG ||
        (dst&~(Uint)1)>=MAX_REG*sizeof(Eterm)) goto malformed_code;
     Eterm name=tuple_val(CAR(list_val(I[1])))[4];
-    const LbRecordDefinition *definition=NULL;
-    LbBeamProgram *program=c_p->pc_module->program;
+    const BeamRecordDefinition *definition=NULL;
+    BeamBeamProgram *program=c_p->pc_module->program;
     for(size_t i=0;i<program->record_count;++i)
         if(program->records[i].name==name) { definition=&program->records[i]; break; }
     if(!definition) {
-        c_p->freason=LB_EXC_BADRECORD; c_p->fvalue=name; goto find_func_info;
+        c_p->freason=BEAM_EXC_BADRECORD; c_p->fvalue=name; goto find_func_info;
     }
     SWAPOUT;
-    Eterm result=lb_record_create(c_p,definition,c_p->pc_module->name,live,size,I+4);
+    Eterm result=beam_record_create(c_p,definition,c_p->pc_module->name,live,size,I+4);
     SWAPIN;
     if(is_non_value(result)) goto find_func_info;
     if(dst&1) yb(dst&~(Uint)1)=result;
@@ -1652,11 +1652,11 @@ OpCase(i_update_native_record_jsdtI): {
     Uint dst=I[1]>>BEAM_WIDE_SHIFT;
     Uint live=I[3]&BEAM_WIDE_MASK,size=I[3]>>BEAM_WIDE_SHIFT;
     Eterm original;
-    if(!size || size%2 || size>2*LB_FLATMAP_MAX_SIZE || live>=MAX_REG ||
+    if(!size || size%2 || size>2*BEAM_FLATMAP_MAX_SIZE || live>=MAX_REG ||
        (dst&~(Uint)1)>=MAX_REG*sizeof(Eterm)) goto malformed_code;
     GetSource(I[2],original);
     SWAPOUT;
-    Eterm result=lb_record_update(c_p,original,live,size,I+4);
+    Eterm result=beam_record_update(c_p,original,live,size,I+4);
     SWAPIN;
     if(is_non_value(result)) {
         if(fail) { I+=fb(fail); Goto(*I); }
@@ -1671,51 +1671,51 @@ OpCase(i_create_native_record_jctI): {
     Uint fail=I[1];
     Eterm id=I[2];
     Uint live=I[3]&BEAM_WIDE_MASK,size=I[3]>>BEAM_WIDE_SHIFT;
-    const LbRecordDefinition *definition=NULL;
+    const BeamRecordDefinition *definition=NULL;
     if(!is_tuple(id) || arityval(*tuple_val(id))!=2 ||
        !is_atom(tuple_val(id)[1]) || !is_atom(tuple_val(id)[2]) ||
-       size%2 || size>2*LB_FLATMAP_MAX_SIZE || live>MAX_REG ||
+       size%2 || size>2*BEAM_FLATMAP_MAX_SIZE || live>MAX_REG ||
        !c_p->pc_module) goto malformed_code;
     Eterm target_module=tuple_val(id)[1],target_name=tuple_val(id)[2];
-    LbCodeModule *loaded=NULL;
-    for(LbCodeModule *candidate=c_p->pc_module->space->modules;candidate;candidate=candidate->next)
+    BeamCodeModule *loaded=NULL;
+    for(BeamCodeModule *candidate=c_p->pc_module->space->modules;candidate;candidate=candidate->next)
         if(candidate->published && candidate->name==target_module) { loaded=candidate; break; }
     if(loaded && loaded->program) {
-        LbBeamProgram *program=loaded->program;
+        BeamBeamProgram *program=loaded->program;
         for(size_t i=0;i<program->record_count;++i)
             if(program->records[i].name==target_name && program->records[i].exported) {
                 definition=&program->records[i]; break;
             }
     }
     if(!loaded && !c_p->record_retry_pc && c_p->pc_module->space->record_resolver) {
-        LbCodeSpace *space=c_p->pc_module->space;
-        LbCodeInput input;
-        LbCodeStatus status=LB_CODE_NOT_FOUND;
+        BeamCodeSpace *space=c_p->pc_module->space;
+        BeamCodeInput input;
+        BeamCodeStatus status=BEAM_CODE_NOT_FOUND;
         c_p->record_retry_pc=I;
         SWAPOUT;
         input=space->record_resolver(space->record_resolver_context,target_module);
-        if(input.data && input.size && input.size<=LB_CODE_BATCH_BYTES_LIMIT) {
-            LbCodeModule *resolved=NULL;
-            LbBeamError error;
-            status=lb_code_load(space,input.data,input.size,&resolved,&error);
-            if(status==LB_CODE_OK && resolved->name!=target_module) {
-                lb_code_unload(resolved);
-                status=LB_CODE_NOT_FOUND;
+        if(input.data && input.size && input.size<=BEAM_CODE_BATCH_BYTES_LIMIT) {
+            BeamCodeModule *resolved=NULL;
+            BeamBeamError error;
+            status=beam_code_load(space,input.data,input.size,&resolved,&error);
+            if(status==BEAM_CODE_OK && resolved->name!=target_module) {
+                beam_code_unload(resolved);
+                status=BEAM_CODE_NOT_FOUND;
             }
         }
         SWAPIN;
-        if(status==LB_CODE_NO_MEMORY) { c_p->record_retry_pc=NULL; goto memory_failure; }
-        if(status==LB_CODE_LIMIT) { c_p->record_retry_pc=NULL; goto resource_limit; }
+        if(status==BEAM_CODE_NO_MEMORY) { c_p->record_retry_pc=NULL; goto memory_failure; }
+        if(status==BEAM_CODE_LIMIT) { c_p->record_retry_pc=NULL; goto resource_limit; }
         Goto(op_finish_create_record);
     }
     c_p->record_retry_pc=NULL;
     if(!definition) {
-        c_p->fvalue=id; c_p->freason=LB_EXC_BADRECORD;
+        c_p->fvalue=id; c_p->freason=BEAM_EXC_BADRECORD;
         if(fail) { I+=fb(fail); Goto(*I); }
         goto find_func_info;
     }
     SWAPOUT;
-    Eterm result=lb_record_create(c_p,definition,target_module,live,size,I+4);
+    Eterm result=beam_record_create(c_p,definition,target_module,live,size,I+4);
     SWAPIN;
     if(is_non_value(result)) {
         if(fail) { I+=fb(fail); Goto(*I); }
@@ -1743,16 +1743,16 @@ OpCase(call_nif_early): {
        I>=c_p->pc_module->words+c_p->pc_module->word_count ||
        (*I==op_call_nif_WWW &&
         (size_t)(c_p->pc_module->words+c_p->pc_module->word_count-I)<4) ||
-       ((const LbCodeInfo *)(I-5))->op!=op_i_func_info_IaaI) goto malformed_code;
-    c_p->freason=LB_EXC_NOTSUP; c_p->fvalue=am_notsup;
+       ((const BeamCodeInfo *)(I-5))->op!=op_i_func_info_IaaI) goto malformed_code;
+    c_p->freason=BEAM_EXC_NOTSUP; c_p->fvalue=am_notsup;
     goto find_func_info;
 }
 
 OpCase(i_generic_breakpoint): {
     if(c_p->pc_module==NULL || I<c_p->pc_module->words+5 ||
        I>=c_p->pc_module->words+c_p->pc_module->word_count) goto malformed_code;
-    const LbCodeInfo *info=(const LbCodeInfo *)(I-5);
-    const LbGenericBreakpoint *bp=info->breakpoint;
+    const BeamCodeInfo *info=(const BeamCodeInfo *)(I-5);
+    const BeamGenericBreakpoint *bp=info->breakpoint;
     if(info->op!=op_i_func_info_IaaI || !bp || !VALID_INSTR(bp->orig_instr) ||
        bp->orig_instr==op_i_generic_breakpoint) goto malformed_code;
     Goto(bp->orig_instr);
@@ -1761,15 +1761,15 @@ OpCase(i_generic_breakpoint): {
 OpCase(i_debug_breakpoint):
     /* OTP calls the breakpoint error handler. This isolate has no debugger
      * handler; as with a missing import, the fallback is guest undef. */
-    c_p->freason=LB_EXC_UNDEF&~LB_EXF_SAVETRACE;
+    c_p->freason=BEAM_EXC_UNDEF&~BEAM_EXF_SAVETRACE;
     goto find_func_info;
 
 OpCase(call_error_handler): {
-  LbMissingImport *missing=(LbMissingImport *)((unsigned char *)I-offsetof(LbMissingImport,op));
+  BeamMissingImport *missing=(BeamMissingImport *)((unsigned char *)I-offsetof(BeamMissingImport,op));
   c_p->current=&missing->export.info.mfa;
   /* This isolate has no error_handler autoloader or executable MFA trace for
    * absent code, so the fallback is the ordinary guest undef exception. */
-  c_p->freason=LB_EXC_UNDEF&~LB_EXF_SAVETRACE;
+  c_p->freason=BEAM_EXC_UNDEF&~BEAM_EXF_SAVETRACE;
   goto find_func_info;
 }
 
@@ -2130,13 +2130,13 @@ OpCase(i_times_jssd):
 
 
 
-      SWAPOUT; result = lb_mixed_times(c_p, op1, op2); SWAPIN;
+      SWAPOUT; result = beam_mixed_times(c_p, op1, op2); SWAPIN;
       dst_ptr = REG_TARGET_PTR(dst); FCALLS -= (Sint)c_p->last_native_cost;
-      if (lb_alloc_domain_failure(c_p->entry_module->space->domain)==LB_ALLOC_WORK_LIMIT) goto work_failure;
-      if (c_p->status == LB_PROCESS_NO_MEMORY) goto memory_failure;
-      if (c_p->status == LB_PROCESS_LIMIT) goto resource_limit;
-      if (c_p->status == LB_PROCESS_ENVIRONMENT) goto environment_failure;
-      if (c_p->status == LB_PROCESS_EXCEPTION) goto find_func_info;
+      if (beam_alloc_domain_failure(c_p->entry_module->space->domain)==BEAM_ALLOC_WORK_LIMIT) goto work_failure;
+      if (c_p->status == BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+      if (c_p->status == BEAM_PROCESS_LIMIT) goto resource_limit;
+      if (c_p->status == BEAM_PROCESS_ENVIRONMENT) goto environment_failure;
+      if (c_p->status == BEAM_PROCESS_EXCEPTION) goto find_func_info;
 
 
 
@@ -2204,12 +2204,12 @@ OpCase(i_int_div_jssd):
 
 
 
-        SWAPOUT; succeeded = lb_int_div_rem(c_p, op1, op2, &q, &r); SWAPIN;
+        SWAPOUT; succeeded = beam_int_div_rem(c_p, op1, op2, &q, &r); SWAPIN;
         dst_ptr = REG_TARGET_PTR(dst); FCALLS -= (Sint)c_p->last_native_cost;
-        if(lb_alloc_domain_failure(c_p->entry_module->space->domain)==LB_ALLOC_WORK_LIMIT) goto work_failure;
-        if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-        if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-        if(c_p->status==LB_PROCESS_INVALID) goto malformed_code;
+        if(beam_alloc_domain_failure(c_p->entry_module->space->domain)==BEAM_ALLOC_WORK_LIMIT) goto work_failure;
+        if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+        if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+        if(c_p->status==BEAM_PROCESS_INVALID) goto malformed_code;
 
 
 
@@ -2683,9 +2683,9 @@ OpCase(i_is_eq_exact_literal_fxc):
 {
   Eterm tmp_packed1 = I[1];
   Eterm src = xb((tmp_packed1>>BEAM_WIDE_SHIFT));
-  int lb_equal=0;
-  if (!is_immed(src) && lb_term_equal(c_p->entry_module->space->domain, src, I[2], &lb_equal)!=LB_ALLOC_OK) goto memory_failure;
-  if (is_immed(src) || !lb_equal) {
+  int beam_equal=0;
+  if (!is_immed(src) && beam_term_equal(c_p->entry_module->space->domain, src, I[2], &beam_equal)!=BEAM_ALLOC_OK) goto memory_failure;
+  if (is_immed(src) || !beam_equal) {
     ASSERT(VALID_INSTR(*(I + (fb(tmp_packed1&BEAM_WIDE_MASK)) + 0)));
     I += fb(tmp_packed1&BEAM_WIDE_MASK) + 0;;
     Goto(*I);;
@@ -2699,9 +2699,9 @@ OpCase(i_is_eq_exact_literal_fyc):
 {
   Eterm tmp_packed1 = I[1];
   Eterm src = yb((tmp_packed1>>BEAM_WIDE_SHIFT));
-  int lb_equal=0;
-  if (!is_immed(src) && lb_term_equal(c_p->entry_module->space->domain, src, I[2], &lb_equal)!=LB_ALLOC_OK) goto memory_failure;
-  if (is_immed(src) || !lb_equal) {
+  int beam_equal=0;
+  if (!is_immed(src) && beam_term_equal(c_p->entry_module->space->domain, src, I[2], &beam_equal)!=BEAM_ALLOC_OK) goto memory_failure;
+  if (is_immed(src) || !beam_equal) {
     ASSERT(VALID_INSTR(*(I + (fb(tmp_packed1&BEAM_WIDE_MASK)) + 0)));
     I += fb(tmp_packed1&BEAM_WIDE_MASK) + 0;;
     Goto(*I);;
@@ -2741,9 +2741,9 @@ OpCase(i_is_ne_exact_literal_fxc):
 {
   Eterm tmp_packed1 = I[1];
   Eterm src = xb((tmp_packed1>>BEAM_WIDE_SHIFT));
-  int lb_equal=0;
-  if (!is_immed(src) && lb_term_equal(c_p->entry_module->space->domain, src, I[2], &lb_equal)!=LB_ALLOC_OK) goto memory_failure;
-  if (!is_immed(src) && lb_equal) {
+  int beam_equal=0;
+  if (!is_immed(src) && beam_term_equal(c_p->entry_module->space->domain, src, I[2], &beam_equal)!=BEAM_ALLOC_OK) goto memory_failure;
+  if (!is_immed(src) && beam_equal) {
     ASSERT(VALID_INSTR(*(I + (fb(tmp_packed1&BEAM_WIDE_MASK)) + 0)));
     I += fb(tmp_packed1&BEAM_WIDE_MASK) + 0;;
     Goto(*I);;
@@ -2757,9 +2757,9 @@ OpCase(i_is_ne_exact_literal_fyc):
 {
   Eterm tmp_packed1 = I[1];
   Eterm src = yb((tmp_packed1>>BEAM_WIDE_SHIFT));
-  int lb_equal=0;
-  if (!is_immed(src) && lb_term_equal(c_p->entry_module->space->domain, src, I[2], &lb_equal)!=LB_ALLOC_OK) goto memory_failure;
-  if (!is_immed(src) && lb_equal) {
+  int beam_equal=0;
+  if (!is_immed(src) && beam_term_equal(c_p->entry_module->space->domain, src, I[2], &beam_equal)!=BEAM_ALLOC_OK) goto memory_failure;
+  if (!is_immed(src) && beam_equal) {
     ASSERT(VALID_INSTR(*(I + (fb(tmp_packed1&BEAM_WIDE_MASK)) + 0)));
     I += fb(tmp_packed1&BEAM_WIDE_MASK) + 0;;
     Goto(*I);;
@@ -2777,13 +2777,13 @@ OpCase(i_is_ne_exact_literal_fyc):
   is_eq_loose__execute:
   {
     int equal=0; Sint fail=fb(packed&BEAM_WIDE_MASK);
-    LbAllocStatus status;
+    BeamAllocStatus status;
     left=Sb(packed>>BEAM_WIDE_SHIFT); GetSource(I[1],right);
-    status=lb_term_loose_equal(c_p->entry_module->space->domain,left,right,&equal);
-    if(status==LB_ALLOC_WORK_LIMIT) goto work_failure;
-    if(status==LB_ALLOC_LIMIT) goto resource_limit;
-    if(status==LB_ALLOC_NO_MEMORY) goto memory_failure;
-    if(status!=LB_ALLOC_OK) goto malformed_code;
+    status=beam_term_loose_equal(c_p->entry_module->space->domain,left,right,&equal);
+    if(status==BEAM_ALLOC_WORK_LIMIT) goto work_failure;
+    if(status==BEAM_ALLOC_LIMIT) goto resource_limit;
+    if(status==BEAM_ALLOC_NO_MEMORY) goto memory_failure;
+    if(status!=BEAM_ALLOC_OK) goto malformed_code;
     if(not_equal?equal:!equal) {
       if(!fail) goto malformed_code;
       ASSERT(VALID_INSTR(*(I+fail))); I+=fail; Goto(*I);
@@ -2795,9 +2795,9 @@ OpCase(i_is_ne_exact_literal_fyc):
 OpCase(is_eq_exact_fxx):
 {
   Eterm tmp_packed1 = I[2];
-  int lb_equal=0;
-  if (lb_term_equal(c_p->entry_module->space->domain, xb(tmp_packed1&BEAM_LOOSE_MASK), xb((tmp_packed1>>BEAM_LOOSE_SHIFT)), &lb_equal)!=LB_ALLOC_OK) goto memory_failure;
-  if (!lb_equal) {
+  int beam_equal=0;
+  if (beam_term_equal(c_p->entry_module->space->domain, xb(tmp_packed1&BEAM_LOOSE_MASK), xb((tmp_packed1>>BEAM_LOOSE_SHIFT)), &beam_equal)!=BEAM_ALLOC_OK) goto memory_failure;
+  if (!beam_equal) {
     ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
     I += (Sint)I[1];;
     Goto(*I);;
@@ -2810,9 +2810,9 @@ OpCase(is_eq_exact_fxx):
 OpCase(is_eq_exact_fxy):
 {
   Eterm tmp_packed1 = I[2];
-  int lb_equal=0;
-  if (lb_term_equal(c_p->entry_module->space->domain, xb(tmp_packed1&BEAM_LOOSE_MASK), yb((tmp_packed1>>BEAM_LOOSE_SHIFT)), &lb_equal)!=LB_ALLOC_OK) goto memory_failure;
-  if (!lb_equal) {
+  int beam_equal=0;
+  if (beam_term_equal(c_p->entry_module->space->domain, xb(tmp_packed1&BEAM_LOOSE_MASK), yb((tmp_packed1>>BEAM_LOOSE_SHIFT)), &beam_equal)!=BEAM_ALLOC_OK) goto memory_failure;
+  if (!beam_equal) {
     ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
     I += (Sint)I[1];;
     Goto(*I);;
@@ -2825,9 +2825,9 @@ OpCase(is_eq_exact_fxy):
 OpCase(is_eq_exact_fyy):
 {
   Eterm tmp_packed1 = I[2];
-  int lb_equal=0;
-  if (lb_term_equal(c_p->entry_module->space->domain, yb(tmp_packed1&BEAM_LOOSE_MASK), yb((tmp_packed1>>BEAM_LOOSE_SHIFT)), &lb_equal)!=LB_ALLOC_OK) goto memory_failure;
-  if (!lb_equal) {
+  int beam_equal=0;
+  if (beam_term_equal(c_p->entry_module->space->domain, yb(tmp_packed1&BEAM_LOOSE_MASK), yb((tmp_packed1>>BEAM_LOOSE_SHIFT)), &beam_equal)!=BEAM_ALLOC_OK) goto memory_failure;
+  if (!beam_equal) {
     ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
     I += (Sint)I[1];;
     Goto(*I);;
@@ -2840,9 +2840,9 @@ OpCase(is_eq_exact_fyy):
 OpCase(is_ne_exact_fSS):
 {
   Eterm tmp_packed1 = I[2];
-  int lb_equal=0;
-  if (lb_term_equal(c_p->entry_module->space->domain, Sb(tmp_packed1&BEAM_LOOSE_MASK), Sb((tmp_packed1>>BEAM_LOOSE_SHIFT)), &lb_equal)!=LB_ALLOC_OK) goto memory_failure;
-  if (lb_equal) {
+  int beam_equal=0;
+  if (beam_term_equal(c_p->entry_module->space->domain, Sb(tmp_packed1&BEAM_LOOSE_MASK), Sb((tmp_packed1>>BEAM_LOOSE_SHIFT)), &beam_equal)!=BEAM_ALLOC_OK) goto memory_failure;
+  if (beam_equal) {
     ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
     I += (Sint)I[1];;
     Goto(*I);;
@@ -2887,10 +2887,10 @@ OpCase(i_get_sd):
   GetSource(I[1], targ1);
   {
     Eterm args[1]={targ1};
-    Eterm result=lb_bif_get_1(c_p,args,I);
+    Eterm result=beam_bif_get_1(c_p,args,I);
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-    if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
+    if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+    if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
     if(is_non_value(result)) goto malformed_code;
     *dst_ptr=result;
     I += 3;
@@ -2907,10 +2907,10 @@ OpCase(i_get_hash_cWd):
   ASSERT(is_small(I[1]) || is_atom(I[1]));
     ASSERT(I[2]==(is_small(I[1])?I[1]>>_TAG_IMMED1_SIZE:atom_val(I[1])));
 Eterm args[1]={I[1]};
-    Eterm result=lb_bif_get_1(c_p,args,I);
+    Eterm result=beam_bif_get_1(c_p,args,I);
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-    if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
+    if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+    if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
     if(is_non_value(result)) goto malformed_code;
     *dst_ptr=result;
   I += 4;
@@ -2924,13 +2924,13 @@ OpCase(i_apply):
   do {
     const Export *ep;
 
-    SWAPOUT; c_p->heap_reserved=0; ep=lb_apply(c_p); SWAPIN;
+    SWAPOUT; c_p->heap_reserved=0; ep=beam_apply(c_p); SWAPIN;
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-    if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-    if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-    if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
-    if(c_p->status==LB_PROCESS_INVALID) goto malformed_code;
+    if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+    if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+    if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+    if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
+    if(c_p->status==BEAM_PROCESS_INVALID) goto malformed_code;
 
     if (ERTS_UNLIKELY(ep == NULL)) {
       do {
@@ -2968,13 +2968,13 @@ OpCase(i_apply_last_Q):
   do {
     const Export *ep;
 
-    SWAPOUT; c_p->heap_reserved=0; ep=lb_apply(c_p); SWAPIN;
+    SWAPOUT; c_p->heap_reserved=0; ep=beam_apply(c_p); SWAPIN;
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-    if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-    if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-    if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
-    if(c_p->status==LB_PROCESS_INVALID) goto malformed_code;
+    if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+    if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+    if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+    if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
+    if(c_p->status==BEAM_PROCESS_INVALID) goto malformed_code;
 
     if (ERTS_UNLIKELY(ep == NULL)) {
       do {
@@ -3010,13 +3010,13 @@ OpCase(i_apply_only):
   do {
     const Export *ep;
 
-    SWAPOUT; c_p->heap_reserved=0; ep=lb_apply(c_p); SWAPIN;
+    SWAPOUT; c_p->heap_reserved=0; ep=beam_apply(c_p); SWAPIN;
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-    if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-    if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-    if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
-    if(c_p->status==LB_PROCESS_INVALID) goto malformed_code;
+    if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+    if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+    if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+    if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
+    if(c_p->status==BEAM_PROCESS_INVALID) goto malformed_code;
 
     if (ERTS_UNLIKELY(ep == NULL)) {
       do {
@@ -3051,13 +3051,13 @@ OpCase(apply_t):
   do {
     const Export *ep;
 
-    SWAPOUT; c_p->heap_reserved=0; ep=lb_fixed_apply(c_p,I[1]); SWAPIN;
+    SWAPOUT; c_p->heap_reserved=0; ep=beam_fixed_apply(c_p,I[1]); SWAPIN;
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-    if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-    if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-    if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
-    if(c_p->status==LB_PROCESS_INVALID) goto malformed_code;
+    if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+    if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+    if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+    if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
+    if(c_p->status==BEAM_PROCESS_INVALID) goto malformed_code;
 
     if (ERTS_UNLIKELY(ep == NULL)) {
       do {
@@ -3095,13 +3095,13 @@ OpCase(apply_last_tQ):
   do {
     const Export *ep;
 
-    SWAPOUT; c_p->heap_reserved=0; ep=lb_fixed_apply(c_p,tb(tmp_packed1&BEAM_LOOSE_MASK)); SWAPIN;
+    SWAPOUT; c_p->heap_reserved=0; ep=beam_fixed_apply(c_p,tb(tmp_packed1&BEAM_LOOSE_MASK)); SWAPIN;
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-    if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-    if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-    if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
-    if(c_p->status==LB_PROCESS_INVALID) goto malformed_code;
+    if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+    if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+    if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+    if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
+    if(c_p->status==BEAM_PROCESS_INVALID) goto malformed_code;
 
     if (ERTS_UNLIKELY(ep == NULL)) {
       do {
@@ -3134,7 +3134,7 @@ OpCase(apply_last_tQ):
 OpCase(is_binary_fx):
 {
   Eterm tmp_packed1 = I[1];
-  if (!lb_is_binary(xb((tmp_packed1>>BEAM_WIDE_SHIFT)))) {
+  if (!beam_is_binary(xb((tmp_packed1>>BEAM_WIDE_SHIFT)))) {
     ASSERT(VALID_INSTR(*(I + (fb(tmp_packed1&BEAM_WIDE_MASK)) + 0)));
     I += fb(tmp_packed1&BEAM_WIDE_MASK) + 0;;
     Goto(*I);;
@@ -3147,7 +3147,7 @@ OpCase(is_binary_fx):
 OpCase(is_binary_fy):
 {
   Eterm tmp_packed1 = I[1];
-  if (!lb_is_binary(yb((tmp_packed1>>BEAM_WIDE_SHIFT)))) {
+  if (!beam_is_binary(yb((tmp_packed1>>BEAM_WIDE_SHIFT)))) {
     ASSERT(VALID_INSTR(*(I + (fb(tmp_packed1&BEAM_WIDE_MASK)) + 0)));
     I += fb(tmp_packed1&BEAM_WIDE_MASK) + 0;;
     Goto(*I);;
@@ -3238,7 +3238,7 @@ OpCase(is_float_fy):
 OpCase(is_number_fx):
 {
   Eterm tmp_packed1 = I[1];
-  if (!lb_is_integer(xb((tmp_packed1>>BEAM_WIDE_SHIFT))) && is_not_float(xb((tmp_packed1>>BEAM_WIDE_SHIFT)))) {
+  if (!beam_is_integer(xb((tmp_packed1>>BEAM_WIDE_SHIFT))) && is_not_float(xb((tmp_packed1>>BEAM_WIDE_SHIFT)))) {
     ASSERT(VALID_INSTR(*(I + (fb(tmp_packed1&BEAM_WIDE_MASK)) + 0)));
     I += fb(tmp_packed1&BEAM_WIDE_MASK) + 0;;
     Goto(*I);;
@@ -3251,7 +3251,7 @@ OpCase(is_number_fx):
 OpCase(is_number_fy):
 {
   Eterm tmp_packed1 = I[1];
-  if (!lb_is_integer(yb((tmp_packed1>>BEAM_WIDE_SHIFT))) && is_not_float(yb((tmp_packed1>>BEAM_WIDE_SHIFT)))) {
+  if (!beam_is_integer(yb((tmp_packed1>>BEAM_WIDE_SHIFT))) && is_not_float(yb((tmp_packed1>>BEAM_WIDE_SHIFT)))) {
     ASSERT(VALID_INSTR(*(I + (fb(tmp_packed1&BEAM_WIDE_MASK)) + 0)));
     I += fb(tmp_packed1&BEAM_WIDE_MASK) + 0;;
     Goto(*I);;
@@ -3342,7 +3342,7 @@ OpCase(is_list_fy):
 OpCase(is_integer_fx):
 {
   Eterm tmp_packed1 = I[1];
-  if (!lb_is_integer(xb((tmp_packed1>>BEAM_WIDE_SHIFT)))) {
+  if (!beam_is_integer(xb((tmp_packed1>>BEAM_WIDE_SHIFT)))) {
     ASSERT(VALID_INSTR(*(I + (fb(tmp_packed1&BEAM_WIDE_MASK)) + 0)));
     I += fb(tmp_packed1&BEAM_WIDE_MASK) + 0;;
     Goto(*I);;
@@ -3355,7 +3355,7 @@ OpCase(is_integer_fx):
 OpCase(is_integer_fy):
 {
   Eterm tmp_packed1 = I[1];
-  if (!lb_is_integer(yb((tmp_packed1>>BEAM_WIDE_SHIFT)))) {
+  if (!beam_is_integer(yb((tmp_packed1>>BEAM_WIDE_SHIFT)))) {
     ASSERT(VALID_INSTR(*(I + (fb(tmp_packed1&BEAM_WIDE_MASK)) + 0)));
     I += fb(tmp_packed1&BEAM_WIDE_MASK) + 0;;
     Goto(*I);;
@@ -3368,14 +3368,14 @@ OpCase(is_integer_fy):
 OpCase(is_integer_allocate_fxtt):
 {
   Eterm tmp_packed1 = I[2];
-  if (!lb_is_integer(xb(tmp_packed1&BEAM_TIGHT_MASK))) {
+  if (!beam_is_integer(xb(tmp_packed1&BEAM_TIGHT_MASK))) {
     ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
     I += (Sint)I[1];;
     Goto(*I);;
   };
   do {
     unsigned needed = tb((tmp_packed1>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK) + 1;
-    if(!lb_work_domain_charge(c_p->entry_module->space->domain,lb_work_bulk_units(needed))) goto work_failure;
+    if(!beam_work_domain_charge(c_p->entry_module->space->domain,beam_work_bulk_units(needed))) goto work_failure;
     do {
       Uint need = 0 + needed;
       if (ERTS_UNLIKELY((Uint)(E - HTOP) < (need + S_RESERVED))) {
@@ -3390,7 +3390,7 @@ OpCase(is_integer_allocate_fxtt):
           c_p->i = I;
         } while (0);
 
-        if (!lb_process_collect_live(c_p, need, tb((tmp_packed1>>(2*BEAM_TIGHT_SHIFT))))) goto memory_failure;
+        if (!beam_process_collect_live(c_p, need, tb((tmp_packed1>>(2*BEAM_TIGHT_SHIFT))))) goto memory_failure;
       FCALLS -= (Sint)c_p->last_gc_cost;
 
 
@@ -3401,7 +3401,7 @@ OpCase(is_integer_allocate_fxtt):
     } while (0);
     E -= needed;
     *E = NIL;
-    for (unsigned lb_y=1; lb_y<needed; ++lb_y) E[lb_y]=NIL;
+    for (unsigned beam_y=1; beam_y<needed; ++beam_y) E[beam_y]=NIL;
   } while (0);
   I += 3;
   ASSERT(VALID_INSTR(*I));
@@ -3621,7 +3621,7 @@ OpCase(i_get_tuple_element_xPx):
   Eterm tmp_packed1 = I[1],tuple=xb(tmp_packed1&BEAM_LOOSE_MASK);
   BeamInstr next_pf = BeamCodeAddr(I[3]);
   Eterm* src;
-  if(!tuple_field_range(tuple,I[2],1)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if(!tuple_field_range(tuple,I[2],1)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   src = ADD_BYTE_OFFSET(tuple_val(tuple), I[2]);
   xb((tmp_packed1>>BEAM_LOOSE_SHIFT)) = *src;
   I += 3;
@@ -3644,7 +3644,7 @@ OpCase(i_get_tuple_element_xPy):
   Eterm tmp_packed1 = I[1],tuple=xb(tmp_packed1&BEAM_LOOSE_MASK);
   BeamInstr next_pf = BeamCodeAddr(I[3]);
   Eterm* src;
-  if(!tuple_field_range(tuple,I[2],1)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if(!tuple_field_range(tuple,I[2],1)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   src = ADD_BYTE_OFFSET(tuple_val(tuple), I[2]);
   yb((tmp_packed1>>BEAM_LOOSE_SHIFT)) = *src;
   I += 3;
@@ -3657,7 +3657,7 @@ OpCase(i_get_tuple_element_yPx):
   Eterm tmp_packed1 = I[1],tuple=yb(tmp_packed1&BEAM_LOOSE_MASK);
   BeamInstr next_pf = BeamCodeAddr(I[3]);
   Eterm* src;
-  if(!tuple_field_range(tuple,I[2],1)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if(!tuple_field_range(tuple,I[2],1)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   src = ADD_BYTE_OFFSET(tuple_val(tuple), I[2]);
   xb((tmp_packed1>>BEAM_LOOSE_SHIFT)) = *src;
   I += 3;
@@ -3670,7 +3670,7 @@ OpCase(i_get_tuple_element_yPy):
   Eterm tmp_packed1 = I[1],tuple=yb(tmp_packed1&BEAM_LOOSE_MASK);
   BeamInstr next_pf = BeamCodeAddr(I[3]);
   Eterm* src;
-  if(!tuple_field_range(tuple,I[2],1)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if(!tuple_field_range(tuple,I[2],1)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   src = ADD_BYTE_OFFSET(tuple_val(tuple), I[2]);
   yb((tmp_packed1>>BEAM_LOOSE_SHIFT)) = *src;
   I += 3;
@@ -3685,7 +3685,7 @@ OpCase(i_get_tuple_element2_xPx):
   Eterm* src;
   Eterm* dst;
   Eterm E1, E2;
-  if(!tuple_field_range(tuple,I[2],2)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if(!tuple_field_range(tuple,I[2],2)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   src = ADD_BYTE_OFFSET(tuple_val(tuple), I[2]);
   dst = &(xb((tmp_packed1>>BEAM_LOOSE_SHIFT)));
   E1 = src[0];
@@ -3704,7 +3704,7 @@ OpCase(i_get_tuple_element3_xPx):
   Eterm* src;
   Eterm* dst;
   Eterm E1, E2, E3;
-  if(!tuple_field_range(tuple,I[2],3)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if(!tuple_field_range(tuple,I[2],3)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   src = ADD_BYTE_OFFSET(tuple_val(tuple), I[2]);
   dst = &(xb((tmp_packed1>>BEAM_LOOSE_SHIFT)));
   E1 = src[0];
@@ -3724,7 +3724,7 @@ OpCase(i_get_tuple_element2_dst_xPxx):
   BeamInstr next_pf = BeamCodeAddr(I[3]);
   Eterm* src;
   Eterm E1, E2;
-  if(!tuple_field_range(tuple,I[2],2)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if(!tuple_field_range(tuple,I[2],2)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   src = ADD_BYTE_OFFSET(tuple_val(tuple), I[2]);
   E1 = src[0];
   E2 = src[1];
@@ -3741,7 +3741,7 @@ OpCase(i_get_tuple_element2_dst_xPyy):
   BeamInstr next_pf = BeamCodeAddr(I[3]);
   Eterm* src;
   Eterm E1, E2;
-  if(!tuple_field_range(tuple,I[2],2)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if(!tuple_field_range(tuple,I[2],2)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   src = ADD_BYTE_OFFSET(tuple_val(tuple), I[2]);
   E1 = src[0];
   E2 = src[1];
@@ -3788,7 +3788,7 @@ OpCase(is_nonempty_list_allocate_frtt):
   };
   do {
     unsigned needed = tb(tmp_packed1&BEAM_LOOSE_MASK) + 1;
-    if(!lb_work_domain_charge(c_p->entry_module->space->domain,lb_work_bulk_units(needed))) goto work_failure;
+    if(!beam_work_domain_charge(c_p->entry_module->space->domain,beam_work_bulk_units(needed))) goto work_failure;
     do {
       Uint need = 0 + needed;
       if (ERTS_UNLIKELY((Uint)(E - HTOP) < (need + S_RESERVED))) {
@@ -3803,7 +3803,7 @@ OpCase(is_nonempty_list_allocate_frtt):
           c_p->i = I;
         } while (0);
 
-        if (!lb_process_collect_live(c_p, need, tb((tmp_packed1>>BEAM_LOOSE_SHIFT)))) goto memory_failure;
+        if (!beam_process_collect_live(c_p, need, tb((tmp_packed1>>BEAM_LOOSE_SHIFT)))) goto memory_failure;
       FCALLS -= (Sint)c_p->last_gc_cost;
 
 
@@ -3814,7 +3814,7 @@ OpCase(is_nonempty_list_allocate_frtt):
     } while (0);
     E -= needed;
     *E = NIL;
-    for (unsigned lb_y=1; lb_y<needed; ++lb_y) E[lb_y]=NIL;
+    for (unsigned beam_y=1; beam_y<needed; ++beam_y) E[beam_y]=NIL;
   } while (0);
   I += 3;
   ASSERT(VALID_INSTR(*I));
@@ -3831,7 +3831,7 @@ OpCase(is_nonempty_list_allocate_fxtt):
   };
   do {
     unsigned needed = tb((tmp_packed1>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK) + 1;
-    if(!lb_work_domain_charge(c_p->entry_module->space->domain,lb_work_bulk_units(needed))) goto work_failure;
+    if(!beam_work_domain_charge(c_p->entry_module->space->domain,beam_work_bulk_units(needed))) goto work_failure;
     do {
       Uint need = 0 + needed;
       if (ERTS_UNLIKELY((Uint)(E - HTOP) < (need + S_RESERVED))) {
@@ -3846,7 +3846,7 @@ OpCase(is_nonempty_list_allocate_fxtt):
           c_p->i = I;
         } while (0);
 
-        if (!lb_process_collect_live(c_p, need, tb((tmp_packed1>>(2*BEAM_TIGHT_SHIFT))))) goto memory_failure;
+        if (!beam_process_collect_live(c_p, need, tb((tmp_packed1>>(2*BEAM_TIGHT_SHIFT))))) goto memory_failure;
       FCALLS -= (Sint)c_p->last_gc_cost;
 
 
@@ -3857,7 +3857,7 @@ OpCase(is_nonempty_list_allocate_fxtt):
     } while (0);
     E -= needed;
     *E = NIL;
-    for (unsigned lb_y=1; lb_y<needed; ++lb_y) E[lb_y]=NIL;
+    for (unsigned beam_y=1; beam_y<needed; ++beam_y) E[beam_y]=NIL;
   } while (0);
   I += 3;
   ASSERT(VALID_INSTR(*I));
@@ -3945,7 +3945,7 @@ OpCase(get_hd_xx):
   Eterm tmp_packed1 = I[1];
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   Eterm list=xb(tmp_packed1&BEAM_LOOSE_MASK);
-  if (is_not_list(list)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if (is_not_list(list)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   Eterm* tmp_ptr = list_val(list);
   xb((tmp_packed1>>BEAM_LOOSE_SHIFT)) = CAR(tmp_ptr);
   I += 2;
@@ -3958,7 +3958,7 @@ OpCase(get_hd_xy):
   Eterm tmp_packed1 = I[1];
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   Eterm list=xb(tmp_packed1&BEAM_LOOSE_MASK);
-  if (is_not_list(list)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if (is_not_list(list)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   Eterm* tmp_ptr = list_val(list);
   yb((tmp_packed1>>BEAM_LOOSE_SHIFT)) = CAR(tmp_ptr);
   I += 2;
@@ -3971,7 +3971,7 @@ OpCase(get_hd_yx):
   Eterm tmp_packed1 = I[1];
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   Eterm list=yb(tmp_packed1&BEAM_LOOSE_MASK);
-  if (is_not_list(list)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if (is_not_list(list)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   Eterm* tmp_ptr = list_val(list);
   xb((tmp_packed1>>BEAM_LOOSE_SHIFT)) = CAR(tmp_ptr);
   I += 2;
@@ -3984,7 +3984,7 @@ OpCase(get_hd_yy):
   Eterm tmp_packed1 = I[1];
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   Eterm list=yb(tmp_packed1&BEAM_LOOSE_MASK);
-  if (is_not_list(list)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if (is_not_list(list)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   Eterm* tmp_ptr = list_val(list);
   yb((tmp_packed1>>BEAM_LOOSE_SHIFT)) = CAR(tmp_ptr);
   I += 2;
@@ -3997,7 +3997,7 @@ OpCase(get_tl_xx):
   Eterm tmp_packed1 = I[1];
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   Eterm list=xb(tmp_packed1&BEAM_LOOSE_MASK);
-  if (is_not_list(list)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if (is_not_list(list)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   Eterm* tmp_ptr = list_val(list);
   xb((tmp_packed1>>BEAM_LOOSE_SHIFT)) = CDR(tmp_ptr);
   I += 2;
@@ -4010,7 +4010,7 @@ OpCase(get_tl_xy):
   Eterm tmp_packed1 = I[1];
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   Eterm list=xb(tmp_packed1&BEAM_LOOSE_MASK);
-  if (is_not_list(list)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if (is_not_list(list)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   Eterm* tmp_ptr = list_val(list);
   yb((tmp_packed1>>BEAM_LOOSE_SHIFT)) = CDR(tmp_ptr);
   I += 2;
@@ -4023,7 +4023,7 @@ OpCase(get_tl_yx):
   Eterm tmp_packed1 = I[1];
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   Eterm list=yb(tmp_packed1&BEAM_LOOSE_MASK);
-  if (is_not_list(list)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if (is_not_list(list)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   Eterm* tmp_ptr = list_val(list);
   xb((tmp_packed1>>BEAM_LOOSE_SHIFT)) = CDR(tmp_ptr);
   I += 2;
@@ -4036,7 +4036,7 @@ OpCase(get_tl_yy):
   Eterm tmp_packed1 = I[1];
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   Eterm list=yb(tmp_packed1&BEAM_LOOSE_MASK);
-  if (is_not_list(list)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if (is_not_list(list)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   Eterm* tmp_ptr = list_val(list);
   yb((tmp_packed1>>BEAM_LOOSE_SHIFT)) = CDR(tmp_ptr);
   I += 2;
@@ -4048,7 +4048,7 @@ OpCase(get_list_rry):
 {
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   Eterm list=x(0);
-  if (is_not_list(list)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if (is_not_list(list)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   Eterm* tmp_ptr = list_val(list);
   Eterm hd, tl;
   hd = CAR(tmp_ptr);
@@ -4064,7 +4064,7 @@ OpCase(get_list_rxr):
 {
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   Eterm list=x(0);
-  if (is_not_list(list)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if (is_not_list(list)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   Eterm* tmp_ptr = list_val(list);
   Eterm hd, tl;
   hd = CAR(tmp_ptr);
@@ -4081,7 +4081,7 @@ OpCase(get_list_rxx):
   Eterm tmp_packed1 = I[1];
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   Eterm list=x(0);
-  if (is_not_list(list)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if (is_not_list(list)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   Eterm* tmp_ptr = list_val(list);
   Eterm hd, tl;
   hd = CAR(tmp_ptr);
@@ -4098,7 +4098,7 @@ OpCase(get_list_rxy):
   Eterm tmp_packed1 = I[1];
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   Eterm list=x(0);
-  if (is_not_list(list)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if (is_not_list(list)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   Eterm* tmp_ptr = list_val(list);
   Eterm hd, tl;
   hd = CAR(tmp_ptr);
@@ -4114,7 +4114,7 @@ OpCase(get_list_ryr):
 {
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   Eterm list=x(0);
-  if (is_not_list(list)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if (is_not_list(list)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   Eterm* tmp_ptr = list_val(list);
   Eterm hd, tl;
   hd = CAR(tmp_ptr);
@@ -4131,7 +4131,7 @@ OpCase(get_list_xrx):
   Eterm tmp_packed1 = I[1];
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   Eterm list=xb(tmp_packed1&BEAM_LOOSE_MASK);
-  if (is_not_list(list)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if (is_not_list(list)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   Eterm* tmp_ptr = list_val(list);
   Eterm hd, tl;
   hd = CAR(tmp_ptr);
@@ -4148,7 +4148,7 @@ OpCase(get_list_xxx):
   Eterm tmp_packed1 = I[1];
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   Eterm list=xb(tmp_packed1&BEAM_TIGHT_MASK);
-  if (is_not_list(list)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if (is_not_list(list)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   Eterm* tmp_ptr = list_val(list);
   Eterm hd, tl;
   hd = CAR(tmp_ptr);
@@ -4165,7 +4165,7 @@ OpCase(get_list_xxy):
   Eterm tmp_packed1 = I[1];
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   Eterm list=xb(tmp_packed1&BEAM_TIGHT_MASK);
-  if (is_not_list(list)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if (is_not_list(list)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   Eterm* tmp_ptr = list_val(list);
   Eterm hd, tl;
   hd = CAR(tmp_ptr);
@@ -4182,7 +4182,7 @@ OpCase(get_list_xyx):
   Eterm tmp_packed1 = I[1];
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   Eterm list=xb(tmp_packed1&BEAM_TIGHT_MASK);
-  if (is_not_list(list)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if (is_not_list(list)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   Eterm* tmp_ptr = list_val(list);
   Eterm hd, tl;
   hd = CAR(tmp_ptr);
@@ -4199,7 +4199,7 @@ OpCase(get_list_xyy):
   Eterm tmp_packed1 = I[1];
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   Eterm list=xb(tmp_packed1&BEAM_TIGHT_MASK);
-  if (is_not_list(list)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if (is_not_list(list)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   Eterm* tmp_ptr = list_val(list);
   Eterm hd, tl;
   hd = CAR(tmp_ptr);
@@ -4217,7 +4217,7 @@ OpCase(get_list_yxx):
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   /* Every get_list variant checks the cons tag before dereferencing. */
   Eterm list = yb(tmp_packed1&BEAM_TIGHT_MASK);
-  if (is_not_list(list)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if (is_not_list(list)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   Eterm* tmp_ptr = list_val(list);
   Eterm hd, tl;
   hd = CAR(tmp_ptr);
@@ -4234,7 +4234,7 @@ OpCase(get_list_yxy):
   Eterm tmp_packed1 = I[1];
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   Eterm list=yb(tmp_packed1&BEAM_TIGHT_MASK);
-  if (is_not_list(list)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if (is_not_list(list)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   Eterm* tmp_ptr = list_val(list);
   Eterm hd, tl;
   hd = CAR(tmp_ptr);
@@ -4251,7 +4251,7 @@ OpCase(get_list_yyx):
   Eterm tmp_packed1 = I[1];
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   Eterm list=yb(tmp_packed1&BEAM_TIGHT_MASK);
-  if (is_not_list(list)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if (is_not_list(list)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   Eterm* tmp_ptr = list_val(list);
   Eterm hd, tl;
   hd = CAR(tmp_ptr);
@@ -4268,7 +4268,7 @@ OpCase(get_list_yyy):
   Eterm tmp_packed1 = I[1];
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   Eterm list=yb(tmp_packed1&BEAM_TIGHT_MASK);
-  if (is_not_list(list)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+  if (is_not_list(list)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
   Eterm* tmp_ptr = list_val(list);
   Eterm hd, tl;
   hd = CAR(tmp_ptr);
@@ -4881,15 +4881,15 @@ OpCase(move_shift_xxy):
 OpCase(bs_init_writable):
 {
   BeamInstr next_pf = BeamCodeAddr(I[1]);
-  Eterm lb_binary;
+  Eterm beam_binary;
   SWAPOUT;
-  LbWritableStatus lb_status=lb_writable_init_term(c_p,x(0),&lb_binary);
+  BeamWritableStatus beam_status=beam_writable_init_term(c_p,x(0),&beam_binary);
   SWAPIN;
   FCALLS-=(Sint)c_p->last_native_cost;
-  if (lb_status==LB_WRITABLE_NO_MEMORY) goto memory_failure;
-  if (lb_status==LB_WRITABLE_LIMIT) goto resource_limit;
-  if (lb_status!=LB_WRITABLE_OK) goto malformed_code;
-  x(0)=lb_binary;
+  if (beam_status==BEAM_WRITABLE_NO_MEMORY) goto memory_failure;
+  if (beam_status==BEAM_WRITABLE_LIMIT) goto resource_limit;
+  if (beam_status!=BEAM_WRITABLE_OK) goto malformed_code;
+  x(0)=beam_binary;
   I += 1;
   ASSERT(VALID_INSTR(next_pf));
   if (FCALLS<=0) goto context_switch3;
@@ -4907,22 +4907,22 @@ OpCase(i_bs_create_bin_jIWdW):
   const BeamInstr* p;
   Uint alloc = Ib(tmp_packed1&BEAM_WIDE_MASK);
 
-  LbBinaryBuild build; LbBinaryBuild *EBS=&build;
+  BeamBinaryBuild build; BeamBinaryBuild *EBS=&build;
   SWAPOUT;
-  lb_binary_build_begin(c_p,p_start,n,alloc,I[3],&build);
-  if (build.status!=LB_BUILD_OK) lb_binary_build_raise(c_p,&build);
+  beam_binary_build_begin(c_p,p_start,n,alloc,I[3],&build);
+  if (build.status!=BEAM_BUILD_OK) beam_binary_build_raise(c_p,&build);
   SWAPIN;
-  if (build.status!=LB_BUILD_OK) {
+  if (build.status!=BEAM_BUILD_OK) {
     FCALLS-=(Sint)build.cost; build.cost=0;
-if (build.status==LB_BUILD_NO_MEMORY) goto memory_failure;
-if (build.status==LB_BUILD_LIMIT) goto resource_limit;
-if (build.status==LB_BUILD_REFUSED) goto execution_refused;
-if (build.status==LB_BUILD_ENVIRONMENT) goto environment_failure;
-if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
+if (build.status==BEAM_BUILD_NO_MEMORY) goto memory_failure;
+if (build.status==BEAM_BUILD_LIMIT) goto resource_limit;
+if (build.status==BEAM_BUILD_REFUSED) goto execution_refused;
+if (build.status==BEAM_BUILD_ENVIRONMENT) goto environment_failure;
+if (build.status!=BEAM_BUILD_GUEST_ERROR) goto malformed_code;
     if (I[1]) { I+=(Sint)I[1]; if (FCALLS<=0) goto context_switch3; Goto(*I); }
     goto find_func_info;
   }
-  if (p_start[0]==LB_BSC_APPEND || p_start[0]==LB_BSC_PRIVATE_APPEND) p_start+=5;
+  if (p_start[0]==BEAM_BSC_APPEND || p_start[0]==BEAM_BSC_PRIVATE_APPEND) p_start+=5;
 
   /* Construct the segments. */
   for (p = p_start; p < p_end; p += 5) {
@@ -4932,18 +4932,18 @@ if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
     Eterm unit;
     Sint _size;
 
-    if(p[0] == LB_BSC_STRING) {
+    if(p[0] == BEAM_BSC_STRING) {
       const unsigned char* string;
       string = (const unsigned char *) p[3];;
       Size = p[4];;
-      lb_build_string(EBS, string, Size);
-      if (build.status!=LB_BUILD_OK) {
+      beam_build_string(EBS, string, Size);
+      if (build.status!=BEAM_BUILD_OK) {
         FCALLS-=(Sint)build.cost;
-if (build.status==LB_BUILD_NO_MEMORY) goto memory_failure;
-if (build.status==LB_BUILD_LIMIT) goto resource_limit;
-if (build.status==LB_BUILD_REFUSED) goto execution_refused;
-if (build.status==LB_BUILD_ENVIRONMENT) goto environment_failure;
-if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
+if (build.status==BEAM_BUILD_NO_MEMORY) goto memory_failure;
+if (build.status==BEAM_BUILD_LIMIT) goto resource_limit;
+if (build.status==BEAM_BUILD_REFUSED) goto execution_refused;
+if (build.status==BEAM_BUILD_ENVIRONMENT) goto environment_failure;
+if (build.status!=BEAM_BUILD_GUEST_ERROR) goto malformed_code;
       }
       continue;
     }
@@ -4959,17 +4959,17 @@ if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
     };;
 
     switch (p[0]) {
-      case LB_BSC_BINARY_ALL:
+      case BEAM_BSC_BINARY_ALL:
       unit = p[1];;
-      if (!lb_build_binary_all(EBS, Src, unit)) {
+      if (!beam_build_binary_all(EBS, Src, unit)) {
         do {
-          SWAPOUT; lb_binary_build_error(c_p,&build,p,BADARG,am_unit,Src); SWAPIN;
+          SWAPOUT; beam_binary_build_error(c_p,&build,p,BADARG,am_unit,Src); SWAPIN;
 FCALLS-=(Sint)build.cost; build.cost=0;
-if (build.status==LB_BUILD_NO_MEMORY) goto memory_failure;
-if (build.status==LB_BUILD_LIMIT) goto resource_limit;
-if (build.status==LB_BUILD_REFUSED) goto execution_refused;
-if (build.status==LB_BUILD_ENVIRONMENT) goto environment_failure;
-if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
+if (build.status==BEAM_BUILD_NO_MEMORY) goto memory_failure;
+if (build.status==BEAM_BUILD_LIMIT) goto resource_limit;
+if (build.status==BEAM_BUILD_REFUSED) goto execution_refused;
+if (build.status==BEAM_BUILD_ENVIRONMENT) goto environment_failure;
+if (build.status!=BEAM_BUILD_GUEST_ERROR) goto malformed_code;
 
 
           /*
@@ -4986,112 +4986,7 @@ if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
         } while (0);
       }
       break;
-      case LB_BSC_BINARY:
-      unit = p[1];;
-      flags = p[2];;
-      Size = p[4];
-      switch (loader_tag(Size)) {
-        case LOADER_X_REG:
-        Size = x(loader_x_reg_index(Size));
-        break;
-        case LOADER_Y_REG:
-        Size = y(loader_y_reg_index(Size));
-        break;
-      };;
-      if (is_small(Size)) {
-        Uint uint_size;
-        Sint signed_size = signed_val(Size);
-        if (signed_size < 0) {
-          c_p->freason = BADARG;
-
-          /*
-          * In a correctly working program, we expect failures in
-          * guards to be more likely than failures in bodies.
-          */
-
-          if (ERTS_LIKELY(I[1])) {
-            ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
-            I += (Sint)I[1];;
-            if (FCALLS<=0) goto context_switch3; Goto(*I);;
-          }
-          goto find_func_info;;;
-        }
-        uint_size = (Uint) signed_size;
-        _size = uint_size * unit;
-      } else {
-        /*
-        * On a 64-bit architecture, the size of any binary
-        * that would fit in the memory fits in a small.
-        */
-        c_p->freason = BADARG;
-
-        /*
-        * In a correctly working program, we expect failures in
-        * guards to be more likely than failures in bodies.
-        */
-
-        if (ERTS_LIKELY(I[1])) {
-          ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
-          I += (Sint)I[1];;
-          if (FCALLS<=0) goto context_switch3; Goto(*I);;
-        }
-        goto find_func_info;;;
-      };
-      if (!lb_build_binary(EBS, Src, _size)) {
-        Eterm reason = lb_build_is_bitstring(Src) ? am_short : am_type;
-        do {
-          SWAPOUT; lb_binary_build_error(c_p,&build,p,BADARG,reason,Src); SWAPIN;
-FCALLS-=(Sint)build.cost; build.cost=0;
-if (build.status==LB_BUILD_NO_MEMORY) goto memory_failure;
-if (build.status==LB_BUILD_LIMIT) goto resource_limit;
-if (build.status==LB_BUILD_REFUSED) goto execution_refused;
-if (build.status==LB_BUILD_ENVIRONMENT) goto environment_failure;
-if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
-
-
-          /*
-          * In a correctly working program, we expect failures in
-          * guards to be more likely than failures in bodies.
-          */
-
-          if (ERTS_LIKELY(I[1])) {
-            ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
-            I += (Sint)I[1];;
-            if (FCALLS<=0) goto context_switch3; Goto(*I);;
-          }
-          goto find_func_info;;
-        } while (0);
-      }
-      break;
-      case LB_BSC_BINARY_FIXED_SIZE:
-      Size = p[4];;
-      if (!lb_build_binary(EBS, Src, Size)) {
-        Eterm reason = lb_build_is_bitstring(Src) ? am_short : am_type;
-        do {
-          SWAPOUT; lb_binary_build_error(c_p,&build,p,BADARG,reason,Src); SWAPIN;
-FCALLS-=(Sint)build.cost; build.cost=0;
-if (build.status==LB_BUILD_NO_MEMORY) goto memory_failure;
-if (build.status==LB_BUILD_LIMIT) goto resource_limit;
-if (build.status==LB_BUILD_REFUSED) goto execution_refused;
-if (build.status==LB_BUILD_ENVIRONMENT) goto environment_failure;
-if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
-
-
-          /*
-          * In a correctly working program, we expect failures in
-          * guards to be more likely than failures in bodies.
-          */
-
-          if (ERTS_LIKELY(I[1])) {
-            ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
-            I += (Sint)I[1];;
-            if (FCALLS<=0) goto context_switch3; Goto(*I);;
-          }
-          goto find_func_info;;
-        } while (0);
-      }
-      break;
-      case LB_BSC_FLOAT:
+      case BEAM_BSC_BINARY:
       unit = p[1];;
       flags = p[2];;
       Size = p[4];
@@ -5142,16 +5037,16 @@ if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
         }
         goto find_func_info;;;
       };
-      Src = lb_build_float(EBS, Src, _size, flags);
-      if (is_value(Src)) {
+      if (!beam_build_binary(EBS, Src, _size)) {
+        Eterm reason = beam_build_is_bitstring(Src) ? am_short : am_type;
         do {
-          SWAPOUT; lb_binary_build_error(c_p,&build,p,BADARG,build.float_info,Src); SWAPIN;
+          SWAPOUT; beam_binary_build_error(c_p,&build,p,BADARG,reason,Src); SWAPIN;
 FCALLS-=(Sint)build.cost; build.cost=0;
-if (build.status==LB_BUILD_NO_MEMORY) goto memory_failure;
-if (build.status==LB_BUILD_LIMIT) goto resource_limit;
-if (build.status==LB_BUILD_REFUSED) goto execution_refused;
-if (build.status==LB_BUILD_ENVIRONMENT) goto environment_failure;
-if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
+if (build.status==BEAM_BUILD_NO_MEMORY) goto memory_failure;
+if (build.status==BEAM_BUILD_LIMIT) goto resource_limit;
+if (build.status==BEAM_BUILD_REFUSED) goto execution_refused;
+if (build.status==BEAM_BUILD_ENVIRONMENT) goto environment_failure;
+if (build.status!=BEAM_BUILD_GUEST_ERROR) goto malformed_code;
 
 
           /*
@@ -5168,19 +5063,124 @@ if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
         } while (0);
       }
       break;
-      case LB_BSC_FLOAT_FIXED_SIZE:
+      case BEAM_BSC_BINARY_FIXED_SIZE:
+      Size = p[4];;
+      if (!beam_build_binary(EBS, Src, Size)) {
+        Eterm reason = beam_build_is_bitstring(Src) ? am_short : am_type;
+        do {
+          SWAPOUT; beam_binary_build_error(c_p,&build,p,BADARG,reason,Src); SWAPIN;
+FCALLS-=(Sint)build.cost; build.cost=0;
+if (build.status==BEAM_BUILD_NO_MEMORY) goto memory_failure;
+if (build.status==BEAM_BUILD_LIMIT) goto resource_limit;
+if (build.status==BEAM_BUILD_REFUSED) goto execution_refused;
+if (build.status==BEAM_BUILD_ENVIRONMENT) goto environment_failure;
+if (build.status!=BEAM_BUILD_GUEST_ERROR) goto malformed_code;
+
+
+          /*
+          * In a correctly working program, we expect failures in
+          * guards to be more likely than failures in bodies.
+          */
+
+          if (ERTS_LIKELY(I[1])) {
+            ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
+            I += (Sint)I[1];;
+            if (FCALLS<=0) goto context_switch3; Goto(*I);;
+          }
+          goto find_func_info;;
+        } while (0);
+      }
+      break;
+      case BEAM_BSC_FLOAT:
+      unit = p[1];;
+      flags = p[2];;
+      Size = p[4];
+      switch (loader_tag(Size)) {
+        case LOADER_X_REG:
+        Size = x(loader_x_reg_index(Size));
+        break;
+        case LOADER_Y_REG:
+        Size = y(loader_y_reg_index(Size));
+        break;
+      };;
+      if (is_small(Size)) {
+        Uint uint_size;
+        Sint signed_size = signed_val(Size);
+        if (signed_size < 0) {
+          c_p->freason = BADARG;
+
+          /*
+          * In a correctly working program, we expect failures in
+          * guards to be more likely than failures in bodies.
+          */
+
+          if (ERTS_LIKELY(I[1])) {
+            ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
+            I += (Sint)I[1];;
+            if (FCALLS<=0) goto context_switch3; Goto(*I);;
+          }
+          goto find_func_info;;;
+        }
+        uint_size = (Uint) signed_size;
+        _size = uint_size * unit;
+      } else {
+        /*
+        * On a 64-bit architecture, the size of any binary
+        * that would fit in the memory fits in a small.
+        */
+        c_p->freason = BADARG;
+
+        /*
+        * In a correctly working program, we expect failures in
+        * guards to be more likely than failures in bodies.
+        */
+
+        if (ERTS_LIKELY(I[1])) {
+          ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
+          I += (Sint)I[1];;
+          if (FCALLS<=0) goto context_switch3; Goto(*I);;
+        }
+        goto find_func_info;;;
+      };
+      Src = beam_build_float(EBS, Src, _size, flags);
+      if (is_value(Src)) {
+        do {
+          SWAPOUT; beam_binary_build_error(c_p,&build,p,BADARG,build.float_info,Src); SWAPIN;
+FCALLS-=(Sint)build.cost; build.cost=0;
+if (build.status==BEAM_BUILD_NO_MEMORY) goto memory_failure;
+if (build.status==BEAM_BUILD_LIMIT) goto resource_limit;
+if (build.status==BEAM_BUILD_REFUSED) goto execution_refused;
+if (build.status==BEAM_BUILD_ENVIRONMENT) goto environment_failure;
+if (build.status!=BEAM_BUILD_GUEST_ERROR) goto malformed_code;
+
+
+          /*
+          * In a correctly working program, we expect failures in
+          * guards to be more likely than failures in bodies.
+          */
+
+          if (ERTS_LIKELY(I[1])) {
+            ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
+            I += (Sint)I[1];;
+            if (FCALLS<=0) goto context_switch3; Goto(*I);;
+          }
+          goto find_func_info;;
+        } while (0);
+      }
+      break;
+      case BEAM_BSC_FLOAT_FIXED_SIZE:
       flags = p[2];;
       Size = p[4];;
-      Src = lb_build_float(EBS, Src, Size, flags);
+      Src = beam_build_float(EBS, Src, Size, flags);
       if (is_value(Src)) {
         do {
-          SWAPOUT; lb_binary_build_error(c_p,&build,p,BADARG,build.float_info,Src); SWAPIN;
+          SWAPOUT; beam_binary_build_error(c_p,&build,p,BADARG,build.float_info,Src); SWAPIN;
 FCALLS-=(Sint)build.cost; build.cost=0;
-if (build.status==LB_BUILD_NO_MEMORY) goto memory_failure;
-if (build.status==LB_BUILD_LIMIT) goto resource_limit;
-if (build.status==LB_BUILD_REFUSED) goto execution_refused;
-if (build.status==LB_BUILD_ENVIRONMENT) goto environment_failure;
-if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
+if (build.status==BEAM_BUILD_NO_MEMORY) goto memory_failure;
+if (build.status==BEAM_BUILD_LIMIT) goto resource_limit;
+if (build.status==BEAM_BUILD_REFUSED) goto execution_refused;
+if (build.status==BEAM_BUILD_ENVIRONMENT) goto environment_failure;
+if (build.status!=BEAM_BUILD_GUEST_ERROR) goto malformed_code;
 
 
           /*
@@ -5197,7 +5197,7 @@ if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
         } while (0);
       }
       break;
-      case LB_BSC_INTEGER:
+      case BEAM_BSC_INTEGER:
       {
         Sint _size;
         int result;
@@ -5253,19 +5253,19 @@ if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
           goto find_func_info;;;
         };
         if (flags & BSF_LITTLE) {
-          result = lb_build_integer_le(EBS, Src, _size);
+          result = beam_build_integer_le(EBS, Src, _size);
         } else {
-          result = lb_build_integer_be(EBS, Src, _size);
+          result = beam_build_integer_be(EBS, Src, _size);
         }
         if (!result) {
           do {
-            SWAPOUT; lb_binary_build_error(c_p,&build,p,BADARG,am_type,Src); SWAPIN;
+            SWAPOUT; beam_binary_build_error(c_p,&build,p,BADARG,am_type,Src); SWAPIN;
 FCALLS-=(Sint)build.cost; build.cost=0;
-if (build.status==LB_BUILD_NO_MEMORY) goto memory_failure;
-if (build.status==LB_BUILD_LIMIT) goto resource_limit;
-if (build.status==LB_BUILD_REFUSED) goto execution_refused;
-if (build.status==LB_BUILD_ENVIRONMENT) goto environment_failure;
-if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
+if (build.status==BEAM_BUILD_NO_MEMORY) goto memory_failure;
+if (build.status==BEAM_BUILD_LIMIT) goto resource_limit;
+if (build.status==BEAM_BUILD_REFUSED) goto execution_refused;
+if (build.status==BEAM_BUILD_ENVIRONMENT) goto environment_failure;
+if (build.status!=BEAM_BUILD_GUEST_ERROR) goto malformed_code;
 
 
             /*
@@ -5283,27 +5283,27 @@ if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
         }
       }
       break;
-      case LB_BSC_INTEGER_FIXED_SIZE:
-      case LB_BSC_UTF32:
+      case BEAM_BSC_INTEGER_FIXED_SIZE:
+      case BEAM_BSC_UTF32:
       {
         int result;
 
         flags = p[2];;
         Size = p[4];;
         if (flags & BSF_LITTLE) {
-          result = lb_build_integer_le(EBS, Src, Size);
+          result = beam_build_integer_le(EBS, Src, Size);
         } else {
-          result = lb_build_integer_be(EBS, Src, Size);
+          result = beam_build_integer_be(EBS, Src, Size);
         }
         if (!result) {
           do {
-            SWAPOUT; lb_binary_build_error(c_p,&build,p,BADARG,am_type,Src); SWAPIN;
+            SWAPOUT; beam_binary_build_error(c_p,&build,p,BADARG,am_type,Src); SWAPIN;
 FCALLS-=(Sint)build.cost; build.cost=0;
-if (build.status==LB_BUILD_NO_MEMORY) goto memory_failure;
-if (build.status==LB_BUILD_LIMIT) goto resource_limit;
-if (build.status==LB_BUILD_REFUSED) goto execution_refused;
-if (build.status==LB_BUILD_ENVIRONMENT) goto environment_failure;
-if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
+if (build.status==BEAM_BUILD_NO_MEMORY) goto memory_failure;
+if (build.status==BEAM_BUILD_LIMIT) goto resource_limit;
+if (build.status==BEAM_BUILD_REFUSED) goto execution_refused;
+if (build.status==BEAM_BUILD_ENVIRONMENT) goto environment_failure;
+if (build.status!=BEAM_BUILD_GUEST_ERROR) goto malformed_code;
 
 
             /*
@@ -5321,16 +5321,16 @@ if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
         }
       }
       break;
-      case LB_BSC_UTF8:
-      if (!lb_build_utf8(EBS, Src)) {
+      case BEAM_BSC_UTF8:
+      if (!beam_build_utf8(EBS, Src)) {
         do {
-          SWAPOUT; lb_binary_build_error(c_p,&build,p,BADARG,am_type,Src); SWAPIN;
+          SWAPOUT; beam_binary_build_error(c_p,&build,p,BADARG,am_type,Src); SWAPIN;
 FCALLS-=(Sint)build.cost; build.cost=0;
-if (build.status==LB_BUILD_NO_MEMORY) goto memory_failure;
-if (build.status==LB_BUILD_LIMIT) goto resource_limit;
-if (build.status==LB_BUILD_REFUSED) goto execution_refused;
-if (build.status==LB_BUILD_ENVIRONMENT) goto environment_failure;
-if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
+if (build.status==BEAM_BUILD_NO_MEMORY) goto memory_failure;
+if (build.status==BEAM_BUILD_LIMIT) goto resource_limit;
+if (build.status==BEAM_BUILD_REFUSED) goto execution_refused;
+if (build.status==BEAM_BUILD_ENVIRONMENT) goto environment_failure;
+if (build.status!=BEAM_BUILD_GUEST_ERROR) goto malformed_code;
 
 
           /*
@@ -5347,7 +5347,7 @@ if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
         } while (0);
       }
       break;
-      case LB_BSC_UTF16:
+      case BEAM_BSC_UTF16:
       flags = p[2];;
       Src = p[3];
       switch (loader_tag(Src)) {
@@ -5358,15 +5358,15 @@ if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
         Src = y(loader_y_reg_index(Src));
         break;
       };;
-      if (!lb_build_utf16(EBS, Src, flags)) {
+      if (!beam_build_utf16(EBS, Src, flags)) {
         do {
-          SWAPOUT; lb_binary_build_error(c_p,&build,p,BADARG,am_type,Src); SWAPIN;
+          SWAPOUT; beam_binary_build_error(c_p,&build,p,BADARG,am_type,Src); SWAPIN;
 FCALLS-=(Sint)build.cost; build.cost=0;
-if (build.status==LB_BUILD_NO_MEMORY) goto memory_failure;
-if (build.status==LB_BUILD_LIMIT) goto resource_limit;
-if (build.status==LB_BUILD_REFUSED) goto execution_refused;
-if (build.status==LB_BUILD_ENVIRONMENT) goto environment_failure;
-if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
+if (build.status==BEAM_BUILD_NO_MEMORY) goto memory_failure;
+if (build.status==BEAM_BUILD_LIMIT) goto resource_limit;
+if (build.status==BEAM_BUILD_REFUSED) goto execution_refused;
+if (build.status==BEAM_BUILD_ENVIRONMENT) goto environment_failure;
+if (build.status!=BEAM_BUILD_GUEST_ERROR) goto malformed_code;
 
 
           /*
@@ -5393,7 +5393,7 @@ if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
 
   /* Return the resulting binary. */
   dst_ptr = REG_TARGET_PTR(dst);
-  if (build.status!=LB_BUILD_OK || build.writer.offset!=build.expected) goto malformed_code;
+  if (build.status!=BEAM_BUILD_OK || build.writer.offset!=build.expected) goto malformed_code;
   *dst_ptr = build.result;
   I += n;
   I += 5;
@@ -5404,11 +5404,11 @@ if (build.status!=LB_BUILD_GUEST_ERROR) goto malformed_code;
 OpCase(self_x):
 {
   Eterm identity;
-  LbProcessStatus identity_status=lb_process_identity(c_p,&identity);
+  BeamProcessStatus identity_status=beam_process_identity(c_p,&identity);
   FCALLS-=(Sint)c_p->last_native_cost;
-  if(identity_status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-  if(identity_status==LB_PROCESS_LIMIT) goto resource_limit;
-  if(identity_status!=LB_PROCESS_READY) goto malformed_code;
+  if(identity_status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+  if(identity_status==BEAM_PROCESS_LIMIT) goto resource_limit;
+  if(identity_status!=BEAM_PROCESS_READY) goto malformed_code;
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   xb(I[1]) = identity;
   I += 2;
@@ -5419,11 +5419,11 @@ OpCase(self_x):
 OpCase(self_y):
 {
   Eterm identity;
-  LbProcessStatus identity_status=lb_process_identity(c_p,&identity);
+  BeamProcessStatus identity_status=beam_process_identity(c_p,&identity);
   FCALLS-=(Sint)c_p->last_native_cost;
-  if(identity_status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-  if(identity_status==LB_PROCESS_LIMIT) goto resource_limit;
-  if(identity_status!=LB_PROCESS_READY) goto malformed_code;
+  if(identity_status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+  if(identity_status==BEAM_PROCESS_LIMIT) goto resource_limit;
+  if(identity_status!=BEAM_PROCESS_READY) goto malformed_code;
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   yb(I[1]) = identity;
   I += 2;
@@ -5504,13 +5504,13 @@ OpCase(is_reference_fx):
 OpCase(i_apply_fun):
 {
   const BeamInstr *next;
-  SWAPOUT; c_p->heap_reserved=0; next=lb_apply_fun(c_p); SWAPIN;
+  SWAPOUT; c_p->heap_reserved=0; next=beam_apply_fun(c_p); SWAPIN;
 FCALLS-=(Sint)c_p->last_native_cost;
-if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
-if(c_p->status==LB_PROCESS_INVALID) goto malformed_code;
+if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
+if(c_p->status==BEAM_PROCESS_INVALID) goto malformed_code;
 
   if (ERTS_UNLIKELY(next == NULL)) {
     goto find_func_info;;
@@ -5537,13 +5537,13 @@ if(c_p->status==LB_PROCESS_INVALID) goto malformed_code;
 OpCase(i_apply_fun_last_Q):
 {
   const BeamInstr *next;
-  SWAPOUT; c_p->heap_reserved=0; next=lb_apply_fun(c_p); SWAPIN;
+  SWAPOUT; c_p->heap_reserved=0; next=beam_apply_fun(c_p); SWAPIN;
 FCALLS-=(Sint)c_p->last_native_cost;
-if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
-if(c_p->status==LB_PROCESS_INVALID) goto malformed_code;
+if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
+if(c_p->status==BEAM_PROCESS_INVALID) goto malformed_code;
 
   if (ERTS_UNLIKELY(next == NULL)) {
     goto find_func_info;;
@@ -5569,13 +5569,13 @@ if(c_p->status==LB_PROCESS_INVALID) goto malformed_code;
 OpCase(i_apply_fun_only):
 {
   const BeamInstr *next;
-  SWAPOUT; c_p->heap_reserved=0; next=lb_apply_fun(c_p); SWAPIN;
+  SWAPOUT; c_p->heap_reserved=0; next=beam_apply_fun(c_p); SWAPIN;
 FCALLS-=(Sint)c_p->last_native_cost;
-if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
-if(c_p->status==LB_PROCESS_INVALID) goto malformed_code;
+if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
+if(c_p->status==BEAM_PROCESS_INVALID) goto malformed_code;
 
   if (ERTS_UNLIKELY(next == NULL)) {
     goto find_func_info;;
@@ -5601,11 +5601,11 @@ OpCase(i_call_fun_t):
 {
   const BeamInstr *next;
 
-  SWAPOUT; c_p->heap_reserved=0; next=lb_fun_call(c_p,I[1]); SWAPIN;
+  SWAPOUT; c_p->heap_reserved=0; next=beam_fun_call(c_p,I[1]); SWAPIN;
 FCALLS-=(Sint)c_p->last_native_cost;
-if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
-if(c_p->status==LB_PROCESS_INVALID) goto malformed_code;
+if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
+if(c_p->status==BEAM_PROCESS_INVALID) goto malformed_code;
 
   if (ERTS_UNLIKELY(next == NULL)) {
     goto find_func_info;;
@@ -5634,11 +5634,11 @@ OpCase(i_call_fun_last_tQ):
   Eterm tmp_packed1 = I[1];
   const BeamInstr *next;
 
-  SWAPOUT; c_p->heap_reserved=0; next=lb_fun_call(c_p,tb(tmp_packed1&BEAM_LOOSE_MASK)); SWAPIN;
+  SWAPOUT; c_p->heap_reserved=0; next=beam_fun_call(c_p,tb(tmp_packed1&BEAM_LOOSE_MASK)); SWAPIN;
 FCALLS-=(Sint)c_p->last_native_cost;
-if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
-if(c_p->status==LB_PROCESS_INVALID) goto malformed_code;
+if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
+if(c_p->status==BEAM_PROCESS_INVALID) goto malformed_code;
 
   if (ERTS_UNLIKELY(next == NULL)) {
     goto find_func_info;;
@@ -5670,11 +5670,11 @@ OpCase(i_make_fun3_Fdtt):
   int i, num_free = tb((tmp_packed1>>(2*BEAM_TIGHT_SHIFT)));
   ErlFunThing* funp;
 
-  if(!lb_work_domain_charge(c_p->entry_module->space->domain,num_free+lb_work_bulk_units(num_free))) goto work_failure;
-  LbAllocStatus held=lb_fun_retain(c_p,fe);
+  if(!beam_work_domain_charge(c_p->entry_module->space->domain,num_free+beam_work_bulk_units(num_free))) goto work_failure;
+  BeamAllocStatus held=beam_fun_retain(c_p,fe);
   FCALLS-=1+num_free;
-  if(held==LB_ALLOC_NO_MEMORY) goto memory_failure;
-  if(held!=LB_ALLOC_OK || (Uint)(E-HTOP)<ERL_FUN_SIZE+(Uint)num_free+S_RESERVED) goto malformed_code;
+  if(held==BEAM_ALLOC_NO_MEMORY) goto memory_failure;
+  if(held!=BEAM_ALLOC_OK || (Uint)(E-HTOP)<ERL_FUN_SIZE+(Uint)num_free+S_RESERVED) goto malformed_code;
   funp = (ErlFunThing*)HTOP;
   HTOP += ERL_FUN_SIZE + num_free;
 
@@ -5687,8 +5687,8 @@ OpCase(i_make_fun3_Fdtt):
     * ignore this since it's not an error and we only need `mfa` to
     * sanity-check the arity at this point. If the fun is called while in
     * this state, the `error_handler` module will take care of it. */
-    LbMFA actual_mfa; memcpy(&actual_mfa,fe->dispatch.addresses[0]-sizeof(LbMFA)/sizeof(BeamInstr),sizeof(actual_mfa));
-    const LbMFA *mfa=&actual_mfa;
+    BeamMFA actual_mfa; memcpy(&actual_mfa,fe->dispatch.addresses[0]-sizeof(BeamMFA)/sizeof(BeamInstr),sizeof(actual_mfa));
+    const BeamMFA *mfa=&actual_mfa;
     ASSERT(!mfa || fun_arity(funp) == mfa->arity - num_free);
     ASSERT(tb((tmp_packed1>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK) == (Uint)fe->arity);
   }
@@ -5735,11 +5735,11 @@ OpCase(send):
 
   SWAPIN;
   FCALLS-=1+(Sint)c_p->last_native_cost;
-  if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-  if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-  if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
-  if(c_p->status==LB_PROCESS_CAPABILITY_DENIED) goto capability_denied;
-  if(c_p->status==LB_PROCESS_ENVIRONMENT) goto environment_failure;
+  if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+  if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+  if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
+  if(c_p->status==BEAM_PROCESS_CAPABILITY_DENIED) goto capability_denied;
+  if(c_p->status==BEAM_PROCESS_ENVIRONMENT) goto environment_failure;
   if (ERTS_LIKELY(is_value(result))) {
     x(0) = result;
     CHECK_TERM(x(0));
@@ -5775,13 +5775,13 @@ OpCase(recv_marker_reserve_S):
   BeamInstr next_pf = BeamCodeAddr(I[2]);
   SWAPOUT;
 
-  Eterm lb_marker;
-  if(!lb_work_domain_charge(c_p->entry_module->space->domain,LB_RECV_MARKERS)) goto work_failure;
-  LbProcessStatus lb_marker_status=lb_receive_marker_reserve(c_p,&lb_marker);
-  if(lb_marker_status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-  if(lb_marker_status==LB_PROCESS_LIMIT) goto resource_limit;
-  if(lb_marker_status!=LB_PROCESS_READY) goto malformed_code;
-  *REG_TARGET_PTR(I[1])=lb_marker;
+  Eterm beam_marker;
+  if(!beam_work_domain_charge(c_p->entry_module->space->domain,BEAM_RECV_MARKERS)) goto work_failure;
+  BeamProcessStatus beam_marker_status=beam_receive_marker_reserve(c_p,&beam_marker);
+  if(beam_marker_status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+  if(beam_marker_status==BEAM_PROCESS_LIMIT) goto resource_limit;
+  if(beam_marker_status!=BEAM_PROCESS_READY) goto malformed_code;
+  *REG_TARGET_PTR(I[1])=beam_marker;
 
   SWAPIN;
   I += 2;
@@ -5793,7 +5793,7 @@ OpCase(recv_marker_bind_SS):
 {
   Eterm tmp_packed1 = I[1];
   BeamInstr next_pf = BeamCodeAddr(I[2]);
-  if(!lb_work_domain_charge(c_p->entry_module->space->domain,LB_RECV_MARKERS)) goto work_failure; lb_receive_marker_bind(c_p, Sb(tmp_packed1&BEAM_LOOSE_MASK), Sb((tmp_packed1>>BEAM_LOOSE_SHIFT)));
+  if(!beam_work_domain_charge(c_p->entry_module->space->domain,BEAM_RECV_MARKERS)) goto work_failure; beam_receive_marker_bind(c_p, Sb(tmp_packed1&BEAM_LOOSE_MASK), Sb((tmp_packed1>>BEAM_LOOSE_SHIFT)));
   I += 2;
   ASSERT(VALID_INSTR(next_pf));
   GotoPF(next_pf);
@@ -5802,7 +5802,7 @@ OpCase(recv_marker_bind_SS):
 OpCase(recv_marker_clear_S):
 {
   BeamInstr next_pf = BeamCodeAddr(I[2]);
-  if(!lb_work_domain_charge(c_p->entry_module->space->domain,LB_RECV_MARKERS)) goto work_failure; lb_receive_marker_clear(c_p, Sb(I[1]));
+  if(!beam_work_domain_charge(c_p->entry_module->space->domain,BEAM_RECV_MARKERS)) goto work_failure; beam_receive_marker_clear(c_p, Sb(I[1]));
   I += 2;
   ASSERT(VALID_INSTR(next_pf));
   GotoPF(next_pf);
@@ -5811,7 +5811,7 @@ OpCase(recv_marker_clear_S):
 OpCase(recv_marker_use_S):
 {
   BeamInstr next_pf = BeamCodeAddr(I[2]);
-  if(!lb_work_domain_charge(c_p->entry_module->space->domain,LB_RECV_MARKERS)) goto work_failure; lb_receive_marker_use(c_p, Sb(I[1]));
+  if(!beam_work_domain_charge(c_p->entry_module->space->domain,BEAM_RECV_MARKERS)) goto work_failure; beam_receive_marker_use(c_p, Sb(I[1]));
   I += 2;
   ASSERT(VALID_INSTR(next_pf));
   GotoPF(next_pf);
@@ -5825,7 +5825,7 @@ OpCase(i_loop_rec_f):
   * If no message, jump to a wait or wait_timeout instruction.
   */
 
-  LbMessage* msgp;
+  BeamMessage* msgp;
 
   /*
   * We need to disable GC while matching messages
@@ -5848,7 +5848,7 @@ OpCase(i_loop_rec_f):
     goto context_switch3;
   }
 
-  ASSERT(!(c_p->status!=LB_PROCESS_READY && c_p->status!=LB_PROCESS_YIELDED));
+  ASSERT(!(c_p->status!=BEAM_PROCESS_READY && c_p->status!=BEAM_PROCESS_YIELDED));
 
 
 
@@ -5873,7 +5873,7 @@ OpCase(i_loop_rec_f):
           goto loop_rec__; /* yield */
         }
         else {
-          ASSERT((c_p->status!=LB_PROCESS_READY && c_p->status!=LB_PROCESS_YIELDED));
+          ASSERT((c_p->status!=BEAM_PROCESS_READY && c_p->status!=BEAM_PROCESS_YIELDED));
           goto context_switch3; /* exit */
         }
       }
@@ -5905,15 +5905,15 @@ OpCase(i_loop_rec_f):
   ASSERT(!is_non_value(msgp->m[0]));
 
   SWAPOUT;
-  Eterm lb_view;
-  LbProcessStatus lb_receive_status=lb_message_peek_owned(c_p,&lb_view);
+  Eterm beam_view;
+  BeamProcessStatus beam_receive_status=beam_message_peek_owned(c_p,&beam_view);
   SWAPIN;
-  if(lb_receive_status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-  if(lb_receive_status==LB_PROCESS_LIMIT) goto resource_limit;
-  if(lb_receive_status==LB_PROCESS_WORK_LIMIT) goto work_failure;
-  if(lb_receive_status!=LB_PROCESS_READY || is_non_value(lb_view)) goto malformed_code;
+  if(beam_receive_status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+  if(beam_receive_status==BEAM_PROCESS_LIMIT) goto resource_limit;
+  if(beam_receive_status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+  if(beam_receive_status!=BEAM_PROCESS_READY || is_non_value(beam_view)) goto malformed_code;
   FCALLS-=(Sint)c_p->last_native_cost;
-  x(0)=lb_view;
+  x(0)=beam_view;
   I += 2;
   ASSERT(VALID_INSTR(*I));
   Goto(*I);
@@ -5930,7 +5930,7 @@ OpCase(loop_rec_end_f):
 
   ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
   I += (Sint)I[1];;
-  lb_message_skip_owned(c_p);
+  beam_message_skip_owned(c_p);
   FCALLS--;
   goto loop_rec__;ASSERT(!"Fell through 'loop_rec_end' (-no_next)");
 }
@@ -5942,7 +5942,7 @@ OpCase(remove_message):
   * Remove a (matched) message from the message queue.
   */
 
-  LbMessage* msgp;
+  BeamMessage* msgp;
 
 
 
@@ -5950,15 +5950,15 @@ OpCase(remove_message):
   msgp = (*c_p->messages.save);
 
   if (msgp->m[1]!=NIL) goto execution_refused;
-  if(!lb_work_domain_charge(c_p->entry_module->space->domain,LB_RECV_MARKERS)) goto work_failure;
-  if(msgp!=c_p->receive_message || lb_message_queue_take(&c_p->messages)!=msgp) goto malformed_code;
-  if(msgp->reply_alias) lb_alias_deactivate(msgp->reply_alias);
+  if(!beam_work_domain_charge(c_p->entry_module->space->domain,BEAM_RECV_MARKERS)) goto work_failure;
+  if(msgp!=c_p->receive_message || beam_message_queue_take(&c_p->messages)!=msgp) goto malformed_code;
+  if(msgp->reply_alias) beam_alias_deactivate(msgp->reply_alias);
   c_p->messages.save=&c_p->messages.first;
   c_p->receive_message=NULL; c_p->receive_root=NIL;
-  lb_work_receive_end(c_p,1);
-  lb_receive_timer_cancel(c_p);
+  beam_work_receive_end(c_p,1);
+  beam_receive_timer_cancel(c_p);
 
-  lb_message_destroy(msgp);
+  beam_message_destroy(msgp);
   c_p->flags &= ~F_DELAY_GC;
 
   if ((c_p->off_heap.overhead>=c_p->bin_vheap_sz)) {
@@ -5985,7 +5985,7 @@ OpCase(timeout):
   BeamInstr next_pf = BeamCodeAddr(I[1]);
 
 
-  lb_receive_timer_cancel(c_p);
+  beam_receive_timer_cancel(c_p);
   c_p->messages.save=&c_p->messages.first;
   I += 1;
   ASSERT(VALID_INSTR(next_pf));
@@ -6003,7 +6003,7 @@ OpCase(timeout_locked):
 
 
 
-  lb_receive_timer_cancel(c_p);
+  beam_receive_timer_cancel(c_p);
   c_p->messages.save=&c_p->messages.first;;
   I += 1;
   ASSERT(VALID_INSTR(next_pf));
@@ -6159,16 +6159,16 @@ OpCase(new_map_dtI):
   Eterm packed=I[1], dst=db(packed&BEAM_LOOSE_MASK), result;
   Uint words=I[2], live=tb(packed>>BEAM_LOOSE_SHIFT);
   if((words&1) || live>MAX_REG) goto malformed_code;
-  if(words>2*LB_FLATMAP_MAX_SIZE) goto execution_refused;
+  if(words>2*BEAM_FLATMAP_MAX_SIZE) goto execution_refused;
   size_t count=words/2;
-  size_t reserve=LB_FLATMAP_WORDS+count+(count?count+1:2);
+  size_t reserve=BEAM_FLATMAP_WORDS+count+(count?count+1:2);
   c_p->last_native_cost=0; SWAPOUT;
-  LbMapStatus status=lb_map_reserve(c_p,reserve,live);
+  BeamMapStatus status=beam_map_reserve(c_p,reserve,live);
   SWAPIN; FCALLS-=(Sint)c_p->last_native_cost; MAP_STATUS(status);
-  Eterm keys[LB_FLATMAP_MAX_SIZE],values[LB_FLATMAP_MAX_SIZE];
+  Eterm keys[BEAM_FLATMAP_MAX_SIZE],values[BEAM_FLATMAP_MAX_SIZE];
   for(size_t i=0;i<count;++i) { GetSource(I[3+2*i],keys[i]); GetSource(I[4+2*i],values[i]); }
   c_p->last_native_cost=0; SWAPOUT;
-  status=lb_map_create(c_p,keys,values,count,&result);
+  status=beam_map_create(c_p,keys,values,count,&result);
   SWAPIN; FCALLS-=(Sint)c_p->last_native_cost; c_p->heap_reserved=0; MAP_STATUS(status);
   *REG_TARGET_PTR(dst)=result; I+=3+words;
   if(FCALLS<=0) goto context_switch3;
@@ -6181,15 +6181,15 @@ OpCase(i_new_small_map_lit_dtq):
   Uint live=tb(packed>>BEAM_LOOSE_SHIFT);
   if(!is_tuple(keys) || live>MAX_REG) goto malformed_code;
   size_t count=(size_t)arityval(*tuple_val(keys));
-  if(count>LB_FLATMAP_MAX_SIZE) goto execution_refused;
-  size_t reserve=LB_FLATMAP_WORDS+count+(count?count+1:2);
+  if(count>BEAM_FLATMAP_MAX_SIZE) goto execution_refused;
+  size_t reserve=BEAM_FLATMAP_WORDS+count+(count?count+1:2);
   c_p->last_native_cost=0; SWAPOUT;
-  LbMapStatus status=lb_map_reserve(c_p,reserve,live);
+  BeamMapStatus status=beam_map_reserve(c_p,reserve,live);
   SWAPIN; FCALLS-=(Sint)c_p->last_native_cost; MAP_STATUS(status);
-  Eterm values[LB_FLATMAP_MAX_SIZE];
+  Eterm values[BEAM_FLATMAP_MAX_SIZE];
   for(size_t i=0;i<count;++i) GetSource(I[3+i],values[i]);
   c_p->last_native_cost=0; SWAPOUT;
-  status=lb_map_create_literal(c_p,keys,values,count,&result);
+  status=beam_map_create_literal(c_p,keys,values,count,&result);
   SWAPIN; FCALLS-=(Sint)c_p->last_native_cost; c_p->heap_reserved=0; MAP_STATUS(status);
   *REG_TARGET_PTR(dst)=result; I+=3+count;
   if(FCALLS<=0) goto context_switch3;
@@ -6201,11 +6201,11 @@ OpCase(i_get_map_elements_fsI):
   Eterm packed=I[1], map;
   GetSource(I[2],map);
   Uint words=Ib(packed>>BEAM_WIDE_SHIFT);
-  if(words%3 || words/3>LB_FLATMAP_MAX_SIZE) goto malformed_code;
-  if(!lb_work_domain_charge(c_p->entry_module->space->domain,1)) goto work_failure;
+  if(words%3 || words/3>BEAM_FLATMAP_MAX_SIZE) goto malformed_code;
+  if(!beam_work_domain_charge(c_p->entry_module->space->domain,1)) goto work_failure;
   FCALLS--;
   int is_map=0;
-  LbMapStatus status=lb_map_is_map(map,&is_map);
+  BeamMapStatus status=beam_map_is_map(map,&is_map);
   MAP_STATUS(status);
   if(!is_map) { I+=fb(packed&BEAM_WIDE_MASK); Goto(*I); }
   const BeamInstr *args=I+3;
@@ -6214,9 +6214,9 @@ OpCase(i_get_map_elements_fsI):
     Eterm value,key;
     GetSource(args[0],key);
     c_p->last_native_cost=0;
-    status=lb_map_find(c_p,map,key,&value);
+    status=beam_map_find(c_p,map,key,&value);
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(status==LB_MAP_MISSING) { I+=fb(packed&BEAM_WIDE_MASK); Goto(*I); }
+    if(status==BEAM_MAP_MISSING) { I+=fb(packed&BEAM_WIDE_MASK); Goto(*I); }
     MAP_STATUS(status);
     MAP_PUT_TERM_REG(value,args[1]);
     args+=3;
@@ -6230,9 +6230,9 @@ OpCase(is_map_fx):
 {
   Eterm packed=I[1],value=xb(packed>>BEAM_WIDE_SHIFT);
   Sint fail=fb(packed&BEAM_WIDE_MASK); int is_map=0;
-  if(!lb_work_domain_charge(c_p->entry_module->space->domain,1)) goto work_failure;
+  if(!beam_work_domain_charge(c_p->entry_module->space->domain,1)) goto work_failure;
   FCALLS--;
-  LbMapStatus status=lb_map_is_map(value,&is_map); MAP_STATUS(status);
+  BeamMapStatus status=beam_map_is_map(value,&is_map); MAP_STATUS(status);
   if(!is_map) { I+=fail; Goto(*I); }
   I+=2; if(FCALLS<=0) goto context_switch3; Goto(*I);
 }
@@ -6241,9 +6241,9 @@ OpCase(is_map_fy):
 {
   Eterm packed=I[1],value=yb(packed>>BEAM_WIDE_SHIFT);
   Sint fail=fb(packed&BEAM_WIDE_MASK); int is_map=0;
-  if(!lb_work_domain_charge(c_p->entry_module->space->domain,1)) goto work_failure;
+  if(!beam_work_domain_charge(c_p->entry_module->space->domain,1)) goto work_failure;
   FCALLS--;
-  LbMapStatus status=lb_map_is_map(value,&is_map); MAP_STATUS(status);
+  BeamMapStatus status=beam_map_is_map(value,&is_map); MAP_STATUS(status);
   if(!is_map) { I+=fail; Goto(*I); }
   I+=2; if(FCALLS<=0) goto context_switch3; Goto(*I);
 }
@@ -6251,13 +6251,13 @@ OpCase(is_map_fy):
 OpCase(i_get_map_element_fxxx):
 {
   Eterm tmp_packed1 = I[2];
-  Eterm lb_map_term=xb(tmp_packed1&BEAM_TIGHT_MASK); Eterm lb_key=xb((tmp_packed1>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK); Eterm res; int lb_is_map=0;
-  LbMapStatus lb_status=lb_map_is_map(lb_map_term,&lb_is_map); MAP_STATUS(lb_status);
-  if(!lb_is_map) res=THE_NON_VALUE; else {
+  Eterm beam_map_term=xb(tmp_packed1&BEAM_TIGHT_MASK); Eterm beam_key=xb((tmp_packed1>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK); Eterm res; int beam_is_map=0;
+  BeamMapStatus beam_status=beam_map_is_map(beam_map_term,&beam_is_map); MAP_STATUS(beam_status);
+  if(!beam_is_map) res=THE_NON_VALUE; else {
     c_p->last_native_cost=0;
-    lb_status=lb_map_find(c_p,lb_map_term,lb_key,&res);
+    beam_status=beam_map_find(c_p,beam_map_term,beam_key,&res);
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(lb_status==LB_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(lb_status);
+    if(beam_status==BEAM_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(beam_status);
   }
   if (is_non_value(res)) {
     ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
@@ -6273,13 +6273,13 @@ OpCase(i_get_map_element_fxxx):
 OpCase(i_get_map_element_fxxy):
 {
   Eterm tmp_packed1 = I[2];
-  Eterm lb_map_term=xb(tmp_packed1&BEAM_TIGHT_MASK); Eterm lb_key=xb((tmp_packed1>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK); Eterm res; int lb_is_map=0;
-  LbMapStatus lb_status=lb_map_is_map(lb_map_term,&lb_is_map); MAP_STATUS(lb_status);
-  if(!lb_is_map) res=THE_NON_VALUE; else {
+  Eterm beam_map_term=xb(tmp_packed1&BEAM_TIGHT_MASK); Eterm beam_key=xb((tmp_packed1>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK); Eterm res; int beam_is_map=0;
+  BeamMapStatus beam_status=beam_map_is_map(beam_map_term,&beam_is_map); MAP_STATUS(beam_status);
+  if(!beam_is_map) res=THE_NON_VALUE; else {
     c_p->last_native_cost=0;
-    lb_status=lb_map_find(c_p,lb_map_term,lb_key,&res);
+    beam_status=beam_map_find(c_p,beam_map_term,beam_key,&res);
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(lb_status==LB_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(lb_status);
+    if(beam_status==BEAM_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(beam_status);
   }
   if (is_non_value(res)) {
     ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
@@ -6295,13 +6295,13 @@ OpCase(i_get_map_element_fxxy):
 OpCase(i_get_map_element_fxyx):
 {
   Eterm tmp_packed1 = I[2];
-  Eterm lb_map_term=xb(tmp_packed1&BEAM_TIGHT_MASK); Eterm lb_key=yb((tmp_packed1>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK); Eterm res; int lb_is_map=0;
-  LbMapStatus lb_status=lb_map_is_map(lb_map_term,&lb_is_map); MAP_STATUS(lb_status);
-  if(!lb_is_map) res=THE_NON_VALUE; else {
+  Eterm beam_map_term=xb(tmp_packed1&BEAM_TIGHT_MASK); Eterm beam_key=yb((tmp_packed1>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK); Eterm res; int beam_is_map=0;
+  BeamMapStatus beam_status=beam_map_is_map(beam_map_term,&beam_is_map); MAP_STATUS(beam_status);
+  if(!beam_is_map) res=THE_NON_VALUE; else {
     c_p->last_native_cost=0;
-    lb_status=lb_map_find(c_p,lb_map_term,lb_key,&res);
+    beam_status=beam_map_find(c_p,beam_map_term,beam_key,&res);
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(lb_status==LB_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(lb_status);
+    if(beam_status==BEAM_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(beam_status);
   }
   if (is_non_value(res)) {
     ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
@@ -6317,13 +6317,13 @@ OpCase(i_get_map_element_fxyx):
 OpCase(i_get_map_element_fxyy):
 {
   Eterm tmp_packed1 = I[2];
-  Eterm lb_map_term=xb(tmp_packed1&BEAM_TIGHT_MASK); Eterm lb_key=yb((tmp_packed1>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK); Eterm res; int lb_is_map=0;
-  LbMapStatus lb_status=lb_map_is_map(lb_map_term,&lb_is_map); MAP_STATUS(lb_status);
-  if(!lb_is_map) res=THE_NON_VALUE; else {
+  Eterm beam_map_term=xb(tmp_packed1&BEAM_TIGHT_MASK); Eterm beam_key=yb((tmp_packed1>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK); Eterm res; int beam_is_map=0;
+  BeamMapStatus beam_status=beam_map_is_map(beam_map_term,&beam_is_map); MAP_STATUS(beam_status);
+  if(!beam_is_map) res=THE_NON_VALUE; else {
     c_p->last_native_cost=0;
-    lb_status=lb_map_find(c_p,lb_map_term,lb_key,&res);
+    beam_status=beam_map_find(c_p,beam_map_term,beam_key,&res);
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(lb_status==LB_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(lb_status);
+    if(beam_status==BEAM_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(beam_status);
   }
   if (is_non_value(res)) {
     ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
@@ -6339,13 +6339,13 @@ OpCase(i_get_map_element_fxyy):
 OpCase(i_get_map_element_fyxx):
 {
   Eterm tmp_packed1 = I[2];
-  Eterm lb_map_term=yb(tmp_packed1&BEAM_TIGHT_MASK); Eterm lb_key=xb((tmp_packed1>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK); Eterm res; int lb_is_map=0;
-  LbMapStatus lb_status=lb_map_is_map(lb_map_term,&lb_is_map); MAP_STATUS(lb_status);
-  if(!lb_is_map) res=THE_NON_VALUE; else {
+  Eterm beam_map_term=yb(tmp_packed1&BEAM_TIGHT_MASK); Eterm beam_key=xb((tmp_packed1>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK); Eterm res; int beam_is_map=0;
+  BeamMapStatus beam_status=beam_map_is_map(beam_map_term,&beam_is_map); MAP_STATUS(beam_status);
+  if(!beam_is_map) res=THE_NON_VALUE; else {
     c_p->last_native_cost=0;
-    lb_status=lb_map_find(c_p,lb_map_term,lb_key,&res);
+    beam_status=beam_map_find(c_p,beam_map_term,beam_key,&res);
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(lb_status==LB_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(lb_status);
+    if(beam_status==BEAM_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(beam_status);
   }
   if (is_non_value(res)) {
     ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
@@ -6361,13 +6361,13 @@ OpCase(i_get_map_element_fyxx):
 OpCase(i_get_map_element_fyxy):
 {
   Eterm tmp_packed1 = I[2];
-  Eterm lb_map_term=yb(tmp_packed1&BEAM_TIGHT_MASK); Eterm lb_key=xb((tmp_packed1>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK); Eterm res; int lb_is_map=0;
-  LbMapStatus lb_status=lb_map_is_map(lb_map_term,&lb_is_map); MAP_STATUS(lb_status);
-  if(!lb_is_map) res=THE_NON_VALUE; else {
+  Eterm beam_map_term=yb(tmp_packed1&BEAM_TIGHT_MASK); Eterm beam_key=xb((tmp_packed1>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK); Eterm res; int beam_is_map=0;
+  BeamMapStatus beam_status=beam_map_is_map(beam_map_term,&beam_is_map); MAP_STATUS(beam_status);
+  if(!beam_is_map) res=THE_NON_VALUE; else {
     c_p->last_native_cost=0;
-    lb_status=lb_map_find(c_p,lb_map_term,lb_key,&res);
+    beam_status=beam_map_find(c_p,beam_map_term,beam_key,&res);
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(lb_status==LB_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(lb_status);
+    if(beam_status==BEAM_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(beam_status);
   }
   if (is_non_value(res)) {
     ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
@@ -6383,13 +6383,13 @@ OpCase(i_get_map_element_fyxy):
 OpCase(i_get_map_element_fyyx):
 {
   Eterm tmp_packed1 = I[2];
-  Eterm lb_map_term=yb(tmp_packed1&BEAM_TIGHT_MASK); Eterm lb_key=yb((tmp_packed1>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK); Eterm res; int lb_is_map=0;
-  LbMapStatus lb_status=lb_map_is_map(lb_map_term,&lb_is_map); MAP_STATUS(lb_status);
-  if(!lb_is_map) res=THE_NON_VALUE; else {
+  Eterm beam_map_term=yb(tmp_packed1&BEAM_TIGHT_MASK); Eterm beam_key=yb((tmp_packed1>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK); Eterm res; int beam_is_map=0;
+  BeamMapStatus beam_status=beam_map_is_map(beam_map_term,&beam_is_map); MAP_STATUS(beam_status);
+  if(!beam_is_map) res=THE_NON_VALUE; else {
     c_p->last_native_cost=0;
-    lb_status=lb_map_find(c_p,lb_map_term,lb_key,&res);
+    beam_status=beam_map_find(c_p,beam_map_term,beam_key,&res);
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(lb_status==LB_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(lb_status);
+    if(beam_status==BEAM_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(beam_status);
   }
   if (is_non_value(res)) {
     ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
@@ -6405,13 +6405,13 @@ OpCase(i_get_map_element_fyyx):
 OpCase(i_get_map_element_fyyy):
 {
   Eterm tmp_packed1 = I[2];
-  Eterm lb_map_term=yb(tmp_packed1&BEAM_TIGHT_MASK); Eterm lb_key=yb((tmp_packed1>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK); Eterm res; int lb_is_map=0;
-  LbMapStatus lb_status=lb_map_is_map(lb_map_term,&lb_is_map); MAP_STATUS(lb_status);
-  if(!lb_is_map) res=THE_NON_VALUE; else {
+  Eterm beam_map_term=yb(tmp_packed1&BEAM_TIGHT_MASK); Eterm beam_key=yb((tmp_packed1>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK); Eterm res; int beam_is_map=0;
+  BeamMapStatus beam_status=beam_map_is_map(beam_map_term,&beam_is_map); MAP_STATUS(beam_status);
+  if(!beam_is_map) res=THE_NON_VALUE; else {
     c_p->last_native_cost=0;
-    lb_status=lb_map_find(c_p,lb_map_term,lb_key,&res);
+    beam_status=beam_map_find(c_p,beam_map_term,beam_key,&res);
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(lb_status==LB_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(lb_status);
+    if(beam_status==BEAM_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(beam_status);
   }
   if (is_non_value(res)) {
     ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
@@ -6427,13 +6427,13 @@ OpCase(i_get_map_element_fyyy):
 OpCase(i_get_map_element_hash_fxcWx):
 {
   Eterm tmp_packed1 = I[2];
-  Eterm lb_map_term=xb(tmp_packed1&BEAM_LOOSE_MASK); Eterm lb_key=I[3]; Eterm res; int lb_is_map=0;
-  LbMapStatus lb_status=lb_map_is_map(lb_map_term,&lb_is_map); MAP_STATUS(lb_status);
-  if(!lb_is_map) res=THE_NON_VALUE; else {
+  Eterm beam_map_term=xb(tmp_packed1&BEAM_LOOSE_MASK); Eterm beam_key=I[3]; Eterm res; int beam_is_map=0;
+  BeamMapStatus beam_status=beam_map_is_map(beam_map_term,&beam_is_map); MAP_STATUS(beam_status);
+  if(!beam_is_map) res=THE_NON_VALUE; else {
     c_p->last_native_cost=0;
-    lb_status=lb_map_find(c_p,lb_map_term,lb_key,&res);
+    beam_status=beam_map_find(c_p,beam_map_term,beam_key,&res);
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(lb_status==LB_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(lb_status);
+    if(beam_status==BEAM_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(beam_status);
   }
   if (is_non_value(res)) {
     ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
@@ -6449,13 +6449,13 @@ OpCase(i_get_map_element_hash_fxcWx):
 OpCase(i_get_map_element_hash_fxcWy):
 {
   Eterm tmp_packed1 = I[2];
-  Eterm lb_map_term=xb(tmp_packed1&BEAM_LOOSE_MASK); Eterm lb_key=I[3]; Eterm res; int lb_is_map=0;
-  LbMapStatus lb_status=lb_map_is_map(lb_map_term,&lb_is_map); MAP_STATUS(lb_status);
-  if(!lb_is_map) res=THE_NON_VALUE; else {
+  Eterm beam_map_term=xb(tmp_packed1&BEAM_LOOSE_MASK); Eterm beam_key=I[3]; Eterm res; int beam_is_map=0;
+  BeamMapStatus beam_status=beam_map_is_map(beam_map_term,&beam_is_map); MAP_STATUS(beam_status);
+  if(!beam_is_map) res=THE_NON_VALUE; else {
     c_p->last_native_cost=0;
-    lb_status=lb_map_find(c_p,lb_map_term,lb_key,&res);
+    beam_status=beam_map_find(c_p,beam_map_term,beam_key,&res);
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(lb_status==LB_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(lb_status);
+    if(beam_status==BEAM_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(beam_status);
   }
   if (is_non_value(res)) {
     ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
@@ -6471,13 +6471,13 @@ OpCase(i_get_map_element_hash_fxcWy):
 OpCase(i_get_map_element_hash_fycWx):
 {
   Eterm tmp_packed1 = I[2];
-  Eterm lb_map_term=yb(tmp_packed1&BEAM_LOOSE_MASK); Eterm lb_key=I[3]; Eterm res; int lb_is_map=0;
-  LbMapStatus lb_status=lb_map_is_map(lb_map_term,&lb_is_map); MAP_STATUS(lb_status);
-  if(!lb_is_map) res=THE_NON_VALUE; else {
+  Eterm beam_map_term=yb(tmp_packed1&BEAM_LOOSE_MASK); Eterm beam_key=I[3]; Eterm res; int beam_is_map=0;
+  BeamMapStatus beam_status=beam_map_is_map(beam_map_term,&beam_is_map); MAP_STATUS(beam_status);
+  if(!beam_is_map) res=THE_NON_VALUE; else {
     c_p->last_native_cost=0;
-    lb_status=lb_map_find(c_p,lb_map_term,lb_key,&res);
+    beam_status=beam_map_find(c_p,beam_map_term,beam_key,&res);
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(lb_status==LB_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(lb_status);
+    if(beam_status==BEAM_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(beam_status);
   }
   if (is_non_value(res)) {
     ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
@@ -6493,13 +6493,13 @@ OpCase(i_get_map_element_hash_fycWx):
 OpCase(i_get_map_element_hash_fycWy):
 {
   Eterm tmp_packed1 = I[2];
-  Eterm lb_map_term=yb(tmp_packed1&BEAM_LOOSE_MASK); Eterm lb_key=I[3]; Eterm res; int lb_is_map=0;
-  LbMapStatus lb_status=lb_map_is_map(lb_map_term,&lb_is_map); MAP_STATUS(lb_status);
-  if(!lb_is_map) res=THE_NON_VALUE; else {
+  Eterm beam_map_term=yb(tmp_packed1&BEAM_LOOSE_MASK); Eterm beam_key=I[3]; Eterm res; int beam_is_map=0;
+  BeamMapStatus beam_status=beam_map_is_map(beam_map_term,&beam_is_map); MAP_STATUS(beam_status);
+  if(!beam_is_map) res=THE_NON_VALUE; else {
     c_p->last_native_cost=0;
-    lb_status=lb_map_find(c_p,lb_map_term,lb_key,&res);
+    beam_status=beam_map_find(c_p,beam_map_term,beam_key,&res);
     FCALLS-=(Sint)c_p->last_native_cost;
-    if(lb_status==LB_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(lb_status);
+    if(beam_status==BEAM_MAP_MISSING) res=THE_NON_VALUE; else MAP_STATUS(beam_status);
   }
   if (is_non_value(res)) {
     ASSERT(VALID_INSTR(*(I + (Sint)I[1])));
@@ -6611,12 +6611,12 @@ OpCase(i_get_map_element_hash_fycWy):
     const BeamInstr* jump_tab = (I+5);
 
     if (select_val2 == I[3]) {
-      ASSERT(VALID_INSTR(*(I + (lb_packed_label(jump_tab, 0)) + 0)));
-      I += lb_packed_label(jump_tab, 0) + 0;;
+      ASSERT(VALID_INSTR(*(I + (beam_packed_label(jump_tab, 0)) + 0)));
+      I += beam_packed_label(jump_tab, 0) + 0;;
       Goto(*I);;
     } else if (select_val2 == I[4]) {
-      ASSERT(VALID_INSTR(*(I + (lb_packed_label(jump_tab, 1)) + 0)));
-      I += lb_packed_label(jump_tab, 1) + 0;;
+      ASSERT(VALID_INSTR(*(I + (beam_packed_label(jump_tab, 1)) + 0)));
+      I += beam_packed_label(jump_tab, 1) + 0;;
       Goto(*I);;
     } else {
       ASSERT(VALID_INSTR(*(I + (Sint)I[2])));
@@ -6670,7 +6670,7 @@ OpCase(i_get_map_element_hash_fycWy):
     int ix = 0;
 
     for (;;) {
-      if(!lb_work_domain_charge(c_p->entry_module->space->domain,2)) goto work_failure;
+      if(!beam_work_domain_charge(c_p->entry_module->space->domain,2)) goto work_failure;
       if (vs[ix+0] >= select_val) {
         ix += 0;
         break;
@@ -6684,7 +6684,7 @@ OpCase(i_get_map_element_hash_fycWy):
 
     if (vs[ix] == select_val) {
       const BeamInstr* jump_tab = (I+3 + Ib((tmp_packed1>>BEAM_WIDE_SHIFT)));
-      Eterm offset = lb_packed_label(jump_tab, ix);
+      Eterm offset = beam_packed_label(jump_tab, ix);
       ASSERT(VALID_INSTR(*(I + (Sint)offset)));
       I += (Sint)offset;;
       Goto(*I);;
@@ -6750,13 +6750,13 @@ OpCase(i_get_map_element_hash_fycWy):
 #endif
     }
 
-    SWAPOUT; result = lb_mixed_plus(c_p, increment_reg_val, make_small(increment_val)); SWAPIN;
+    SWAPOUT; result = beam_mixed_plus(c_p, increment_reg_val, make_small(increment_val)); SWAPIN;
       dst_ptr = REG_TARGET_PTR(dst); FCALLS -= (Sint)c_p->last_native_cost;
-      if (lb_alloc_domain_failure(c_p->entry_module->space->domain)==LB_ALLOC_WORK_LIMIT) goto work_failure;
-      if (c_p->status == LB_PROCESS_NO_MEMORY) goto memory_failure;
-      if (c_p->status == LB_PROCESS_LIMIT) goto resource_limit;
-      if (c_p->status == LB_PROCESS_ENVIRONMENT) goto environment_failure;
-      if (c_p->status == LB_PROCESS_EXCEPTION) goto find_func_info;
+      if (beam_alloc_domain_failure(c_p->entry_module->space->domain)==BEAM_ALLOC_WORK_LIMIT) goto work_failure;
+      if (c_p->status == BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+      if (c_p->status == BEAM_PROCESS_LIMIT) goto resource_limit;
+      if (c_p->status == BEAM_PROCESS_ENVIRONMENT) goto environment_failure;
+      if (c_p->status == BEAM_PROCESS_EXCEPTION) goto find_func_info;
 
     if (ERTS_LIKELY(is_value(result))) {
       *dst_ptr = result;
@@ -6877,13 +6877,13 @@ OpCase(i_get_map_element_hash_fycWy):
 
 
 
-      SWAPOUT; result = lb_mixed_plus(c_p, PlusOp1, PlusOp2); SWAPIN;
+      SWAPOUT; result = beam_mixed_plus(c_p, PlusOp1, PlusOp2); SWAPIN;
       dst_ptr = REG_TARGET_PTR(dst); FCALLS -= (Sint)c_p->last_native_cost;
-      if (lb_alloc_domain_failure(c_p->entry_module->space->domain)==LB_ALLOC_WORK_LIMIT) goto work_failure;
-      if (c_p->status == LB_PROCESS_NO_MEMORY) goto memory_failure;
-      if (c_p->status == LB_PROCESS_LIMIT) goto resource_limit;
-      if (c_p->status == LB_PROCESS_ENVIRONMENT) goto environment_failure;
-      if (c_p->status == LB_PROCESS_EXCEPTION) goto find_func_info;
+      if (beam_alloc_domain_failure(c_p->entry_module->space->domain)==BEAM_ALLOC_WORK_LIMIT) goto work_failure;
+      if (c_p->status == BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+      if (c_p->status == BEAM_PROCESS_LIMIT) goto resource_limit;
+      if (c_p->status == BEAM_PROCESS_ENVIRONMENT) goto environment_failure;
+      if (c_p->status == BEAM_PROCESS_EXCEPTION) goto find_func_info;
 
 
 
@@ -6965,12 +6965,12 @@ OpCase(i_get_map_element_hash_fycWy):
 
 
 
-        SWAPOUT; succeeded = lb_int_div_rem(c_p, RemOp1, RemOp2, &q, &r); SWAPIN;
+        SWAPOUT; succeeded = beam_int_div_rem(c_p, RemOp1, RemOp2, &q, &r); SWAPIN;
         dst_ptr = REG_TARGET_PTR(dst); FCALLS -= (Sint)c_p->last_native_cost;
-        if(lb_alloc_domain_failure(c_p->entry_module->space->domain)==LB_ALLOC_WORK_LIMIT) goto work_failure;
-        if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-        if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-        if(c_p->status==LB_PROCESS_INVALID) goto malformed_code;
+        if(beam_alloc_domain_failure(c_p->entry_module->space->domain)==BEAM_ALLOC_WORK_LIMIT) goto work_failure;
+        if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+        if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+        if(c_p->status==BEAM_PROCESS_INVALID) goto malformed_code;
 
 
 
@@ -7033,13 +7033,13 @@ OpCase(i_get_map_element_hash_fycWy):
 
 
 
-      SWAPOUT; result = lb_unary_minus(c_p, MinusOp); SWAPIN;
+      SWAPOUT; result = beam_unary_minus(c_p, MinusOp); SWAPIN;
       dst_ptr = REG_TARGET_PTR(dst); FCALLS -= (Sint)c_p->last_native_cost;
-      if (lb_alloc_domain_failure(c_p->entry_module->space->domain)==LB_ALLOC_WORK_LIMIT) goto work_failure;
-      if (c_p->status == LB_PROCESS_NO_MEMORY) goto memory_failure;
-      if (c_p->status == LB_PROCESS_LIMIT) goto resource_limit;
-      if (c_p->status == LB_PROCESS_ENVIRONMENT) goto environment_failure;
-      if (c_p->status == LB_PROCESS_EXCEPTION) goto find_func_info;
+      if (beam_alloc_domain_failure(c_p->entry_module->space->domain)==BEAM_ALLOC_WORK_LIMIT) goto work_failure;
+      if (c_p->status == BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+      if (c_p->status == BEAM_PROCESS_LIMIT) goto resource_limit;
+      if (c_p->status == BEAM_PROCESS_ENVIRONMENT) goto environment_failure;
+      if (c_p->status == BEAM_PROCESS_EXCEPTION) goto find_func_info;
 
 
 
@@ -7117,15 +7117,15 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
       SWAPOUT;
       c_p->last_native_cost=0; result = (*bf)(c_p, tmp_reg, I);
       FCALLS-=(Sint)c_p->last_native_cost;
-      if(lb_alloc_domain_failure(c_p->entry_module->space->domain)==LB_ALLOC_WORK_LIMIT) goto work_failure;
-      if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
-      if(c_p->status==LB_PROCESS_CAPABILITY_DENIED) goto capability_denied;
-      if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-      if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-      if(c_p->status==LB_PROCESS_ENVIRONMENT) goto environment_failure;
-      if(c_p->status==LB_PROCESS_INVALID) goto malformed_code;
+      if(beam_alloc_domain_failure(c_p->entry_module->space->domain)==BEAM_ALLOC_WORK_LIMIT) goto work_failure;
+      if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
+      if(c_p->status==BEAM_PROCESS_CAPABILITY_DENIED) goto capability_denied;
+      if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+      if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+      if(c_p->status==BEAM_PROCESS_ENVIRONMENT) goto environment_failure;
+      if(c_p->status==BEAM_PROCESS_INVALID) goto malformed_code;
       SWAPIN;
-      if(bf!=lb_bif_abs_1 && bf!=lb_bif_floor_1 && bf!=lb_bif_ceil_1 && bf!=lb_bif_trunc_1 && bf!=lb_bif_round_1 && bf!=lb_bif_float_1 && bf!=lb_bif_binary_part_3 && bf!=lb_bif_band_2 && bf!=lb_bif_bor_2 && bf!=lb_bif_bxor_2 && bf!=lb_bif_bsl_2 && bf!=lb_bif_bsr_2 && bf!=lb_bif_bnot_1 && bf!=lb_bif_div_2 && (orig_htop!=HTOP || orig_stop!=E)) goto malformed_code;
+      if(bf!=beam_bif_abs_1 && bf!=beam_bif_floor_1 && bf!=beam_bif_ceil_1 && bf!=beam_bif_trunc_1 && bf!=beam_bif_round_1 && bf!=beam_bif_float_1 && bf!=beam_bif_binary_part_3 && bf!=beam_bif_band_2 && bf!=beam_bif_bor_2 && bf!=beam_bif_bxor_2 && bf!=beam_bif_bsl_2 && bf!=beam_bif_bsr_2 && bf!=beam_bif_bnot_1 && bf!=beam_bif_div_2 && (orig_htop!=HTOP || orig_stop!=E)) goto malformed_code;
       dst_ptr=REG_TARGET_PTR(dst);
 
 
@@ -7202,15 +7202,15 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
       SWAPOUT;
       c_p->last_native_cost=0; result = (*bf)(c_p, tmp_reg, I);
       FCALLS-=(Sint)c_p->last_native_cost;
-      if(lb_alloc_domain_failure(c_p->entry_module->space->domain)==LB_ALLOC_WORK_LIMIT) goto work_failure;
-      if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;
-      if(c_p->status==LB_PROCESS_CAPABILITY_DENIED) goto capability_denied;
-      if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;
-      if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;
-      if(c_p->status==LB_PROCESS_ENVIRONMENT) goto environment_failure;
-      if(c_p->status==LB_PROCESS_INVALID) goto malformed_code;
+      if(beam_alloc_domain_failure(c_p->entry_module->space->domain)==BEAM_ALLOC_WORK_LIMIT) goto work_failure;
+      if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
+      if(c_p->status==BEAM_PROCESS_CAPABILITY_DENIED) goto capability_denied;
+      if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
+      if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+      if(c_p->status==BEAM_PROCESS_ENVIRONMENT) goto environment_failure;
+      if(c_p->status==BEAM_PROCESS_INVALID) goto malformed_code;
       SWAPIN;
-      if(bf!=lb_bif_abs_1 && bf!=lb_bif_floor_1 && bf!=lb_bif_ceil_1 && bf!=lb_bif_trunc_1 && bf!=lb_bif_round_1 && bf!=lb_bif_float_1 && bf!=lb_bif_binary_part_3 && bf!=lb_bif_band_2 && bf!=lb_bif_bor_2 && bf!=lb_bif_bxor_2 && bf!=lb_bif_bsl_2 && bf!=lb_bif_bsr_2 && bf!=lb_bif_bnot_1 && bf!=lb_bif_div_2 && (orig_htop!=HTOP || orig_stop!=E)) goto malformed_code;
+      if(bf!=beam_bif_abs_1 && bf!=beam_bif_floor_1 && bf!=beam_bif_ceil_1 && bf!=beam_bif_trunc_1 && bf!=beam_bif_round_1 && bf!=beam_bif_float_1 && bf!=beam_bif_binary_part_3 && bf!=beam_bif_band_2 && bf!=beam_bif_bor_2 && bf!=beam_bif_bxor_2 && bf!=beam_bif_bsl_2 && bf!=beam_bif_bsr_2 && bf!=beam_bif_bnot_1 && bf!=beam_bif_div_2 && (orig_htop!=HTOP || orig_stop!=E)) goto malformed_code;
       dst_ptr=REG_TARGET_PTR(dst);
 
 
@@ -7238,7 +7238,7 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
 {
   OpCase(i_wait_error):
   OpCase(i_wait_error_locked):
-    c_p->freason=LB_EXC_TIMEOUT_VALUE;
+    c_p->freason=BEAM_EXC_TIMEOUT_VALUE;
     c_p->messages.save=&c_p->messages.first;
     goto find_func_info;
 
@@ -7275,9 +7275,9 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
     */
     if ((c_p->flags & (F_INSLPQUEUE | F_TIMO)) == 0) {
       c_p->receive_timeout_pc=I+3;
-      LbProcessStatus lb_timer_status=lb_receive_timer_set(c_p,I[1]);
-      if(lb_timer_status==LB_PROCESS_LIMIT) goto resource_limit;
-      if(lb_timer_status!=LB_PROCESS_READY) goto environment_failure;
+      BeamProcessStatus beam_timer_status=beam_receive_timer_set(c_p,I[1]);
+      if(beam_timer_status==BEAM_PROCESS_LIMIT) goto resource_limit;
+      if(beam_timer_status!=BEAM_PROCESS_READY) goto environment_failure;
     }
   }
   I += 1;
@@ -7299,14 +7299,14 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
 
           SET_I((BeamInstr *) I+3);
           Goto(*I);;
-        } else if (lb_receive_is_infinity(c_p,timeout_value)) {
+        } else if (beam_receive_is_infinity(c_p,timeout_value)) {
           c_p->flags |= F_TIMO;
         } else {
           int tres=!is_small(timeout_value) || signed_val(timeout_value)<0;
           if(!tres) {
-            LbProcessStatus lb_timer_status=lb_receive_timer_set(c_p,(Uint)signed_val(timeout_value));
-            if(lb_timer_status==LB_PROCESS_LIMIT) goto resource_limit;
-            if(lb_timer_status!=LB_PROCESS_READY) goto environment_failure;
+            BeamProcessStatus beam_timer_status=beam_receive_timer_set(c_p,(Uint)signed_val(timeout_value));
+            if(beam_timer_status==BEAM_PROCESS_LIMIT) goto resource_limit;
+            if(beam_timer_status!=BEAM_PROCESS_READY) goto environment_failure;
           }
           if (tres == 0) {
             /*
@@ -7318,7 +7318,7 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
             c_p->receive_timeout_pc=I+3;
           } else { /* Wrong time */
 
-            c_p->freason = LB_EXC_TIMEOUT_VALUE;
+            c_p->freason = BEAM_EXC_TIMEOUT_VALUE;
             c_p->messages.save=&c_p->messages.first;
             goto find_func_info;
           }
@@ -7339,7 +7339,7 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
     if (!c_p->receive_timed_out) {
       c_p->waiting=1;
     }
-    ASSERT(!(c_p->status!=LB_PROCESS_READY && c_p->status!=LB_PROCESS_YIELDED));
+    ASSERT(!(c_p->status!=BEAM_PROCESS_READY && c_p->status!=BEAM_PROCESS_YIELDED));
 
     c_p->current = NULL;
     goto context_switch3;
@@ -7374,7 +7374,7 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
 
     if (!is_boxed(context)) {
       if(I[3]) { ASSERT(VALID_INSTR(*(I + (Sint)I[3]))); I += (Sint)I[3]; Goto(*I); }
-      c_p->freason=LB_EXC_BADARG; goto find_func_info;
+      c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
     }
 
     header = *boxed_val(context);
@@ -7404,7 +7404,7 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
             } while (0);
             reg[live] = context;
 
-            if (!lb_process_collect_live(c_p, need, live+1)) goto memory_failure;
+            if (!beam_process_collect_live(c_p, need, live+1)) goto memory_failure;
       FCALLS -= (Sint)c_p->last_gc_cost;
 
 
@@ -7419,7 +7419,7 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
 #ifdef DEBUG
         c_p->stop = E;        /* Needed for checking in HeapOnlyAlloc(). */
 #endif
-        sb = lb_bs_start_match(c_p, context);
+        sb = beam_bs_start_match(c_p, context);
         HTOP = HEAP_TOP(c_p);
         HEAP_SPACE_VERIFIED(0);
 
@@ -7430,7 +7430,7 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
       *dst_ptr = context;
     } else {
       if(I[3]) { ASSERT(VALID_INSTR(*(I + (Sint)I[3]))); I += (Sint)I[3]; Goto(*I); }
-      c_p->freason=LB_EXC_BADARG; goto find_func_info;
+      c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
     }
     I += 4;
     ASSERT(VALID_INSTR(*I));
@@ -7453,12 +7453,12 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
     Eterm header;
     if(live>=MAX_REG || position_destination%sizeof(Eterm) || position_destination/sizeof(Eterm)>=MAX_REG) goto malformed_code;
     if(!is_boxed(context)) {
-      if(!fail) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+      if(!fail) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
       ASSERT(VALID_INSTR(*(I+fail))); I+=fail; Goto(*I);
     }
     header=*boxed_val(context);
     if(!is_bitstring_header(header)) {
-      if(!fail) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+      if(!fail) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
       ASSERT(VALID_INSTR(*(I+fail))); I+=fail; Goto(*I);
     }
     sb=NULL;
@@ -7470,7 +7470,7 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
       do {
         if((Uint)(E-HTOP)<ERL_SUB_BITS_SIZE+S_RESERVED) {
           SWAPOUT; c_p->i=I; reg[live]=context;
-          if(!lb_process_collect_live(c_p,ERL_SUB_BITS_SIZE,live+1)) goto memory_failure;
+          if(!beam_process_collect_live(c_p,ERL_SUB_BITS_SIZE,live+1)) goto memory_failure;
           FCALLS-=(Sint)c_p->last_gc_cost; context=reg[live]; SWAPIN;
         }
         HEAP_SPACE_VERIFIED(ERL_SUB_BITS_SIZE);
@@ -7479,7 +7479,7 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
 #ifdef DEBUG
       c_p->stop=E;
 #endif
-      sb=lb_bs_start_match(c_p,context);
+      sb=beam_bs_start_match(c_p,context);
       HTOP=HEAP_TOP(c_p); HEAP_SPACE_VERIFIED(0);
       destination_ptr=REG_TARGET_PTR(destination); context=make_bitstring(sb);
     }
@@ -7521,12 +7521,12 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
   }
   i_bs_get_position__execute:
   {
-    if(!is_boxed(context) || *boxed_val(context)!=LB_HEADER_SUB_BITS) {
-      c_p->freason=LB_EXC_BADARG; goto find_func_info;
+    if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) {
+      c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
     }
-    sb=(LbSubBits *)boxed_val(context);
-    if(!lb_is_match_context(sb) || sb->start>sb->end || sb->start>(Uint)MAX_SMALL) {
-      c_p->freason=LB_EXC_BADARG; goto find_func_info;
+    sb=(BeamSubBits *)boxed_val(context);
+    if(!beam_is_match_context(sb) || sb->start>sb->end || sb->start>(Uint)MAX_SMALL) {
+      c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
     }
     if(destination_is_y) yb(destination)=make_small((Sint)sb->start);
     else xb(destination)=make_small((Sint)sb->start);
@@ -7551,30 +7551,30 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
   {
     Eterm packed=I[2],dst=db(I[2]&BEAM_LOOSE_MASK),result=THE_NON_VALUE;
     Eterm *dst_ptr=REG_TARGET_PTR(dst);
-    Uint live=tb(packed>>BEAM_LOOSE_SHIFT),need=LB_REFC_BITS_WORDS;
+    Uint live=tb(packed>>BEAM_LOOSE_SHIFT),need=BEAM_REFC_BITS_WORDS;
     BeamInstr next_pf=BeamCodeAddr(I[3]);
     if(live>=MAX_REG) goto malformed_code;
-    if(!is_boxed(context) || *boxed_val(context)!=LB_HEADER_SUB_BITS) {
-      c_p->freason=LB_EXC_BADARG; goto find_func_info;
+    if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) {
+      c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
     }
     if((E-HTOP)<(Sint)(need+S_RESERVED)) {
       SWAPOUT; reg[live]=context;
-      if(!lb_process_collect_live(c_p,need,live+1)) goto memory_failure;
+      if(!beam_process_collect_live(c_p,need,live+1)) goto memory_failure;
       FCALLS-=(Sint)c_p->last_gc_cost;
       context=reg[live]; SWAPIN;
     }
     HEAP_SPACE_VERIFIED(need);
-    if(!is_boxed(context) || *boxed_val(context)!=LB_HEADER_SUB_BITS) {
-      c_p->freason=LB_EXC_BADARG; goto find_func_info;
+    if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) {
+      c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
     }
-    sb=(LbSubBits *)boxed_val(context);
-    if(!lb_is_match_context(sb)) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+    sb=(BeamSubBits *)boxed_val(context);
+    if(!beam_is_match_context(sb)) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
     Eterm *top=HTOP;
-    LbAllocStatus built=lb_bitstring_tail(c_p->entry_module->space->domain,&c_p->off_heap,&top,sb,&result);
-    if(built==LB_ALLOC_WORK_LIMIT) goto work_failure;
-    if(built==LB_ALLOC_LIMIT) goto resource_limit;
-    if(built==LB_ALLOC_NO_MEMORY) goto memory_failure;
-    if(built!=LB_ALLOC_OK) goto malformed_code;
+    BeamAllocStatus built=beam_bitstring_tail(c_p->entry_module->space->domain,&c_p->off_heap,&top,sb,&result);
+    if(built==BEAM_ALLOC_WORK_LIMIT) goto work_failure;
+    if(built==BEAM_ALLOC_LIMIT) goto resource_limit;
+    if(built==BEAM_ALLOC_NO_MEMORY) goto memory_failure;
+    if(built!=BEAM_ALLOC_OK) goto malformed_code;
     HTOP=top; HEAP_TOP(c_p)=HTOP; HEAP_SPACE_VERIFIED(0);
     dst_ptr=REG_TARGET_PTR(dst); *dst_ptr=result;
     I+=3; ASSERT(VALID_INSTR(next_pf)); GotoPF(next_pf);
@@ -7585,32 +7585,32 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
   Eterm context,size;
   OpCase(i_bs_skip_bits2_xxft): {
     Eterm pair=I[1]; context=xb(pair&BEAM_LOOSE_MASK); size=xb(pair>>BEAM_LOOSE_SHIFT);
-    goto lb_skip_bits__execute;
+    goto beam_skip_bits__execute;
   }
   OpCase(i_bs_skip_bits2_xyft): {
     Eterm pair=I[1]; context=xb(pair&BEAM_LOOSE_MASK); size=yb(pair>>BEAM_LOOSE_SHIFT);
-    goto lb_skip_bits__execute;
+    goto beam_skip_bits__execute;
   }
   OpCase(i_bs_skip_bits2_yxft): {
     Eterm pair=I[1]; context=yb(pair&BEAM_LOOSE_MASK); size=xb(pair>>BEAM_LOOSE_SHIFT);
-    goto lb_skip_bits__execute;
+    goto beam_skip_bits__execute;
   }
   OpCase(i_bs_skip_bits2_yyft): {
     Eterm pair=I[1]; context=yb(pair&BEAM_LOOSE_MASK); size=yb(pair>>BEAM_LOOSE_SHIFT);
-    goto lb_skip_bits__execute;
+    goto beam_skip_bits__execute;
   }
-  lb_skip_bits__execute: {
+  beam_skip_bits__execute: {
     Eterm packed=I[2]; Uint unit=tb(packed>>BEAM_WIDE_SHIFT);
     Sint fail=fb(packed&BEAM_WIDE_MASK);
     if(!unit) goto malformed_code;
-    if(!is_boxed(context) || *boxed_val(context)!=LB_HEADER_SUB_BITS) {
-      c_p->freason=LB_EXC_BADARG; goto find_func_info;
+    if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) {
+      c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
     }
-    LbSubBits *cursor=(LbSubBits *)boxed_val(context);
-    if(!lb_is_match_context(cursor) || cursor->start>cursor->end) {
-      c_p->freason=LB_EXC_BADARG; goto find_func_info;
+    BeamSubBits *cursor=(BeamSubBits *)boxed_val(context);
+    if(!beam_is_match_context(cursor) || cursor->start>cursor->end) {
+      c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
     }
-    if(!lb_work_domain_charge(c_p->entry_module->space->domain,1)) goto work_failure;
+    if(!beam_work_domain_charge(c_p->entry_module->space->domain,1)) goto work_failure;
     if(is_small(size) && signed_val(size)>=0) {
       Uint count=(Uint)signed_val(size);
       if(count<=(Uint)-1/unit && count*unit<=cursor->end-cursor->start) {
@@ -7619,20 +7619,20 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
       }
     }
     if(fail) { I+=fail; ASSERT(VALID_INSTR(*I)); Goto(*I); }
-    c_p->freason=LB_EXC_BADARG; goto find_func_info;
+    c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
   }
 }
 
 {
   Eterm context,packed;
-  OpCase(i_bs_match_string_xfWW): packed=I[1]; context=xb(packed&BEAM_WIDE_MASK); goto lb_match_string__execute;
+  OpCase(i_bs_match_string_xfWW): packed=I[1]; context=xb(packed&BEAM_WIDE_MASK); goto beam_match_string__execute;
   OpCase(i_bs_match_string_yfWW): packed=I[1]; context=yb(packed&BEAM_WIDE_MASK);
-  lb_match_string__execute:
+  beam_match_string__execute:
   {
     Uint bits=I[2],bytes=bits/8+(bits%8!=0);
-    if(!is_boxed(context) || *boxed_val(context)!=LB_HEADER_SUB_BITS) goto malformed_code;
-    if(!lb_work_domain_charge(c_p->entry_module->space->domain,lb_work_bulk_units(bytes))) goto work_failure;
-    int matched=lb_bs_match_string((LbSubBits *)boxed_val(context),(const unsigned char *)I[3],bits);
+    if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) goto malformed_code;
+    if(!beam_work_domain_charge(c_p->entry_module->space->domain,beam_work_bulk_units(bytes))) goto work_failure;
+    int matched=beam_bs_match_string((BeamSubBits *)boxed_val(context),(const unsigned char *)I[3],bits);
     if(matched<0) goto malformed_code;
     if(!matched) { I+=(Sint)fb(packed>>BEAM_WIDE_SHIFT); ASSERT(VALID_INSTR(*I)); Goto(*I); }
     I+=4; ASSERT(VALID_INSTR(*I)); Goto(*I);
@@ -7650,26 +7650,26 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
     destination=db(packed>>(2*BEAM_LOOSE_SHIFT));
     destination_pointer=REG_TARGET_PTR(destination);
     if(!unit || live>=MAX_REG) goto malformed_code;
-    if(!is_boxed(context) || *boxed_val(context)!=LB_HEADER_SUB_BITS) {
-      c_p->freason=LB_EXC_BADARG; goto find_func_info;
+    if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) {
+      c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
     }
     sub=(ErlSubBits *)boxed_val(context);
-    if(!lb_is_match_context(sub) || sub->start>sub->end) {
-      c_p->freason=LB_EXC_BADARG; goto find_func_info;
+    if(!beam_is_match_context(sub) || sub->start>sub->end) {
+      c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
     }
     if((sub->end-sub->start)%unit) {
       if(!fail) goto malformed_code;
       ASSERT(VALID_INSTR(*(I+fail))); I+=fail; Goto(*I);
     }
-    Uint need=LB_BITSTRING_TAIL_HEAP_NEED;
+    Uint need=BEAM_BITSTRING_TAIL_HEAP_NEED;
     Eterm *top=HTOP,result=THE_NON_VALUE;
     if(c_p->heap_reserved<need || (E-HTOP)<(Sint)(need+S_RESERVED)) goto malformed_code;
-    if(!lb_work_domain_charge(c_p->entry_module->space->domain,1)) goto work_failure;
-    LbAllocStatus built=lb_bitstring_tail(c_p->entry_module->space->domain,&c_p->off_heap,&top,sub,&result);
-    if(built==LB_ALLOC_WORK_LIMIT) goto work_failure;
-    if(built==LB_ALLOC_LIMIT) goto resource_limit;
-    if(built==LB_ALLOC_NO_MEMORY) goto memory_failure;
-    if(built!=LB_ALLOC_OK) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+    if(!beam_work_domain_charge(c_p->entry_module->space->domain,1)) goto work_failure;
+    BeamAllocStatus built=beam_bitstring_tail(c_p->entry_module->space->domain,&c_p->off_heap,&top,sub,&result);
+    if(built==BEAM_ALLOC_WORK_LIMIT) goto work_failure;
+    if(built==BEAM_ALLOC_LIMIT) goto resource_limit;
+    if(built==BEAM_ALLOC_NO_MEMORY) goto memory_failure;
+    if(built!=BEAM_ALLOC_OK) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
     if((size_t)(top-HTOP)>need) goto malformed_code;
     HTOP=top; c_p->heap_reserved-=need; *destination_pointer=result;
     I+=4; ASSERT(VALID_INSTR(*I)); Goto(*I);
@@ -7684,24 +7684,24 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
   OpCase(i_bs_get_tail_yd): context=yb(I[1]);
   i_bs_get_tail__execute:
   {
-    Uint need=LB_BITSTRING_TAIL_HEAP_NEED;
+    Uint need=BEAM_BITSTRING_TAIL_HEAP_NEED;
     Eterm *top=HTOP,result=THE_NON_VALUE;
-    LbAllocStatus built;
+    BeamAllocStatus built;
     destination=db(I[2]); destination_pointer=REG_TARGET_PTR(destination);
-    if(!is_boxed(context) || *boxed_val(context)!=LB_HEADER_SUB_BITS) {
-      c_p->freason=LB_EXC_BADARG; goto find_func_info;
+    if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) {
+      c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
     }
-    sub=(LbSubBits *)boxed_val(context);
-    if(!lb_is_match_context(sub) || sub->start>sub->end) {
-      c_p->freason=LB_EXC_BADARG; goto find_func_info;
+    sub=(BeamSubBits *)boxed_val(context);
+    if(!beam_is_match_context(sub) || sub->start>sub->end) {
+      c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
     }
     if(c_p->heap_reserved<need || (E-HTOP)<(Sint)(need+S_RESERVED)) goto malformed_code;
-    if(!lb_work_domain_charge(c_p->entry_module->space->domain,1)) goto work_failure;
-    built=lb_bitstring_tail(c_p->entry_module->space->domain,&c_p->off_heap,&top,sub,&result);
-    if(built==LB_ALLOC_WORK_LIMIT) goto work_failure;
-    if(built==LB_ALLOC_LIMIT) goto resource_limit;
-    if(built==LB_ALLOC_NO_MEMORY) goto memory_failure;
-    if(built!=LB_ALLOC_OK) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+    if(!beam_work_domain_charge(c_p->entry_module->space->domain,1)) goto work_failure;
+    built=beam_bitstring_tail(c_p->entry_module->space->domain,&c_p->off_heap,&top,sub,&result);
+    if(built==BEAM_ALLOC_WORK_LIMIT) goto work_failure;
+    if(built==BEAM_ALLOC_LIMIT) goto resource_limit;
+    if(built==BEAM_ALLOC_NO_MEMORY) goto memory_failure;
+    if(built!=BEAM_ALLOC_OK) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
     if((size_t)(top-HTOP)>need) goto malformed_code;
     HTOP=top; c_p->heap_reserved-=need; *destination_pointer=result;
     I+=3; ASSERT(VALID_INSTR(*I)); Goto(*I);
@@ -7711,83 +7711,83 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
 {
   Eterm context,packed;
   {
-  Eterm context,destination; Eterm *context_ptr,*destination_ptr; LbSubBits *sub;
+  Eterm context,destination; Eterm *context_ptr,*destination_ptr; BeamSubBits *sub;
   OpCase(i_bs_get_fixed_binary_xId): context_ptr=&xb(I[1]); goto i_bs_get_fixed_binary__execute;
   OpCase(i_bs_get_fixed_binary_yId): context_ptr=&yb(I[1]);
   i_bs_get_fixed_binary__execute: {
     Eterm packed=I[2],result=THE_NON_VALUE; Uint bits=Ib(packed&BEAM_WIDE_MASK);
-    size_t need; Eterm *top=HTOP; LbAllocStatus built;
+    size_t need; Eterm *top=HTOP; BeamAllocStatus built;
     context=*context_ptr; destination=db(packed>>BEAM_WIDE_SHIFT); destination_ptr=REG_TARGET_PTR(destination);
-    if(!is_boxed(context) || *boxed_val(context)!=LB_HEADER_SUB_BITS) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
-    sub=(LbSubBits *)boxed_val(context);
-    if(!lb_is_match_context(sub) || sub->start>sub->end || bits>sub->end-sub->start) {
-      c_p->freason=LB_EXC_BADARG; goto find_func_info;
+    if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
+    sub=(BeamSubBits *)boxed_val(context);
+    if(!beam_is_match_context(sub) || sub->start>sub->end || bits>sub->end-sub->start) {
+      c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
     }
-    need=is_boxed(sub->orig) && *boxed_val(sub->orig)==LB_HEADER_BIN_REF?
-        LB_REFC_BITS_WORDS:lb_bitstring_heap_words(bits);
+    need=is_boxed(sub->orig) && *boxed_val(sub->orig)==BEAM_HEADER_BIN_REF?
+        BEAM_REFC_BITS_WORDS:beam_bitstring_heap_words(bits);
     if(!need) goto malformed_code;
     if(c_p->heap_reserved<need || (E-HTOP)<(Sint)(need+S_RESERVED)) {
       SWAPOUT; c_p->i=I;
-      int reserved=lb_heap_reserve(c_p,need,MAX_REG);
+      int reserved=beam_heap_reserve(c_p,need,MAX_REG);
       SWAPIN; FCALLS-=(Sint)c_p->last_gc_cost;
       if(!reserved) {
-        LbAllocStatus failure=lb_alloc_domain_failure(c_p->entry_module->space->domain);
-        if(failure==LB_ALLOC_LIMIT) goto resource_limit;
-        if(failure==LB_ALLOC_WORK_LIMIT) goto work_failure;
+        BeamAllocStatus failure=beam_alloc_domain_failure(c_p->entry_module->space->domain);
+        if(failure==BEAM_ALLOC_LIMIT) goto resource_limit;
+        if(failure==BEAM_ALLOC_WORK_LIMIT) goto work_failure;
         goto memory_failure;
       }
-      c_p->heap_reserved=need; context=*context_ptr; sub=(LbSubBits *)boxed_val(context);
+      c_p->heap_reserved=need; context=*context_ptr; sub=(BeamSubBits *)boxed_val(context);
       destination_ptr=REG_TARGET_PTR(destination);
     }
     top=HTOP;
-    built=lb_bitstring_slice(c_p->entry_module->space->domain,&c_p->off_heap,&top,sub,bits,&result);
-    if(built==LB_ALLOC_WORK_LIMIT) goto work_failure;
-    if(built==LB_ALLOC_LIMIT) goto resource_limit;
-    if(built==LB_ALLOC_NO_MEMORY) goto memory_failure;
-    if(built!=LB_ALLOC_OK || (size_t)(top-HTOP)!=need) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+    built=beam_bitstring_slice(c_p->entry_module->space->domain,&c_p->off_heap,&top,sub,bits,&result);
+    if(built==BEAM_ALLOC_WORK_LIMIT) goto work_failure;
+    if(built==BEAM_ALLOC_LIMIT) goto resource_limit;
+    if(built==BEAM_ALLOC_NO_MEMORY) goto memory_failure;
+    if(built!=BEAM_ALLOC_OK || (size_t)(top-HTOP)!=need) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
     sub->start+=bits; HTOP=top; c_p->heap_reserved-=need;
     *destination_ptr=result; I+=3; ASSERT(VALID_INSTR(*I)); Goto(*I);
   }
 }
 
 {
-  Eterm context,destination; Eterm *destination_ptr; LbSubBits *sub;
+  Eterm context,destination; Eterm *destination_ptr; BeamSubBits *sub;
   OpCase(i_bs_get_binary2_xftStd): context=xb(I[1]); goto i_bs_get_binary2__execute;
   OpCase(i_bs_get_binary2_yftStd): context=yb(I[1]);
   i_bs_get_binary2__execute: {
     Eterm packed=I[3],result=THE_NON_VALUE,encoded_size=Sb((packed>>BEAM_LOOSE_SHIFT)&BEAM_LOOSE_MASK);
     Uint unit=tb((packed>>(2*BEAM_LOOSE_SHIFT))&BEAM_LOOSE_MASK),live=tb(packed&BEAM_LOOSE_MASK);
-    Sint signed_size; Uint bits; size_t need=LB_BITSTRING_TAIL_HEAP_NEED;
-    Eterm *top; LbAllocStatus built;
+    Sint signed_size; Uint bits; size_t need=BEAM_BITSTRING_TAIL_HEAP_NEED;
+    Eterm *top; BeamAllocStatus built;
     destination=db(packed>>(3*BEAM_LOOSE_SHIFT)); destination_ptr=REG_TARGET_PTR(destination);
     if(!is_small(encoded_size) || (signed_size=signed_val(encoded_size))<0 || !unit ||
        (Uint)signed_size>(Uint)-1/unit) goto i_bs_get_binary2__fail;
     bits=(Uint)signed_size*unit;
-    if(!is_boxed(context) || *boxed_val(context)!=LB_HEADER_SUB_BITS) goto malformed_code;
-    sub=(LbSubBits *)boxed_val(context);
-    if(!lb_is_match_context(sub) || sub->start>sub->end) goto malformed_code;
+    if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) goto malformed_code;
+    sub=(BeamSubBits *)boxed_val(context);
+    if(!beam_is_match_context(sub) || sub->start>sub->end) goto malformed_code;
     if(bits>sub->end-sub->start) goto i_bs_get_binary2__fail;
     if((E-HTOP)<(Sint)(need+S_RESERVED)) {
       if(!is_nil(c_p->construction_root)) goto malformed_code;
       c_p->construction_root=context;
       SWAPOUT; c_p->i=I;
-      int reserved=lb_heap_reserve(c_p,need,live);
+      int reserved=beam_heap_reserve(c_p,need,live);
       SWAPIN; context=c_p->construction_root; c_p->construction_root=NIL;
       if(!reserved) {
-        LbAllocStatus failure=lb_alloc_domain_failure(c_p->entry_module->space->domain);
-        if(failure==LB_ALLOC_LIMIT) goto resource_limit;
-        if(failure==LB_ALLOC_WORK_LIMIT) goto work_failure;
+        BeamAllocStatus failure=beam_alloc_domain_failure(c_p->entry_module->space->domain);
+        if(failure==BEAM_ALLOC_LIMIT) goto resource_limit;
+        if(failure==BEAM_ALLOC_WORK_LIMIT) goto work_failure;
         goto memory_failure;
       }
-      destination_ptr=REG_TARGET_PTR(destination); sub=(LbSubBits *)boxed_val(context);
+      destination_ptr=REG_TARGET_PTR(destination); sub=(BeamSubBits *)boxed_val(context);
     }
     top=HTOP;
-    built=lb_bitstring_slice(c_p->entry_module->space->domain,&c_p->off_heap,&top,sub,bits,&result);
-    if(built==LB_ALLOC_WORK_LIMIT) goto work_failure;
-    if(built==LB_ALLOC_LIMIT) goto resource_limit;
-    if(built==LB_ALLOC_NO_MEMORY) goto memory_failure;
-    if(built==LB_ALLOC_INVALID) goto i_bs_get_binary2__fail;
-    if(built!=LB_ALLOC_OK || (size_t)(top-HTOP)>need) goto malformed_code;
+    built=beam_bitstring_slice(c_p->entry_module->space->domain,&c_p->off_heap,&top,sub,bits,&result);
+    if(built==BEAM_ALLOC_WORK_LIMIT) goto work_failure;
+    if(built==BEAM_ALLOC_LIMIT) goto resource_limit;
+    if(built==BEAM_ALLOC_NO_MEMORY) goto memory_failure;
+    if(built==BEAM_ALLOC_INVALID) goto i_bs_get_binary2__fail;
+    if(built!=BEAM_ALLOC_OK || (size_t)(top-HTOP)>need) goto malformed_code;
     sub->start+=bits; HTOP=top; *destination_ptr=result;
     I+=4; ASSERT(VALID_INSTR(*I)); Goto(*I);
   }
@@ -7796,37 +7796,37 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
 }
 
 {
-  Eterm context,destination; Eterm *destination_ptr; LbSubBits *sub; Sint fail;
+  Eterm context,destination; Eterm *destination_ptr; BeamSubBits *sub; Sint fail;
   OpCase(i_bs_get_binary_imm2_xftWd): context=xb(I[1]); goto i_bs_get_binary_imm2__execute;
   OpCase(i_bs_get_binary_imm2_yftWd): context=yb(I[1]);
   i_bs_get_binary_imm2__execute: {
     fail=fb(I[2]); Uint packed=I[3],live=tb(packed&BEAM_LOOSE_MASK),bits=Ib(I[4]);
-    size_t need=LB_BITSTRING_TAIL_HEAP_NEED; Eterm result=THE_NON_VALUE,*top; LbAllocStatus built;
+    size_t need=BEAM_BITSTRING_TAIL_HEAP_NEED; Eterm result=THE_NON_VALUE,*top; BeamAllocStatus built;
     destination=db(packed>>BEAM_LOOSE_SHIFT); destination_ptr=REG_TARGET_PTR(destination);
-    if(!is_boxed(context) || *boxed_val(context)!=LB_HEADER_SUB_BITS) goto malformed_code;
-    sub=(LbSubBits *)boxed_val(context);
-    if(!lb_is_match_context(sub) || sub->start>sub->end) goto malformed_code;
+    if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) goto malformed_code;
+    sub=(BeamSubBits *)boxed_val(context);
+    if(!beam_is_match_context(sub) || sub->start>sub->end) goto malformed_code;
     if(bits>sub->end-sub->start) goto i_bs_get_binary_imm2__fail;
     if((E-HTOP)<(Sint)(need+S_RESERVED)) {
       if(live>=MAX_REG || !is_nil(c_p->construction_root)) goto malformed_code;
       c_p->construction_root=context; SWAPOUT; c_p->i=I;
-      int reserved=lb_heap_reserve(c_p,need,live);
+      int reserved=beam_heap_reserve(c_p,need,live);
       SWAPIN; context=c_p->construction_root; c_p->construction_root=NIL;
       if(!reserved) {
-        LbAllocStatus failure=lb_alloc_domain_failure(c_p->entry_module->space->domain);
-        if(failure==LB_ALLOC_LIMIT) goto resource_limit;
-        if(failure==LB_ALLOC_WORK_LIMIT) goto work_failure;
+        BeamAllocStatus failure=beam_alloc_domain_failure(c_p->entry_module->space->domain);
+        if(failure==BEAM_ALLOC_LIMIT) goto resource_limit;
+        if(failure==BEAM_ALLOC_WORK_LIMIT) goto work_failure;
         goto memory_failure;
       }
-      destination_ptr=REG_TARGET_PTR(destination); sub=(LbSubBits *)boxed_val(context);
+      destination_ptr=REG_TARGET_PTR(destination); sub=(BeamSubBits *)boxed_val(context);
     }
     top=HTOP;
-    built=lb_bitstring_slice(c_p->entry_module->space->domain,&c_p->off_heap,&top,sub,bits,&result);
-    if(built==LB_ALLOC_WORK_LIMIT) goto work_failure;
-    if(built==LB_ALLOC_LIMIT) goto resource_limit;
-    if(built==LB_ALLOC_NO_MEMORY) goto memory_failure;
-    if(built==LB_ALLOC_INVALID) goto i_bs_get_binary_imm2__fail;
-    if(built!=LB_ALLOC_OK || (size_t)(top-HTOP)>need) goto malformed_code;
+    built=beam_bitstring_slice(c_p->entry_module->space->domain,&c_p->off_heap,&top,sub,bits,&result);
+    if(built==BEAM_ALLOC_WORK_LIMIT) goto work_failure;
+    if(built==BEAM_ALLOC_LIMIT) goto resource_limit;
+    if(built==BEAM_ALLOC_NO_MEMORY) goto memory_failure;
+    if(built==BEAM_ALLOC_INVALID) goto i_bs_get_binary_imm2__fail;
+    if(built!=BEAM_ALLOC_OK || (size_t)(top-HTOP)>need) goto malformed_code;
     sub->start+=bits; HTOP=top; *destination_ptr=result;
     I+=5; ASSERT(VALID_INSTR(*I)); Goto(*I);
   }
@@ -7836,14 +7836,14 @@ Eterm* orig_htop=HTOP; Eterm* orig_stop=E;
 }
 
 {
-  Eterm context; LbSubBits *sub; BeamInstr next_pf;
+  Eterm context; BeamSubBits *sub; BeamInstr next_pf;
   OpCase(i_bs_skip_xI): context=xb(I[1]); goto i_bs_skip__execute;
   OpCase(i_bs_skip_yI): context=yb(I[1]);
   i_bs_skip__execute: {
     Uint bits=I[2]; next_pf=BeamCodeAddr(I[3]);
-    if(!is_boxed(context) || *boxed_val(context)!=LB_HEADER_SUB_BITS) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
-    sub=(LbSubBits *)boxed_val(context);
-    if(!lb_is_match_context(sub) || sub->start>sub->end || bits>sub->end-sub->start) goto malformed_code;
+    if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
+    sub=(BeamSubBits *)boxed_val(context);
+    if(!beam_is_match_context(sub) || sub->start>sub->end || bits>sub->end-sub->start) goto malformed_code;
     sub->start+=bits; I+=3; ASSERT(VALID_INSTR(next_pf)); GotoPF(next_pf);
   }
 }
@@ -7859,10 +7859,10 @@ OpCase(i_bs_test_unit8_fx): packed=I[1]; context=xb(packed>>BEAM_WIDE_SHIFT); go
   {
     Sint fail=fb(packed&BEAM_WIDE_MASK);
     int failed=0;
-    if(!is_boxed(context) || *boxed_val(context)!=LB_HEADER_SUB_BITS) failed=1;
+    if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) failed=1;
     else {
       ErlSubBits *sb=(ErlSubBits*)boxed_val(context);
-      if(!lb_is_match_context(sb) || sb->start>sb->end) goto malformed_code;
+      if(!beam_is_match_context(sb) || sb->start>sb->end) goto malformed_code;
       failed=((sb->end-sb->start)&7)!=0;
     }
     if(failed) {
@@ -7874,7 +7874,7 @@ OpCase(i_bs_test_unit8_fx): packed=I[1]; context=xb(packed>>BEAM_WIDE_SHIFT); go
 }
 
 {
-  Eterm context,destination; Eterm *destination_ptr; LbSubBits *sub; Uint size,flags;
+  Eterm context,destination; Eterm *destination_ptr; BeamSubBits *sub; Uint size,flags;
   OpCase(i_bs_get_integer_small_imm_xWftx): context=xb(I[1]); goto i_bs_get_integer_small_imm__execute;
   OpCase(i_bs_get_integer_small_imm_yWftx): context=yb(I[1]);
   i_bs_get_integer_small_imm__execute: {
@@ -7890,15 +7890,15 @@ OpCase(i_bs_test_unit8_fx): packed=I[1]; context=xb(packed>>BEAM_WIDE_SHIFT); go
       flags|=BSF_LITTLE;
 #endif
     }
-    if(!is_boxed(context) || *boxed_val(context)!=LB_HEADER_SUB_BITS) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
-    sub=(LbSubBits *)boxed_val(context);
-    if(!lb_is_match_context(sub) || sub->start>sub->end) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+    if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
+    sub=(BeamSubBits *)boxed_val(context);
+    if(!beam_is_match_context(sub) || sub->start>sub->end) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
     if(size>sub->end-sub->start) {
       if(!fail) goto malformed_code;
       ASSERT(VALID_INSTR(*(I+fail))); I+=fail; Goto(*I);
     }
-    if(!lb_work_domain_charge(c_p->entry_module->space->domain,lb_work_bulk_units(size))) goto work_failure;
-    Uint value=0; const unsigned char *base=(const unsigned char *)(sub->base_flags&~(Uint)LB_SUB_WRITABLE);
+    if(!beam_work_domain_charge(c_p->entry_module->space->domain,beam_work_bulk_units(size))) goto work_failure;
+    Uint value=0; const unsigned char *base=(const unsigned char *)(sub->base_flags&~(Uint)BEAM_SUB_WRITABLE);
     for(Uint bit=0;bit<size;++bit) {
       Uint position=bit;
       if(flags&BSF_LITTLE) {
@@ -7916,7 +7916,7 @@ OpCase(i_bs_test_unit8_fx): packed=I[1]; context=xb(packed>>BEAM_WIDE_SHIFT); go
 }
 
 {
-  Eterm context,destination; Eterm *destination_ptr; LbSubBits *sub; Uint size,flags,live;
+  Eterm context,destination; Eterm *destination_ptr; BeamSubBits *sub; Uint size,flags,live;
   const unsigned char *base; Eterm result; size_t digits,words; Sint fail;
   OpCase(i_bs_get_integer_imm_xWtftx): {
     Uint packed=I[1]; context=xb(packed&BEAM_LOOSE_MASK); live=tb(packed>>BEAM_LOOSE_SHIFT);
@@ -7943,25 +7943,25 @@ OpCase(i_bs_test_unit8_fx): packed=I[1]; context=xb(packed>>BEAM_WIDE_SHIFT); go
       flags|=BSF_LITTLE;
 #endif
     }
-    if(!is_boxed(context) || *boxed_val(context)!=LB_HEADER_SUB_BITS) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
-    sub=(LbSubBits *)boxed_val(context);
-    if(!lb_is_match_context(sub) || sub->start>sub->end) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+    if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
+    sub=(BeamSubBits *)boxed_val(context);
+    if(!beam_is_match_context(sub) || sub->start>sub->end) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
     if(size>sub->end-sub->start) {
       if(fail) { ASSERT(VALID_INSTR(*(I+fail))); I+=fail; Goto(*I); }
-      c_p->freason=LB_EXC_BADARG; goto find_func_info;
+      c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
     }
-    if(!lb_work_domain_charge(c_p->entry_module->space->domain,lb_work_bulk_units(size))) goto work_failure;
+    if(!beam_work_domain_charge(c_p->entry_module->space->domain,beam_work_bulk_units(size))) goto work_failure;
     digits=size?(size-1)/64+1:0; words=digits+1;
     if(size>=SMALL_BITS && (Uint)(E-HTOP)<words+S_RESERVED) {
       if(live>=MAX_REG) goto malformed_code;
       SWAPOUT; c_p->i=I; reg[live]=context;
-      if(!lb_process_collect_live(c_p,words,live+1)) goto memory_failure;
+      if(!beam_process_collect_live(c_p,words,live+1)) goto memory_failure;
       FCALLS-=(Sint)c_p->last_gc_cost; context=reg[live]; SWAPIN;
-      sub=(LbSubBits *)boxed_val(context); destination_ptr=REG_TARGET_PTR(destination);
+      sub=(BeamSubBits *)boxed_val(context); destination_ptr=REG_TARGET_PTR(destination);
     }
     if(size>=SMALL_BITS && c_p->heap_reserved<words) goto malformed_code;
     if(size<SMALL_BITS) {
-      Uint value=0; base=(const unsigned char *)(sub->base_flags&~(Uint)LB_SUB_WRITABLE);
+      Uint value=0; base=(const unsigned char *)(sub->base_flags&~(Uint)BEAM_SUB_WRITABLE);
       for(Uint bit=0;bit<size;++bit) {
         Uint position=bit;
         if(flags&BSF_LITTLE) {
@@ -7978,7 +7978,7 @@ OpCase(i_bs_test_unit8_fx): packed=I[1]; context=xb(packed>>BEAM_WIDE_SHIFT); go
       if(!size || c_p->heap_reserved<words || (size_t)(E-HTOP)<words+S_RESERVED) goto malformed_code;
       Eterm *big=HTOP; Uint sign=0; big[0]=_make_header(digits,POS_BIG_SUBTAG);
       for(size_t i=0;i<digits;++i) big[i+1]=0;
-      base=(const unsigned char *)(sub->base_flags&~(Uint)LB_SUB_WRITABLE);
+      base=(const unsigned char *)(sub->base_flags&~(Uint)BEAM_SUB_WRITABLE);
       for(Uint bit=0;bit<size;++bit) {
         Uint position=bit;
         if(flags&BSF_LITTLE) {
@@ -8010,7 +8010,7 @@ OpCase(i_bs_test_unit8_fx): packed=I[1]; context=xb(packed>>BEAM_WIDE_SHIFT); go
 }
 
 {
-  Eterm context,size_term,destination; Eterm *destination_ptr; LbSubBits *sub;
+  Eterm context,size_term,destination; Eterm *destination_ptr; BeamSubBits *sub;
   Uint packed,live,flags_and_unit,flags,unit,size,digits,words;
   Sint fail;
   OpCase(i_bs_get_integer_xfttSd): context=xb(I[1]); goto i_bs_get_integer__execute;
@@ -8027,24 +8027,24 @@ OpCase(i_bs_test_unit8_fx): packed=I[1]; context=xb(packed>>BEAM_WIDE_SHIFT); go
     if(signed_size<0 || (Uint)signed_size>UINTPTR_MAX/unit) goto i_bs_get_integer__failure;
     size=(Uint)signed_size*unit;
     if(size>SIZE_MAX-63) goto i_bs_get_integer__failure;
-    if(!is_boxed(context) || *boxed_val(context)!=LB_HEADER_SUB_BITS) {
-      c_p->freason=LB_EXC_BADARG; goto find_func_info;
+    if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) {
+      c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
     }
-    sub=(LbSubBits *)boxed_val(context);
-    if(!lb_is_match_context(sub) || sub->start>sub->end) goto malformed_code;
+    sub=(BeamSubBits *)boxed_val(context);
+    if(!beam_is_match_context(sub) || sub->start>sub->end) goto malformed_code;
     if(size>sub->end-sub->start) goto i_bs_get_integer__failure;
-    if(!lb_work_domain_charge(c_p->entry_module->space->domain,lb_work_bulk_units(size))) goto work_failure;
+    if(!beam_work_domain_charge(c_p->entry_module->space->domain,beam_work_bulk_units(size))) goto work_failure;
     digits=size?(size-1)/64+1:0; words=digits+1;
     if(size>=SMALL_BITS && (Uint)(E-HTOP)<words+S_RESERVED) {
       if(live>=MAX_REG) goto malformed_code;
       SWAPOUT; c_p->i=I; reg[live]=context;
-      if(!lb_process_collect_live(c_p,words,live+1)) goto memory_failure;
+      if(!beam_process_collect_live(c_p,words,live+1)) goto memory_failure;
       FCALLS-=(Sint)c_p->last_gc_cost; context=reg[live]; SWAPIN;
-      sub=(LbSubBits *)boxed_val(context); destination_ptr=REG_TARGET_PTR(destination);
+      sub=(BeamSubBits *)boxed_val(context); destination_ptr=REG_TARGET_PTR(destination);
     }
     if(size>=SMALL_BITS && c_p->heap_reserved<words) goto malformed_code;
     if(size<SMALL_BITS) {
-      Uint value=0; const unsigned char *base=(const unsigned char *)(sub->base_flags&~(Uint)LB_SUB_WRITABLE);
+      Uint value=0; const unsigned char *base=(const unsigned char *)(sub->base_flags&~(Uint)BEAM_SUB_WRITABLE);
       for(Uint bit=0;bit<size;++bit) {
         Uint position=bit;
         if(flags&BSF_LITTLE) {
@@ -8059,7 +8059,7 @@ OpCase(i_bs_test_unit8_fx): packed=I[1]; context=xb(packed>>BEAM_WIDE_SHIFT); go
       *destination_ptr=make_small(integer);
     } else {
       Eterm *big=HTOP; Uint sign=0;
-      const unsigned char *base=(const unsigned char *)(sub->base_flags&~(Uint)LB_SUB_WRITABLE);
+      const unsigned char *base=(const unsigned char *)(sub->base_flags&~(Uint)BEAM_SUB_WRITABLE);
       big[0]=_make_header(digits,POS_BIG_SUBTAG);
       for(Uint i=0;i<digits;++i) big[i+1]=0;
       for(Uint bit=0;bit<size;++bit) {
@@ -8090,7 +8090,7 @@ OpCase(i_bs_test_unit8_fx): packed=I[1]; context=xb(packed>>BEAM_WIDE_SHIFT); go
     sub->start+=size; I+=4; ASSERT(VALID_INSTR(*I)); Goto(*I);
   i_bs_get_integer__failure:
     if(fail) { ASSERT(VALID_INSTR(*(I+fail))); I+=fail; Goto(*I); }
-    c_p->freason=LB_EXC_BADARG; goto find_func_info;
+    c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
   }
 }
 
@@ -8103,9 +8103,9 @@ OpCase(i_bs_test_unit8_fx): packed=I[1]; context=xb(packed>>BEAM_WIDE_SHIFT); go
     Uint unit_flags=tb((packed>>BEAM_TIGHT_SHIFT)&BEAM_TIGHT_MASK);
     Uint flags=unit_flags&7;
     destination=db(packed>>(2*BEAM_TIGHT_SHIFT)); fail=(Sint)I[2]; GetSource(I[4],size_term);
-    if(!is_boxed(context) || *boxed_val(context)!=LB_HEADER_SUB_BITS) goto malformed_code;
-    LbSubBits *sub=(LbSubBits *)boxed_val(context);
-    if(!lb_is_match_context(sub) || sub->start>sub->end || live>MAX_REG || !is_small(size_term) ||
+    if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) goto malformed_code;
+    BeamSubBits *sub=(BeamSubBits *)boxed_val(context);
+    if(!beam_is_match_context(sub) || sub->start>sub->end || live>MAX_REG || !is_small(size_term) ||
        signed_val(size_term)<0 || signed_val(size_term)>64) goto i_bs_get_float2__fail;
     Uint unit=unit_flags>>3,width=(Uint)signed_val(size_term);
     if(!unit || (flags&~BSF_LITTLE) || width>64/unit) goto i_bs_get_float2__fail;
@@ -8146,9 +8146,9 @@ OpCase(i_bs_test_unit8_fx): packed=I[1]; context=xb(packed>>BEAM_WIDE_SHIFT); go
   i_bs_get_utf16__execute: {
     Eterm packed=I[3]; destination=db(packed>>BEAM_LOOSE_SHIFT);
     destination_ptr=REG_TARGET_PTR(destination); flags=tb(packed&BEAM_LOOSE_MASK); fail=(Sint)I[2];
-    if(!is_boxed(context) || *boxed_val(context)!=LB_HEADER_SUB_BITS) goto malformed_code;
-    LbSubBits *sub=(LbSubBits *)boxed_val(context);
-    if(!lb_is_match_context(sub) || sub->start>sub->end) goto malformed_code;
+    if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) goto malformed_code;
+    BeamSubBits *sub=(BeamSubBits *)boxed_val(context);
+    if(!beam_is_match_context(sub) || sub->start>sub->end) goto malformed_code;
     Uint remaining=(Uint)(sub->end-sub->start),needed=16,position=sub->start,value=0;
     if(flags&~BSF_LITTLE) goto malformed_code;
     if(remaining>=16) {
@@ -8187,10 +8187,10 @@ OpCase(i_bs_validate_unicode_retract_jsS): {
   if(!is_small(value) || value>make_small(0x10FFFFUL) ||
      (make_small(0xD800UL)<=value && value<=make_small(0xDFFFUL))) {
     Eterm context=Sb((packed>>BEAM_WIDE_SHIFT));
-    if(!is_boxed(context) || *boxed_val(context)!=LB_HEADER_SUB_BITS) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
-    LbSubBits *sub=(LbSubBits *)boxed_val(context);
-    if(!lb_is_match_context(sub) || sub->start<32 || sub->start>sub->end) goto malformed_code;
-    sub->start-=32; c_p->freason=LB_EXC_BADARG;
+    if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
+    BeamSubBits *sub=(BeamSubBits *)boxed_val(context);
+    if(!beam_is_match_context(sub) || sub->start<32 || sub->start>sub->end) goto malformed_code;
+    sub->start-=32; c_p->freason=BEAM_EXC_BADARG;
     Sint fail=(Sint)jb(packed&BEAM_WIDE_MASK);
     if(fail) { I+=fail; ASSERT(VALID_INSTR(*I)); Goto(*I); }
     goto find_func_info;
@@ -8199,16 +8199,16 @@ OpCase(i_bs_validate_unicode_retract_jsS): {
 }
 
 {
-  Eterm context,destination; Eterm *destination_ptr; LbSubBits *sub; Sint fail;
+  Eterm context,destination; Eterm *destination_ptr; BeamSubBits *sub; Sint fail;
   OpCase(i_bs_get_utf8_xfd): context=xb(I[1]); goto i_bs_get_utf8__execute;
   OpCase(i_bs_get_utf8_yfd): context=yb(I[1]);
   i_bs_get_utf8__execute: {
     fail=fb(I[2]); Uint value=0,first,needed=0,consumed; Uint bit;
     const byte *base;
     destination=db(I[3]); destination_ptr=REG_TARGET_PTR(destination);
-    if(!is_boxed(context) || *boxed_val(context)!=LB_HEADER_SUB_BITS) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
-    sub=(LbSubBits *)boxed_val(context);
-    if(!lb_is_match_context(sub) || sub->start>sub->end) goto malformed_code;
+    if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
+    sub=(BeamSubBits *)boxed_val(context);
+    if(!beam_is_match_context(sub) || sub->start>sub->end) goto malformed_code;
     if(sub->end-sub->start<8) goto i_bs_get_utf8__fail;
     base=erl_sub_bits_get_base(sub);
     bit=sub->start;
@@ -8231,7 +8231,7 @@ OpCase(i_bs_validate_unicode_retract_jsS): {
     I+=4; ASSERT(VALID_INSTR(*I)); Goto(*I);
   }
   i_bs_get_utf8__fail:
-    if(!fail) { c_p->freason=LB_EXC_BADARG; goto find_func_info; }
+    if(!fail) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
     ASSERT(VALID_INSTR(*(I+fail))); I+=fail; Goto(*I);
 }
 
@@ -8260,13 +8260,13 @@ OpCase(i_bs_validate_unicode_retract_jsS): {
   }
   bs_set_position__execute:
   {
-    if(!is_boxed(context) || *boxed_val(context)!=LB_HEADER_SUB_BITS || !is_small(position)) {
-      c_p->freason=LB_EXC_BADARG; goto find_func_info;
+    if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS || !is_small(position)) {
+      c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
     }
-    sb=(LbSubBits *)boxed_val(context);
-    if(!lb_is_match_context(sb) || sb->start>sb->end || signed_val(position)<0 ||
+    sb=(BeamSubBits *)boxed_val(context);
+    if(!beam_is_match_context(sb) || sb->start>sb->end || signed_val(position)<0 ||
        (Uint)signed_val(position)>sb->end) {
-      c_p->freason=LB_EXC_BADARG; goto find_func_info;
+      c_p->freason=BEAM_EXC_BADARG; goto find_func_info;
     }
     sb->start=(Uint)signed_val(position);
     next_pf=BeamCodeAddr(I[2]); I+=2;
@@ -8450,22 +8450,22 @@ OpCase(i_bs_validate_unicode_retract_jsS): {
 map_assoc_execute: {
   Eterm packed=I[2],dst=db(packed&BEAM_LOOSE_MASK);
   Uint live=tb(packed>>BEAM_LOOSE_SHIFT),words=I[3];
-  if(words&1 || words>2*LB_FLATMAP_MAX_SIZE || live>=MAX_REG) goto malformed_code;
+  if(words&1 || words>2*BEAM_FLATMAP_MAX_SIZE || live>=MAX_REG) goto malformed_code;
   size_t count=words/2, reserve=0; int is_map=0;
   reg[live]=map;
-  LbMapStatus status=lb_map_is_map(reg[live],&is_map); MAP_STATUS(status);
-  if(!is_map) { c_p->heap_reserved=0; c_p->freason=LB_EXC_BADMAP; c_p->fvalue=reg[live]; goto find_func_info; }
+  BeamMapStatus status=beam_map_is_map(reg[live],&is_map); MAP_STATUS(status);
+  if(!is_map) { c_p->heap_reserved=0; c_p->freason=BEAM_EXC_BADMAP; c_p->fvalue=reg[live]; goto find_func_info; }
   if(count) {
-    status=lb_map_reservation_words(reg[live],count,0,&reserve); MAP_STATUS(status);
+    status=beam_map_reservation_words(reg[live],count,0,&reserve); MAP_STATUS(status);
     c_p->last_native_cost=0; SWAPOUT;
-    status=lb_map_reserve(c_p,reserve,live+1);
+    status=beam_map_reserve(c_p,reserve,live+1);
     SWAPIN; FCALLS-=(Sint)c_p->last_native_cost; MAP_STATUS(status);
   }
   map=reg[live];
-  Eterm keys[LB_FLATMAP_MAX_SIZE],values[LB_FLATMAP_MAX_SIZE],result;
+  Eterm keys[BEAM_FLATMAP_MAX_SIZE],values[BEAM_FLATMAP_MAX_SIZE],result;
   for(size_t i=0;i<count;++i) { GetSource(I[4+2*i],keys[i]); GetSource(I[5+2*i],values[i]); }
   c_p->last_native_cost=0; SWAPOUT;
-  status=lb_map_update_assoc(c_p,map,keys,values,count,&result);
+  status=beam_map_update_assoc(c_p,map,keys,values,count,&result);
   SWAPIN; FCALLS-=(Sint)c_p->last_native_cost; c_p->heap_reserved=0; MAP_STATUS(status);
   *REG_TARGET_PTR(dst)=result; I+=4+words;
   if(FCALLS<=0) goto context_switch3;
@@ -8481,30 +8481,30 @@ map_exact_execute: {
   Eterm packed=I[2], ext=I[3], dst=db(packed>>BEAM_WIDE_SHIFT);
   Sint fail=jb(packed&BEAM_WIDE_MASK);
   Uint live=tb(ext&BEAM_WIDE_MASK),words=Ib(ext>>BEAM_WIDE_SHIFT);
-  if((words&1) || words>2*LB_FLATMAP_MAX_SIZE || live>=MAX_REG) goto malformed_code;
+  if((words&1) || words>2*BEAM_FLATMAP_MAX_SIZE || live>=MAX_REG) goto malformed_code;
   size_t count=words/2,reserve=0; int is_map=0;
   reg[live]=map;
-  LbMapStatus status=lb_map_is_map(reg[live],&is_map); MAP_STATUS(status);
+  BeamMapStatus status=beam_map_is_map(reg[live],&is_map); MAP_STATUS(status);
   if(!is_map) {
     c_p->heap_reserved=0;
     if(fail) { I+=fail; Goto(*I); }
-    c_p->freason=LB_EXC_BADMAP; c_p->fvalue=reg[live]; goto find_func_info;
+    c_p->freason=BEAM_EXC_BADMAP; c_p->fvalue=reg[live]; goto find_func_info;
   }
   if(count) {
-    status=lb_map_reservation_words(reg[live],count,1,&reserve); MAP_STATUS(status);
+    status=beam_map_reservation_words(reg[live],count,1,&reserve); MAP_STATUS(status);
     c_p->last_native_cost=0; SWAPOUT;
-    status=lb_map_reserve(c_p,reserve,live+1);
+    status=beam_map_reserve(c_p,reserve,live+1);
     SWAPIN; FCALLS-=(Sint)c_p->last_native_cost; MAP_STATUS(status);
   }
   map=reg[live];
-  Eterm keys[LB_FLATMAP_MAX_SIZE],values[LB_FLATMAP_MAX_SIZE],result,missing=NIL;
+  Eterm keys[BEAM_FLATMAP_MAX_SIZE],values[BEAM_FLATMAP_MAX_SIZE],result,missing=NIL;
   for(size_t i=0;i<count;++i) { GetSource(I[4+2*i],keys[i]); GetSource(I[5+2*i],values[i]); }
   c_p->last_native_cost=0; SWAPOUT;
-  status=lb_map_update_exact_missing(c_p,map,keys,values,count,&result,&missing);
+  status=beam_map_update_exact_missing(c_p,map,keys,values,count,&result,&missing);
   SWAPIN; FCALLS-=(Sint)c_p->last_native_cost; c_p->heap_reserved=0;
-  if(status==LB_MAP_MISSING) {
+  if(status==BEAM_MAP_MISSING) {
     if(fail) { I+=fail; Goto(*I); }
-    c_p->freason=LB_EXC_BADKEY; c_p->fvalue=missing; goto find_func_info;
+    c_p->freason=BEAM_EXC_BADKEY; c_p->fvalue=missing; goto find_func_info;
   }
   MAP_STATUS(status);
   *REG_TARGET_PTR(dst)=result; I+=4+words;

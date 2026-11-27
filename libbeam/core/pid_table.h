@@ -6,27 +6,27 @@
 #define LIBBEAM_CORE_PID_TABLE_H
 #include "alloc.h"
 #include "term.h"
-typedef struct LbPidTable LbPidTable;
-typedef struct LbCodeSpace LbCodeSpace;
-typedef struct LbProcess LbProcess;
+typedef struct BeamPidTable BeamPidTable;
+typedef struct BeamCodeSpace BeamCodeSpace;
+typedef struct BeamProcess BeamProcess;
 typedef struct {
-    LbPidTable *owner;
-    LbProcess *process;
+    BeamPidTable *owner;
+    BeamProcess *process;
     Eterm id;
-} LbPidEntry;
-typedef enum { LB_PID_OK, LB_PID_INVALID, LB_PID_NO_MEMORY, LB_PID_FULL, LB_PID_BUSY } LbPidStatus;
+} BeamPidEntry;
+typedef enum { BEAM_PID_OK, BEAM_PID_INVALID, BEAM_PID_NO_MEMORY, BEAM_PID_FULL, BEAM_PID_BUSY } BeamPidStatus;
 /* Serialized native non-legacy PTAB free-ID ring. Entries are embedded in
  * nonmoving process allocations. Lookup borrows expire on removal/unlock.
  * PID terms, like atom terms, are namespace-relative, not owner capabilities.
  * Only terms originating in this table's world may be resolved here. */
-LbPidStatus lb_pid_table_create(LbCodeSpace *,size_t capacity,LbPidTable **);
-LbPidStatus lb_pid_table_destroy(LbPidTable *);
-LbPidStatus lb_pid_insert(LbPidTable *,LbPidEntry *,LbProcess *);
-LbPidStatus lb_pid_remove(LbPidTable *,LbPidEntry *);
-LbProcess *lb_pid_lookup(LbPidTable *,Eterm);
-int lb_pid_components(LbPidTable *,Eterm,Uint *number,Uint *serial);
-int lb_pid_from_components(LbPidTable *,Uint number,Uint serial,Eterm *);
-size_t lb_pid_count(const LbPidTable *);
-size_t lb_pid_capacity(const LbPidTable *);
-LbPidStatus lb_pid_make_list(const LbPidTable *,Eterm **heap,size_t count,Eterm *out);
+BeamPidStatus beam_pid_table_create(BeamCodeSpace *,size_t capacity,BeamPidTable **);
+BeamPidStatus beam_pid_table_destroy(BeamPidTable *);
+BeamPidStatus beam_pid_insert(BeamPidTable *,BeamPidEntry *,BeamProcess *);
+BeamPidStatus beam_pid_remove(BeamPidTable *,BeamPidEntry *);
+BeamProcess *beam_pid_lookup(BeamPidTable *,Eterm);
+int beam_pid_components(BeamPidTable *,Eterm,Uint *number,Uint *serial);
+int beam_pid_from_components(BeamPidTable *,Uint number,Uint serial,Eterm *);
+size_t beam_pid_count(const BeamPidTable *);
+size_t beam_pid_capacity(const BeamPidTable *);
+BeamPidStatus beam_pid_make_list(const BeamPidTable *,Eterm **heap,size_t count,Eterm *out);
 #endif

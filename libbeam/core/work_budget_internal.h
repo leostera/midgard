@@ -5,14 +5,14 @@
 #define LIBBEAM_CORE_WORK_BUDGET_INTERNAL_H
 #include "work_budget.h"
 #include "capability.h"
-struct LbWorkBudget {
-    LbWorld *world;
-    LbAllocDomain *domain;
-    struct LbCall *call; /* borrowed pending completion; cleared before it retires */
-    LbWorkBudget *previous,*next;
+struct BeamWorkBudget {
+    BeamWorld *world;
+    BeamAllocDomain *domain;
+    struct BeamCall *call; /* borrowed pending completion; cleared before it retires */
+    BeamWorkBudget *previous,*next;
     size_t references;
     uint64_t limit,remaining,denied_charge;
     int exhausted,escaped;
-    const LbCapabilityFailure *capability_failure; /* first causal denial; static storage */
+    const BeamCapabilityFailure *capability_failure; /* first causal denial; static storage */
 };
 #endif

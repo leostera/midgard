@@ -162,7 +162,7 @@ TEST(InventorySources, DenialDeclarationsMatchPolicy) {
     std::set<std::string> identities;
     for (const auto& [mfa, category] : policy) expected.insert(Mfa::parse(mfa));
     auto declarations = read_file(runfile("libbeam/core/capability_denials.def"));
-    const std::regex pattern(R"(^LB_DENIAL\(([^,]+), (\w+), (\d+), (\w+)\)$)", std::regex::multiline);
+    const std::regex pattern(R"(^BEAM_DENIAL\(([^,]+), (\w+), (\d+), (\w+)\)$)", std::regex::multiline);
     size_t count = 0;
     for (auto it = std::sregex_iterator(declarations.begin(), declarations.end(), pattern); it != std::sregex_iterator(); ++it) {
         ++count;

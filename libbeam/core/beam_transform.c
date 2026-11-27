@@ -11,23 +11,23 @@
 #include "flatmap.h"
 #include "map_runtime.h"
 typedef Sint SWord;
-typedef LbFun ErlFunThing;
-typedef LbBeamLambda BeamFile_LambdaEntry;
-#define ERL_FUN_SIZE LB_FUN_WORDS
+typedef BeamFun ErlFunThing;
+typedef BeamBeamLambda BeamFile_LambdaEntry;
+#define ERL_FUN_SIZE BEAM_FUN_WORDS
 #define ERTS_SWORD_MAX INTPTR_MAX
-#define MAKE_FUN_HEADER(arity,free,external) (LB_FUN_HEADER(arity,free)|((Uint)!!(external)<<LB_FUN_KIND_SHIFT))
+#define MAKE_FUN_HEADER(arity,free,external) (BEAM_FUN_HEADER(arity,free)|((Uint)!!(external)<<BEAM_FUN_KIND_SHIFT))
 #define make_fun(pointer) make_boxed((const Eterm *)(pointer))
 static Sint load_fun_literal(LoaderState *st,size_t index,Eterm placeholder)
 {
-    LbBeamProgram *p=st->program;
-    const LbFun *source=(const LbFun *)boxed_val(placeholder);
+    BeamBeamProgram *p=st->program;
+    const BeamFun *source=(const BeamFun *)boxed_val(placeholder);
     if(index>=p->lambda_count || p->lambdas[index].num_free ||
-       source->thing_word!=LB_FUN_HEADER(p->lambdas[index].arity,0)) {
-        lb_pfail(p,LB_BEAM_BAD_FORMAT); return INTPTR_MAX;
+       source->thing_word!=BEAM_FUN_HEADER(p->lambdas[index].arity,0)) {
+        beam_pfail(p,BEAM_BEAM_BAD_FORMAT); return INTPTR_MAX;
     }
-    if(p->dynamic_count>=(size_t)INTPTR_MAX) { lb_pfail(p,LB_BEAM_LIMIT); return INTPTR_MAX; }
-    LbFun *fun=lb_palloc(p,LB_FUN_WORDS,sizeof(Eterm));
-    LbDynamicLiteral *literal=lb_palloc(p,1,sizeof(*literal));
+    if(p->dynamic_count>=(size_t)INTPTR_MAX) { beam_pfail(p,BEAM_BEAM_LIMIT); return INTPTR_MAX; }
+    BeamFun *fun=beam_palloc(p,BEAM_FUN_WORDS,sizeof(Eterm));
+    BeamDynamicLiteral *literal=beam_palloc(p,1,sizeof(*literal));
     if(!fun || !literal) return INTPTR_MAX;
     fun->thing_word=source->thing_word; fun->entry.fun=&st->module_code->funs[index];
     literal->value=make_fun(fun)|TAG_LITERAL_PTR; literal->index=~(Sint)p->dynamic_count++;
@@ -38,9 +38,9 @@ typedef Uint UWord;
 #define ARCH_64 1
 #define BSF_SIGNED 4
 #define BIG_NEED_FOR_BITS(bits) (((bits)-1)/64+2)
-#define BUILD_SUB_BITSTRING_HEAP_NEED LB_BITSTRING_TAIL_HEAP_NEED
-static Uint lb_match_extracted_words(Uint size)
-{ return size<=512?2+(size+63)/64:LB_SUB_BITS_WORDS; }
+#define BUILD_SUB_BITSTRING_HEAP_NEED BEAM_BITSTRING_TAIL_HEAP_NEED
+static Uint beam_match_extracted_words(Uint size)
+{ return size<=512?2+(size+63)/64:BEAM_SUB_BITS_WORDS; }
 #define BSF_LITTLE 2
 #define BSF_NATIVE 16
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
@@ -57,7 +57,7 @@ static int beam_load_safe_mul(UWord a,UWord b,UWord *result)
 static Eterm load_literal(LoaderState *st,Sint index)
 {
     Eterm term;
-    if(lb_beam_program_literal(st->program,st->space->atoms,index,&term)!=LB_BEAM_OK) abort();
+    if(beam_beam_program_literal(st->program,st->space->atoms,index,&term)!=BEAM_BEAM_OK) abort();
     return term;
 }
 static int segment_value_valid(LoaderState *st,BeamOpArg arg)
@@ -68,7 +68,7 @@ static int segment_value_valid(LoaderState *st,BeamOpArg arg)
     case TAG_i:return IS_SSMALL(arg.val);
     case TAG_a:return is_atom((Eterm)arg.val);
     case TAG_n:return (Eterm)arg.val==NIL;
-    case TAG_q:return lb_beam_program_literal(st->program,st->space->atoms,arg.val,&term)==LB_BEAM_OK;
+    case TAG_q:return beam_beam_program_literal(st->program,st->space->atoms,arg.val,&term)==BEAM_BEAM_OK;
     default:return 0;
     }
 }
@@ -76,7 +76,7 @@ static int segment_flags_valid(LoaderState *st,BeamOpArg arg)
 {
     Eterm term;
     if(arg.type==TAG_n) return (Eterm)arg.val==NIL;
-    if(arg.type!=TAG_q || lb_beam_program_literal(st->program,st->space->atoms,arg.val,&term)!=LB_BEAM_OK) return 0;
+    if(arg.type!=TAG_q || beam_beam_program_literal(st->program,st->space->atoms,arg.val,&term)!=BEAM_BEAM_OK) return 0;
     while(is_list(term)) {
         if(!is_atom(CAR(list_val(term)))) return 0;
         term=CDR(list_val(term));
@@ -88,7 +88,7 @@ static int segment_flags_valid(LoaderState *st,BeamOpArg arg)
  * Every descriptor is checked before the generator allocates or mutates a node. */
 static int binary_descriptors_valid(LoaderState *st,const BeamOp *op)
 {
-    const BeamOpArg *a=op->a; size_t i; LbBeamBytes strings;
+    const BeamOpArg *a=op->a; size_t i; BeamBeamBytes strings;
     if(op->arity<12 || a[5].type!=TAG_u || a[5].val<6 || a[5].val%6 ||
        (Uint)a[5].val!=op->arity-6 || (Uint)a[5].val>65536) return 0;
     if(!((a[0].type==TAG_p && !a[0].val) ||
@@ -108,7 +108,7 @@ static int binary_descriptors_valid(LoaderState *st,const BeamOp *op)
         case am_utf8:case am_utf16:case am_utf32:utf=1;break;
         case am_string:
             if(s[2].val!=8 || s[4].type!=TAG_u || s[5].type!=TAG_i || s[5].val<0 ||
-               lb_beam_image_chunk(st->program->image,LB_BEAM_ID('S','t','r','T'),&strings)!=LB_BEAM_OK ||
+               beam_beam_image_chunk(st->program->image,BEAM_BEAM_ID('S','t','r','T'),&strings)!=BEAM_BEAM_OK ||
                (Uint)s[4].val>strings.size || (Uint)s[5].val>strings.size-(Uint)s[4].val) return 0;
             continue;
         default:return 0;
@@ -117,21 +117,21 @@ static int binary_descriptors_valid(LoaderState *st,const BeamOp *op)
     }
     return 1;
 }
-BeamOp *lb_load_new_op(LoaderState *st)
+BeamOp *beam_load_new_op(LoaderState *st)
 {
     BeamOp *op;
-    if(!st->free_ops && !lb_program_allocate_op_block(st->program,&st->free_ops)) return NULL;
+    if(!st->free_ops && !beam_program_allocate_op_block(st->program,&st->free_ops)) return NULL;
     op=st->free_ops; st->free_ops=op->next;
     memset(op,0,sizeof(*op)); op->a=op->def_args;
     return op;
 }
-void lb_load_free_op(LoaderState *st,BeamOp *op)
+void beam_load_free_op(LoaderState *st,BeamOp *op)
 {
     op->next=st->free_ops; st->free_ops=op;
 }
 static int needs_nif_padding(LoaderState *st)
 {
-    Export *entry=lb_export_find(st->space,st->module,st->function,st->arity);
+    Export *entry=beam_export_find(st->space,st->module,st->function,st->arity);
     /* NIF loading is not admitted. A real native catalog entry still needs its
      * native trampoline size; this is a lookup, not a missing-helper stub. */
     return entry && entry->bif_number>=0;
@@ -139,21 +139,21 @@ static int needs_nif_padding(LoaderState *st)
 static int is_heavy_bif(LoaderState *st,BeamOpArg arg)
 {
     if(arg.type!=TAG_u || arg.val<0 || (Uint)arg.val>=st->beam.imports.count) {
-        st->status=LB_CODE_FORMAT; return 0;
+        st->status=BEAM_CODE_FORMAT; return 0;
     }
     return st->bif_imports[arg.val] && st->bif_imports[arg.val]->kind==BIF_KIND_HEAVY;
 }
 static int smp_already_locked(LoaderState *st,BeamOpArg arg)
 {
     if(arg.type!=TAG_u || arg.val<=0 || (Uint)arg.val>=st->label_count) {
-        st->status=LB_CODE_FORMAT; return 0;
+        st->status=BEAM_CODE_FORMAT; return 0;
     }
     return st->labels[arg.val].looprec_targeted;
 }
 static int smp_mark_target_label(LoaderState *st,BeamOpArg arg)
 {
     if(arg.type!=TAG_f || arg.val<=0 || (Uint)arg.val>=st->label_count) {
-        st->status=LB_CODE_FORMAT; return 0;
+        st->status=BEAM_CODE_FORMAT; return 0;
     }
     st->labels[arg.val].looprec_targeted=1; return 1;
 }
@@ -201,25 +201,25 @@ static Eterm beam_load_get_term(LoaderState *st,BeamOpArg source)
     default:return THE_NON_VALUE;
     }
 }
-static int lb_load_map_key_sort(LoaderState *st,BeamOpArg size,BeamOpArg *rest)
+static int beam_transform_map_key_sort(LoaderState *st,BeamOpArg size,BeamOpArg *rest)
 {
     Uint words;
     if(size.type!=TAG_u || size.val<0 || (Uint)size.val%2) {
-        st->status=LB_CODE_FORMAT; return 0;
+        st->status=BEAM_CODE_FORMAT; return 0;
     }
     words=(Uint)size.val;
-    if(words>2*LB_FLATMAP_MAX_SIZE) { st->status=LB_CODE_UNSUPPORTED; return 0; }
+    if(words>2*BEAM_FLATMAP_MAX_SIZE) { st->status=BEAM_CODE_UNSUPPORTED; return 0; }
     if(words<=2) return 1; /* one dynamic key is admitted by OTP */
     for(Uint i=2;i<words;i+=2) {
         BeamOpArg key=rest[i],value=rest[i+1];
         Eterm term=beam_load_get_term(st,key);
         Uint j=i;
-        if(is_non_value(term)) { st->status=LB_CODE_UNSUPPORTED; return 0; }
+        if(is_non_value(term)) { st->status=BEAM_CODE_UNSUPPORTED; return 0; }
         while(j) {
             Eterm previous=beam_load_get_term(st,rest[j-2]); int order;
-            LbMapStatus compared=lb_map_compare_literals(previous,term,&order);
-            if(compared!=LB_MAP_OK) {
-                st->status=compared==LB_MAP_UNSUPPORTED?LB_CODE_UNSUPPORTED:LB_CODE_FORMAT;
+            BeamMapStatus compared=beam_map_compare_literals(previous,term,&order);
+            if(compared!=BEAM_MAP_OK) {
+                st->status=compared==BEAM_MAP_UNSUPPORTED?BEAM_CODE_UNSUPPORTED:BEAM_CODE_FORMAT;
                 return 0;
             }
             if(order<=0) break; /* stable order preserves last-update semantics */
@@ -237,25 +237,25 @@ static int dictionary_hash(LoaderState *st,Eterm key,Sint *out)
      * specialization is optional; declining it must not reject valid code. */
     return 0;
 }
-static int lb_load_literal_equal(LoaderState *st,Eterm a,Eterm b)
+static int beam_load_literal_equal(LoaderState *st,Eterm a,Eterm b)
 {
     int equal=0;
-    if(lb_term_equal(st->space->domain,a,b,&equal)!=LB_ALLOC_OK)
-        st->program->error.status=LB_BEAM_NO_MEMORY;
+    if(beam_term_equal(st->space->domain,a,b,&equal)!=BEAM_ALLOC_OK)
+        st->program->error.status=BEAM_BEAM_NO_MEMORY;
     return equal;
 }
-static Sint lb_load_new_label(LoaderState *st)
+static Sint beam_transform_new_label(LoaderState *st)
 {
     size_t count=st->label_count;
-    Label *labels=lb_palloc(st->program,count+1,sizeof(*labels));
+    Label *labels=beam_palloc(st->program,count+1,sizeof(*labels));
     if(!labels) return 0;
     memcpy(labels,st->labels,count*sizeof(*labels)); memset(&labels[count],0,sizeof(*labels));
     st->labels=labels; st->label_count=count+1;
     return (Sint)count;
 }
-static int lb_transform_is_float(Eterm value)
+static int beam_transform_is_float(Eterm value)
 { return is_boxed(value) && boxed_val(value)[0]==((1u<<_HEADER_ARITY_OFFS)|FLOAT_SUBTAG); }
-#include "lb_transform_generated.inc"
+#include "beam_transform_generated.inc"
 #if defined(__clang__)
 #pragma clang diagnostic pop
 #elif defined(__GNUC__)
@@ -279,19 +279,19 @@ static int transform_get_integer2(LoaderState *st,BeamOp *source)
     }
     if((flags&~(BSF_SIGNED|BSF_LITTLE|1u)) || unit>(UINT32_MAX>>3)) return TE_UNSUPPORTED;
     combined=(unit<<3)|flags;
-    target=lb_load_new_op(st); if(!target) return TE_NO_MEMORY;
+    target=beam_load_new_op(st); if(!target) return TE_NO_MEMORY;
     target->op=genop_i_bs_get_integer_6; target->arity=6; target->offset=source->offset;
     target->a[0]=a[1]; target->a[1]=a[0]; target->a[2]=a[2];
     target->a[3]=(BeamOpArg){TAG_u,(Sint)combined}; target->a[4]=a[3]; target->a[5]=a[6];
     if(a[3].type==TAG_i) {
-        size_move=lb_load_new_op(st);
-        if(!size_move) { lb_load_free_op(st,target); return TE_NO_MEMORY; }
+        size_move=beam_load_new_op(st);
+        if(!size_move) { beam_load_free_op(st,target); return TE_NO_MEMORY; }
         size_move->op=genop_move_2; size_move->arity=2; size_move->offset=source->offset;
         size_move->a[0]=a[3]; size_move->a[1]=(BeamOpArg){TAG_x,MAX_REG-1};
         target->a[4]=(BeamOpArg){TAG_x,MAX_REG-1}; size_move->next=target; target->next=source->next;
         st->genop=size_move;
     } else { target->next=source->next; st->genop=target; }
-    lb_load_free_op(st,source); return TE_OK;
+    beam_load_free_op(st,source); return TE_OK;
 }
 static int transform_get_binary2(LoaderState *st,BeamOp *source)
 {
@@ -301,21 +301,21 @@ static int transform_get_binary2(LoaderState *st,BeamOp *source)
        !((a[5].type==TAG_n || a[5].type==TAG_q) || (a[5].type==TAG_u && a[5].val==0)) ||
        (a[6].type!=TAG_x && a[6].type!=TAG_y) ||
        (a[3].type!=TAG_x && a[3].type!=TAG_y)) return TE_UNSUPPORTED;
-    target=lb_load_new_op(st); if(!target) return TE_NO_MEMORY;
+    target=beam_load_new_op(st); if(!target) return TE_NO_MEMORY;
     target->op=genop_i_bs_get_binary2_6; target->arity=6; target->offset=source->offset;
     target->a[0]=a[1]; target->a[1]=a[0]; target->a[2]=a[2];
     target->a[3]=a[3]; target->a[4]=a[4]; target->a[5]=a[6];
-    target->next=source->next; st->genop=target; lb_load_free_op(st,source); return TE_OK;
+    target->next=source->next; st->genop=target; beam_load_free_op(st,source); return TE_OK;
 }
-static int local_record_literal(LoaderState *st,LbRecordDefinition *record,Sint *index)
+static int local_record_literal(LoaderState *st,BeamRecordDefinition *record,Sint *index)
 {
-    LbBeamProgram *p=st->program;
+    BeamBeamProgram *p=st->program;
     size_t n=record->field_count;
     if(record->has_literal) { *index=record->literal_index; return 1; }
-    Eterm *definition=lb_palloc(p,6+n,sizeof(Eterm));
-    Eterm *order=lb_palloc(p,n?1+n:2,sizeof(Eterm));
-    Eterm *defaults=lb_palloc(p,n?1+n:2,sizeof(Eterm));
-    Eterm *cons=lb_palloc(p,2,sizeof(Eterm));
+    Eterm *definition=beam_palloc(p,6+n,sizeof(Eterm));
+    Eterm *order=beam_palloc(p,n?1+n:2,sizeof(Eterm));
+    Eterm *defaults=beam_palloc(p,n?1+n:2,sizeof(Eterm));
+    Eterm *cons=beam_palloc(p,2,sizeof(Eterm));
     if(!definition || !order || !defaults || !cons) return 0;
     definition[0]=make_arityval(5+n);
     order[0]=defaults[0]=make_arityval_unchecked(n);
@@ -325,14 +325,14 @@ static int local_record_literal(LoaderState *st,LbRecordDefinition *record,Sint 
     definition[3]=st->module; definition[4]=record->name;
     definition[5]=record->exported?am_true:am_false;
     for(size_t i=0;i<n;++i) {
-        LbRecordField *field=&record->fields[i];
+        BeamRecordField *field=&record->fields[i];
         definition[6+i]=field->key;
         order[1+field->declaration_order]=make_small(i);
         defaults[1+i]=field->default_value.type==TAG_u?NIL:(Eterm)field->default_value.val;
     }
     cons[0]=make_tuple(definition)|TAG_LITERAL_PTR;
     cons[1]=make_tuple(defaults)|TAG_LITERAL_PTR;
-    if(!lb_pdynamic(p,make_list(cons)|TAG_LITERAL_PTR,index)) return 0;
+    if(!beam_pdynamic(p,make_list(cons)|TAG_LITERAL_PTR,index)) return 0;
     record->literal_index=*index; record->has_literal=1;
     return 1;
 }
@@ -346,31 +346,31 @@ static int transform_put_record(LoaderState *st,BeamOp *source)
        (a[2].type!=TAG_n && a[2].type!=TAG_x && a[2].type!=TAG_y) ||
        (a[3].type!=TAG_x && a[3].type!=TAG_y) ||
        a[4].type!=TAG_u || a[5].type!=TAG_u || a[5].val<0 ||
-       (Uint)a[5].val>2*LB_FLATMAP_MAX_SIZE || (a[5].val&1) ||
+       (Uint)a[5].val>2*BEAM_FLATMAP_MAX_SIZE || (a[5].val&1) ||
        source->arity!=6+(Uint)a[5].val) {
-        st->status=LB_CODE_FORMAT; return TE_BAD_FORMAT;
+        st->status=BEAM_CODE_FORMAT; return TE_BAD_FORMAT;
     }
     size=(size_t)a[5].val;
     for(size_t i=0;i<size;i+=2)
         if(a[6+i].type!=TAG_a || !segment_value_valid(st,a[7+i])) {
-            st->status=LB_CODE_FORMAT; return TE_BAD_FORMAT;
+            st->status=BEAM_CODE_FORMAT; return TE_BAD_FORMAT;
         }
-    if(!lb_load_map_key_sort(st,a[5],a+6)) return TE_FAIL;
-    target=lb_load_new_op(st); if(!target) return TE_NO_MEMORY;
+    if(!beam_transform_map_key_sort(st,a[5],a+6)) return TE_FAIL;
+    target=beam_load_new_op(st); if(!target) return TE_NO_MEMORY;
     target->offset=source->offset;
     if(a[2].type==TAG_n && a[1].type==TAG_a) {
-        LbRecordDefinition *definition=NULL;
+        BeamRecordDefinition *definition=NULL;
         Sint literal;
         for(size_t i=0;i<st->program->record_count;++i)
             if(st->program->records[i].name==(Eterm)a[1].val) {
                 definition=&st->program->records[i]; break;
             }
-        if(!definition) { st->status=LB_CODE_FORMAT; return TE_BAD_FORMAT; }
+        if(!definition) { st->status=BEAM_CODE_FORMAT; return TE_BAD_FORMAT; }
         if(!local_record_literal(st,definition,&literal)) return TE_NO_MEMORY;
         target->op=genop_i_create_local_native_record_4;
         target->arity=4+size;
         if(target->arity>8) {
-            target->a=lb_palloc(st->program,target->arity,sizeof(*target->a));
+            target->a=beam_palloc(st->program,target->arity,sizeof(*target->a));
             if(!target->a) return TE_NO_MEMORY;
         }
         target->a[0]=(BeamOpArg){TAG_q,literal}; target->a[1]=a[3];
@@ -381,18 +381,18 @@ static int transform_put_record(LoaderState *st,BeamOp *source)
         Eterm id=beam_load_get_term(st,a[1]);
         if(!is_tuple(id) || arityval(*tuple_val(id))!=2 ||
            !is_atom(tuple_val(id)[1]) || !is_atom(tuple_val(id)[2])) {
-            st->status=LB_CODE_FORMAT; return TE_BAD_FORMAT;
+            st->status=BEAM_CODE_FORMAT; return TE_BAD_FORMAT;
         }
         target->op=genop_i_create_native_record_4;
         target->arity=4+size;
         if(target->arity>8) {
-            target->a=lb_palloc(st->program,target->arity,sizeof(*target->a));
+            target->a=beam_palloc(st->program,target->arity,sizeof(*target->a));
             if(!target->a) return TE_NO_MEMORY;
         }
         target->a[0]=a[0]; target->a[1]=a[1];
         target->a[2]=a[4]; target->a[3]=a[5];
         for(size_t i=0;i<size;++i) target->a[4+i]=a[6+i];
-        BeamOp *move=lb_load_new_op(st); if(!move) return TE_NO_MEMORY;
+        BeamOp *move=beam_load_new_op(st); if(!move) return TE_NO_MEMORY;
         move->op=genop_move_2; move->arity=2; move->offset=source->offset;
         move->a[0]=(BeamOpArg){TAG_x,MAX_REG-1}; move->a[1]=a[3];
         move->next=source->next; target->next=move;
@@ -400,7 +400,7 @@ static int transform_put_record(LoaderState *st,BeamOp *source)
         target->op=genop_i_update_native_record_5;
         target->arity=5+size;
         if(target->arity>8) {
-            target->a=lb_palloc(st->program,target->arity,sizeof(*target->a));
+            target->a=beam_palloc(st->program,target->arity,sizeof(*target->a));
             if(!target->a) return TE_NO_MEMORY;
         }
         target->a[0]=a[0]; target->a[1]=a[2]; target->a[2]=a[3];
@@ -408,7 +408,7 @@ static int transform_put_record(LoaderState *st,BeamOp *source)
         for(size_t i=0;i<size;++i) target->a[5+i]=a[6+i];
         target->next=source->next;
     }
-    st->genop=target; lb_load_free_op(st,source); return TE_OK;
+    st->genop=target; beam_load_free_op(st,source); return TE_OK;
 }
 static int transform_update_record(LoaderState *st,BeamOp *source)
 {
@@ -417,16 +417,16 @@ static int transform_update_record(LoaderState *st,BeamOp *source)
        (Uint)a[1].val>=MAX_REG-1 || a[4].type!=TAG_u || a[4].val<2 ||
        (a[4].val&1) || (Uint)a[4].val>2*(Uint)a[1].val || source->arity!=5+(Uint)a[4].val) {
         st->program->error.stage="update_record operand layout";
-        st->status=LB_CODE_FORMAT; return TE_BAD_FORMAT;
+        st->status=BEAM_CODE_FORMAT; return TE_BAD_FORMAT;
     }
     count=(Uint)a[4].val;
-    first=lb_load_new_op(st); if(!first) return TE_NO_MEMORY;
+    first=beam_load_new_op(st); if(!first) return TE_NO_MEMORY;
     first->op=a[0].val==am_inplace?genop_i_update_record_in_place_5:genop_i_update_record_copy_5;
     first->arity=5; first->offset=source->offset;
     first->a[0]=a[1]; first->a[1]=a[2]; first->a[2]=a[3];
     first->a[3]=a[5]; first->a[4]=a[6]; previous=first;
     for(size_t i=2;i<count;i+=2) {
-        BeamOp *next=lb_load_new_op(st); int same_register;
+        BeamOp *next=beam_load_new_op(st); int same_register;
         if(!next) return TE_NO_MEMORY;
         next->op=genop_i_update_record_continue_2; next->arity=2; next->offset=source->offset;
         next->a[0]=(BeamOpArg){TAG_u,(Sint)((Uint)a[1].val+1-(Uint)a[5+i].val)};
@@ -437,27 +437,27 @@ static int transform_update_record(LoaderState *st,BeamOp *source)
         previous->next=next; previous=next;
     }
     if(a[0].val==am_inplace) {
-        BeamOp *done=lb_load_new_op(st); if(!done) return TE_NO_MEMORY;
+        BeamOp *done=beam_load_new_op(st); if(!done) return TE_NO_MEMORY;
         done->op=genop_i_update_record_in_place_done_0; done->arity=0; done->offset=source->offset;
         previous->next=done; previous=done;
     }
-    previous->next=source->next; st->genop=first; lb_load_free_op(st,source); return TE_OK;
+    previous->next=source->next; st->genop=first; beam_load_free_op(st,source); return TE_OK;
 }
 static int empty_map_literal(LoaderState *st,BeamOpArg source)
 {
     Eterm term;
     return source.type==TAG_q &&
-        lb_beam_program_literal(st->program,st->space->atoms,source.val,&term)==LB_BEAM_OK &&
-        lb_is_flatmap(term) && ((LbFlatMap *)boxed_val(term))->size==0;
+        beam_beam_program_literal(st->program,st->space->atoms,source.val,&term)==BEAM_BEAM_OK &&
+        beam_is_flatmap(term) && ((BeamFlatMap *)boxed_val(term))->size==0;
 }
-int lb_transform(LoaderState *st)
+int beam_transform(LoaderState *st)
 {
     BeamOp *unary=st->genop;
     if(unary->op==genop_i_put_map_assoc_4 && unary->arity>=4 &&
-       unary->a[3].type==TAG_u && unary->a[3].val>2*LB_FLATMAP_MAX_SIZE) {
+       unary->a[3].type==TAG_u && unary->a[3].val>2*BEAM_FLATMAP_MAX_SIZE) {
         Uint words=(Uint)unary->a[3].val;
-        if(words>2*LB_MAP_MAX_FIELDS) return TE_UNSUPPORTED;
-        if(unary->arity!=4+words) { st->status=LB_CODE_FORMAT; return TE_BAD_FORMAT; }
+        if(words>2*BEAM_MAP_MAX_FIELDS) return TE_UNSUPPORTED;
+        if(unary->arity!=4+words) { st->status=BEAM_CODE_FORMAT; return TE_BAD_FORMAT; }
         if(!empty_map_literal(st,unary->a[0])) return TE_UNSUPPORTED;
         unary->a[0]=unary->a[1]; unary->a[1]=unary->a[2]; unary->a[2]=unary->a[3];
         memmove(unary->a+3,unary->a+4,words*sizeof(*unary->a));
@@ -472,7 +472,7 @@ int lb_transform(LoaderState *st)
            unary->a[2].type!=TAG_u || (unary->a[3].type!=TAG_x && unary->a[3].type!=TAG_y &&
            unary->a[3].type!=TAG_i && unary->a[3].type!=TAG_q) || unary->a[4].type!=TAG_u || !unary->a[4].val || unary->a[5].type!=TAG_u ||
            (unary->a[6].type!=TAG_x && unary->a[6].type!=TAG_y)) {
-            st->status=LB_CODE_FORMAT; return TE_BAD_FORMAT;
+            st->status=BEAM_CODE_FORMAT; return TE_BAD_FORMAT;
         }
         fail=unary->a[0]; if(fail.type==TAG_p) fail.type=TAG_f;
         context=unary->a[1]; live=unary->a[2]; size=unary->a[3]; unit=(Uint)unary->a[4].val;
@@ -500,7 +500,7 @@ int lb_transform(LoaderState *st)
            unary->a[2].type!=TAG_u ||
            unary->a[3].type!=TAG_u ||
            (!skip && unary->a[4].type!=TAG_x && unary->a[4].type!=TAG_y)) {
-            st->status=LB_CODE_FORMAT; return TE_BAD_FORMAT;
+            st->status=BEAM_CODE_FORMAT; return TE_BAD_FORMAT;
         }
         fail=unary->a[0]; if(fail.type==TAG_p) fail.type=TAG_f;
         context=unary->a[1]; flags=unary->a[3];
@@ -524,7 +524,7 @@ int lb_transform(LoaderState *st)
            !(unary->a[0].type==TAG_f || (unary->a[0].type==TAG_p && !unary->a[0].val)) ||
            (unary->a[1].type!=TAG_x && unary->a[1].type!=TAG_y) ||
            unary->a[2].type!=TAG_u || unary->a[3].type!=TAG_u) {
-            st->status=LB_CODE_FORMAT; return TE_BAD_FORMAT;
+            st->status=BEAM_CODE_FORMAT; return TE_BAD_FORMAT;
         }
         fail=unary->a[0]; if(fail.type==TAG_p) fail.type=TAG_f;
         context=unary->a[1];
@@ -539,7 +539,7 @@ int lb_transform(LoaderState *st)
            (unary->a[1].type!=TAG_x && unary->a[1].type!=TAG_y) ||
            unary->a[2].type!=TAG_u || unary->a[3].type!=TAG_u ||
            (unary->a[4].type!=TAG_x && unary->a[4].type!=TAG_y)) {
-            st->status=LB_CODE_FORMAT; return TE_BAD_FORMAT;
+            st->status=BEAM_CODE_FORMAT; return TE_BAD_FORMAT;
         }
         fail=unary->a[0]; if(fail.type==TAG_p) fail.type=TAG_f;
         context=unary->a[1]; destination=unary->a[4];
@@ -584,7 +584,7 @@ int lb_transform(LoaderState *st)
         unary->a[1]=unary->a[2]; unary->a[2]=unary->a[3]; unary->a[3]=unary->a[4];
     }
     if(st->genop->op==genop_bs_create_bin_6 && !binary_descriptors_valid(st,st->genop)) {
-        st->status=LB_CODE_FORMAT; return TE_BAD_FORMAT;
+        st->status=BEAM_CODE_FORMAT; return TE_BAD_FORMAT;
     }
     if(st->genop->op==genop_make_fun3_3) {
         /* OTP's i_lambda_error is a load-time pseudo-op and never executes.
@@ -594,10 +594,10 @@ int lb_transform(LoaderState *st)
            op->a[2].type!=TAG_u || (Uint)op->a[2].val!=st->program->lambdas[op->a[0].val].num_free ||
            (Uint)op->a[2].val!=op->arity-3 ||
            (op->a[1].type!=TAG_x && op->a[1].type!=TAG_y) || (Uint)op->a[1].val>=MAX_REG) {
-            st->status=LB_CODE_FORMAT; return TE_BAD_FORMAT;
+            st->status=BEAM_CODE_FORMAT; return TE_BAD_FORMAT;
         }
         for(size_t i=3;i<op->arity;++i) if(!segment_value_valid(st,op->a[i])) {
-            st->status=LB_CODE_FORMAT; return TE_BAD_FORMAT;
+            st->status=BEAM_CODE_FORMAT; return TE_BAD_FORMAT;
         }
     }
     /* These terminal stock rules lack an owned rewrite. Their specific
@@ -606,15 +606,15 @@ int lb_transform(LoaderState *st)
     if(st->genop->op==genop_has_map_fields_3) {
         BeamOp *source=st->genop,*target; size_t count;
         if(source->arity<3 || source->a[2].type!=TAG_u || source->a[2].val<0 ||
-           (Uint)source->a[2].val>LB_FLATMAP_MAX_SIZE || source->arity!=3+(Uint)source->a[2].val) {
-            st->status=LB_CODE_FORMAT; return TE_BAD_FORMAT;
+           (Uint)source->a[2].val>BEAM_FLATMAP_MAX_SIZE || source->arity!=3+(Uint)source->a[2].val) {
+            st->status=BEAM_CODE_FORMAT; return TE_BAD_FORMAT;
         }
         count=(Uint)source->a[2].val;
-        target=lb_load_new_op(st); if(!target) return TE_NO_MEMORY;
+        target=beam_load_new_op(st); if(!target) return TE_NO_MEMORY;
         target->next=source->next; target->op=genop_get_map_elements_3; target->arity=3+2*count;
         target->offset=source->offset;
         if(target->arity>sizeof(target->def_args)/sizeof(*target->def_args)) {
-            target->a=lb_palloc(st->program,target->arity,sizeof(*target->a));
+            target->a=beam_palloc(st->program,target->arity,sizeof(*target->a));
             if(!target->a) return TE_NO_MEMORY;
         }
         target->a[0]=source->a[0]; target->a[1]=source->a[1];
@@ -623,7 +623,7 @@ int lb_transform(LoaderState *st)
             target->a[3+2*i]=source->a[3+i];
             target->a[4+2*i]=(BeamOpArg){TAG_x,MAX_REG-1}; /* required OTP scratch register */
         }
-        st->genop=target; lb_load_free_op(st,source); return TE_OK;
+        st->genop=target; beam_load_free_op(st,source); return TE_OK;
     }
     if(st->genop->op==genop_gc_bif2_6 && st->genop->arity==6 &&
        st->genop->a[2].type==TAG_u && (Uint)st->genop->a[2].val<st->beam.imports.count &&
@@ -648,15 +648,15 @@ int lb_transform(LoaderState *st)
     if(st->genop->op==genop_get_map_elements_3) {
         BeamOp *source=st->genop,*target; size_t count;
         if(source->arity<3 || source->a[2].type!=TAG_u || source->a[2].val<0 ||
-           (Uint)source->a[2].val%2 || (Uint)source->a[2].val>2*LB_FLATMAP_MAX_SIZE ||
-           source->arity!=3+(Uint)source->a[2].val) { st->status=LB_CODE_FORMAT; return TE_BAD_FORMAT; }
-        if(!lb_load_map_key_sort(st,source->a[2],source->a+3)) return TE_FAIL;
+           (Uint)source->a[2].val%2 || (Uint)source->a[2].val>2*BEAM_FLATMAP_MAX_SIZE ||
+           source->arity!=3+(Uint)source->a[2].val) { st->status=BEAM_CODE_FORMAT; return TE_BAD_FORMAT; }
+        if(!beam_transform_map_key_sort(st,source->a[2],source->a+3)) return TE_FAIL;
         count=(Uint)source->a[2].val/2;
-        target=lb_load_new_op(st); if(!target) return TE_NO_MEMORY;
+        target=beam_load_new_op(st); if(!target) return TE_NO_MEMORY;
         target->next=source->next; target->op=genop_i_get_map_elements_3; target->arity=3+3*count;
         target->offset=source->offset;
         if(target->arity>sizeof(target->def_args)/sizeof(target->def_args[0])) {
-            target->a=lb_palloc(st->program,target->arity,sizeof(*target->a));
+            target->a=beam_palloc(st->program,target->arity,sizeof(*target->a));
             if(!target->a) return TE_NO_MEMORY;
         }
         target->a[0]=source->a[0]; target->a[1]=source->a[1];
@@ -666,7 +666,7 @@ int lb_transform(LoaderState *st)
             target->a[4+3*i]=source->a[4+2*i];
             target->a[5+3*i]=(BeamOpArg){TAG_u,0}; /* flatmap path never reads the HAMT hash */
         }
-        st->genop=target; lb_load_free_op(st,source); return TE_OK;
+        st->genop=target; beam_load_free_op(st,source); return TE_OK;
     }
-    return lb_transform_engine(st);
+    return beam_transform_engine(st);
 }

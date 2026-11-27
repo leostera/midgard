@@ -10,13 +10,13 @@
 #include "term.h"
 #include <stdatomic.h>
 
-#define LB_ONHEAP_BINARY_LIMIT 64u
-#define LB_MAX_BINARY_BYTES (64u * 1024u * 1024u)
-#define LB_BINARY_WRITABLE ((Uint)1<<2)
-#define LB_BINARY_ACTIVE_WRITER ((Uint)1<<3)
-#define LB_SUB_MUTABLE ((Uint)1)
-#define LB_SUB_VOLATILE ((Uint)2)
-#define LB_SUB_WRITABLE (LB_SUB_MUTABLE|LB_SUB_VOLATILE)
+#define BEAM_ONHEAP_BINARY_LIMIT 64u
+#define BEAM_MAX_BINARY_BYTES (64u * 1024u * 1024u)
+#define BEAM_BINARY_WRITABLE ((Uint)1<<2)
+#define BEAM_BINARY_ACTIVE_WRITER ((Uint)1<<3)
+#define BEAM_SUB_MUTABLE ((Uint)1)
+#define BEAM_SUB_VOLATILE ((Uint)2)
+#define BEAM_SUB_WRITABLE (BEAM_SUB_MUTABLE|BEAM_SUB_VOLATILE)
 
 typedef struct {
     struct {
@@ -25,72 +25,72 @@ typedef struct {
     } intern;
     Sint orig_size;
     unsigned char orig_bytes[];
-} LbBinary;
-typedef struct LbBinRef {
+} BeamBinary;
+typedef struct BeamBinRef {
     Eterm thing_word;
-    LbBinary *val;
-    struct LbBinRef *next;
-} LbBinRef;
+    BeamBinary *val;
+    struct BeamBinRef *next;
+} BeamBinRef;
 typedef struct {
     Eterm thing_word;
     Uint base_flags, start, end;
     Eterm orig;
-} LbSubBits;
+} BeamSubBits;
 typedef struct {
-    LbBinRef *first;
+    BeamBinRef *first;
     uint64_t overhead; /* allocated payload words, as in ErlOffHeap */
-} LbOffHeap;
+} BeamOffHeap;
 
-#define LB_BIN_REF_WORDS (sizeof(LbBinRef)/sizeof(Eterm))
-#define LB_SUB_BITS_WORDS (sizeof(LbSubBits)/sizeof(Eterm))
-#define LB_REFC_BITS_WORDS (LB_BIN_REF_WORDS+LB_SUB_BITS_WORDS)
-#define LB_BITSTRING_TAIL_HEAP_NEED 10
-#define LB_HEADER_BIN_REF _make_header(LB_BIN_REF_WORDS-1,BIN_REF_SUBTAG)
-#define LB_HEADER_SUB_BITS _make_header(LB_SUB_BITS_WORDS-1,SUB_BITS_SUBTAG)
+#define BEAM_BIN_REF_WORDS (sizeof(BeamBinRef)/sizeof(Eterm))
+#define BEAM_SUB_BITS_WORDS (sizeof(BeamSubBits)/sizeof(Eterm))
+#define BEAM_REFC_BITS_WORDS (BEAM_BIN_REF_WORDS+BEAM_SUB_BITS_WORDS)
+#define BEAM_BITSTRING_TAIL_HEAP_NEED 10
+#define BEAM_HEADER_BIN_REF _make_header(BEAM_BIN_REF_WORDS-1,BIN_REF_SUBTAG)
+#define BEAM_HEADER_SUB_BITS _make_header(BEAM_SUB_BITS_WORDS-1,SUB_BITS_SUBTAG)
 _Static_assert(sizeof(_Atomic Uint)==sizeof(Uint), "native reference-count word");
-_Static_assert(offsetof(LbBinary,orig_size)==3*sizeof(Eterm), "native binary header");
-_Static_assert(offsetof(LbBinary,orig_bytes)==4*sizeof(Eterm), "native binary payload alignment");
-_Static_assert(LB_BIN_REF_WORDS==3 && offsetof(LbBinRef,next)==2*sizeof(Eterm), "native offheap link");
-_Static_assert(LB_SUB_BITS_WORDS==5 && offsetof(LbSubBits,orig)==4*sizeof(Eterm), "native sub-bits root");
+_Static_assert(offsetof(BeamBinary,orig_size)==3*sizeof(Eterm), "native binary header");
+_Static_assert(offsetof(BeamBinary,orig_bytes)==4*sizeof(Eterm), "native binary payload alignment");
+_Static_assert(BEAM_BIN_REF_WORDS==3 && offsetof(BeamBinRef,next)==2*sizeof(Eterm), "native offheap link");
+_Static_assert(BEAM_SUB_BITS_WORDS==5 && offsetof(BeamSubBits,orig)==4*sizeof(Eterm), "native sub-bits root");
 
 /* Internal serialized interfaces. Sizes/terms refer to valid owned storage.
  * Only the reference counter is atomic; this does NOT make domains thread safe.
  * A domain cannot be destroyed while any binary allocated in it remains live.
  */
-size_t lb_binary_allocation_size(size_t bytes); /* zero when over the profile limit */
-int lb_binary_retain(LbBinary *); /* immutable only; checked overflow/refusal */
-void lb_binary_release(LbBinary *);
-size_t lb_bitstring_heap_words(size_t bits);
+size_t beam_binary_allocation_size(size_t bytes); /* zero when over the profile limit */
+int beam_binary_retain(BeamBinary *); /* immutable only; checked overflow/refusal */
+void beam_binary_release(BeamBinary *);
+size_t beam_bitstring_heap_words(size_t bits);
 /* Caller reserves the returned heap size. No heap/list/output mutation on failure.
  * Copies source bytes, masks trailing unused bits; flags is 0 or TAG_LITERAL_PTR. */
-LbAllocStatus lb_bitstring_build(LbAllocDomain *,LbOffHeap *,Eterm **heap,
+BeamAllocStatus beam_bitstring_build(BeamAllocDomain *,BeamOffHeap *,Eterm **heap,
                                 const void *bytes,size_t bits,Uint flags,Eterm *out);
 /* Drop references before freeing their heap/arena. The stop node is an existing
  * chain prefix checkpoint, used to undo construction/copy without allocation. */
-void lb_offheap_rollback(LbOffHeap *,LbBinRef *stop);
-void lb_offheap_clear(LbOffHeap *);
-void lb_offheap_sweep(LbOffHeap *); /* after forwarding; before old heap release */
+void beam_offheap_rollback(BeamOffHeap *,BeamBinRef *stop);
+void beam_offheap_clear(BeamOffHeap *);
+void beam_offheap_sweep(BeamOffHeap *); /* after forwarding; before old heap release */
 /* Copy a SubBits with immutable backing and its BinRef, like copy_struct.
  * Frozen volatile views resolve/canonicalize the destination only. Pin writable
  * backing explicitly before copying; no mutation of the source on failure. */
-int lb_bitstring_copy_ref(const LbSubBits *,LbOffHeap *,Eterm **heap,Eterm *out);
-LbAllocStatus lb_bitstring_tail(LbAllocDomain *,LbOffHeap *,Eterm **heap,
-                                const LbSubBits *,Eterm *out);
-LbAllocStatus lb_bitstring_slice(LbAllocDomain *,LbOffHeap *,Eterm **heap,
-                                 const LbSubBits *,size_t bits,Eterm *out);
+int beam_bitstring_copy_ref(const BeamSubBits *,BeamOffHeap *,Eterm **heap,Eterm *out);
+BeamAllocStatus beam_bitstring_tail(BeamAllocDomain *,BeamOffHeap *,Eterm **heap,
+                                const BeamSubBits *,Eterm *out);
+BeamAllocStatus beam_bitstring_slice(BeamAllocDomain *,BeamOffHeap *,Eterm **heap,
+                                 const BeamSubBits *,size_t bits,Eterm *out);
 
 typedef struct {
     const unsigned char *data;
     size_t bit_offset, bit_size;
-} LbBitstringView;
+} BeamBitstringView;
 /* Borrowed until collection/mutation/destruction. Valid owned terms only, not
  * an arbitrary-word validator. False for non-bitstrings; clears the view. */
-int lb_bitstring_view(Eterm,LbBitstringView *);
+int beam_bitstring_view(Eterm,BeamBitstringView *);
 /* Read-only byte-length predicate; starting bit alignment is irrelevant. */
-int lb_is_binary(Eterm);
+int beam_is_binary(Eterm);
 /* Explicit native pin before sharing/immutable flat-copy. Infallible for valid
  * bitstrings: revokes backing mutability and canonicalizes this view. Capacity
  * is retained until final release; other volatile views still resolve via BinRef.
  * A frozen reference may remain on its process writable chain until GC. */
-int lb_bitstring_pin(Eterm);
+int beam_bitstring_pin(Eterm);
 #endif

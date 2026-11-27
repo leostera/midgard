@@ -64,7 +64,7 @@ static dsize_t I_sub(const ErtsDigit *x,dsize_t xl,const ErtsDigit *y,dsize_t yl
     do { --r; } while(*r==0 && r!=r0);
     return (dsize_t)(r-r0)+1;
 }
-Eterm lb_small_to_big(Sint x,Eterm *y)
+Eterm beam_small_to_big(Sint x,Eterm *y)
 {
     Uint xu;
     if(x>=0) { xu=(Uint)x; *y=_make_header(1,POS_BIG_SUBTAG); }
@@ -77,7 +77,7 @@ static Eterm big_norm(Eterm *x,dsize_t xl,int sign)
         Uint y=x[1];
         if(IS_USMALL(sign,y)) return make_small(sign?-(Sint)y:(Sint)y);
     }
-    if(xl>LB_BIG_ARITY_MAX) return NIL;
+    if(xl>BEAM_BIG_ARITY_MAX) return NIL;
     *x=_make_header(xl,sign?NEG_BIG_SUBTAG:POS_BIG_SUBTAG); return make_boxed(x);
 }
 static Eterm B_plus_minus(const ErtsDigit *x,dsize_t xl,int xs,const ErtsDigit *y,dsize_t yl,int ys,Eterm *r)
@@ -94,12 +94,12 @@ static Eterm B_plus_minus(const ErtsDigit *x,dsize_t xl,int xs,const ErtsDigit *
 }
 /* Native big_to_double, selected D_EXP=64 path. Caller supplies an IEEE
  * floating environment; canonical bignums exceed the small-integer range. */
-int lb_big_to_double(Eterm x,double *result)
+int beam_big_to_double(Eterm x,double *result)
 {
     const Eterm *xp=boxed_val(x); size_t xl=BIG_SIZE(xp),i;
     const ErtsDigit *v=BIG_V(xp); ErtsDigit msd,lesser_bits;
     Uint mant; unsigned msd_bits=0,bitlen,guard,half_bit,exp; double d;
-    assert(lb_is_big(x) && xl && v[xl-1]);
+    assert(beam_is_big(x) && xl && v[xl-1]);
     /* Reject huge values before narrowing the bit count. */
     if(xl>16) return -1;
     msd=v[xl-1]; while(msd) { ++msd_bits; msd>>=1; }
@@ -131,16 +131,16 @@ mant_exp_done:
     if(!isfinite(d)) return -1;
     *result=BIG_SIGN(xp)?-d:d; return 0;
 }
-Eterm lb_big_plus(Eterm x,Eterm y,Eterm *r)
+Eterm beam_big_plus(Eterm x,Eterm y,Eterm *r)
 {
     const Eterm *xp=boxed_val(x),*yp=boxed_val(y);
-    assert(lb_is_big(x) && lb_is_big(y) && BIG_SIZE(xp) && BIG_SIZE(yp));
+    assert(beam_is_big(x) && beam_is_big(y) && BIG_SIZE(xp) && BIG_SIZE(yp));
     return B_plus_minus(BIG_V(xp),BIG_SIZE(xp),BIG_SIGN(xp),BIG_V(yp),BIG_SIZE(yp),BIG_SIGN(yp),r);
 }
-Eterm lb_big_minus(Eterm x,Eterm y,Eterm *r)
+Eterm beam_big_minus(Eterm x,Eterm y,Eterm *r)
 {
     const Eterm *xp=boxed_val(x),*yp=boxed_val(y);
-    assert(lb_is_big(x) && lb_is_big(y) && BIG_SIZE(xp) && BIG_SIZE(yp));
+    assert(beam_is_big(x) && beam_is_big(y) && BIG_SIZE(xp) && BIG_SIZE(yp));
     return B_plus_minus(BIG_V(xp),BIG_SIZE(xp),BIG_SIGN(xp),BIG_V(yp),BIG_SIZE(yp),!BIG_SIGN(yp),r);
 }
 /* Adapted native I_mul base case. Independent output is zeroed up front;
@@ -161,24 +161,24 @@ static dsize_t I_mul(const ErtsDigit *x,dsize_t xl,const ErtsDigit *y,dsize_t yl
     while(size>1 && !r[size-1]) --size;
     return size;
 }
-Eterm lb_big_times(Eterm x,Eterm y,Eterm *r)
+Eterm beam_big_times(Eterm x,Eterm y,Eterm *r)
 {
     const Eterm *xp=boxed_val(x),*yp=boxed_val(y);
     dsize_t xl=BIG_SIZE(xp),yl=BIG_SIZE(yp);
-    assert(lb_is_big(x) && lb_is_big(y) && xl && yl);
-    if(xl+yl>LB_BIG_ARITY_MAX+1) return NIL;
+    assert(beam_is_big(x) && beam_is_big(y) && xl && yl);
+    if(xl+yl>BEAM_BIG_ARITY_MAX+1) return NIL;
     return big_norm(r,I_mul(BIG_V(xp),xl,BIG_V(yp),yl,BIG_V(r)),BIG_SIGN(xp)^BIG_SIGN(yp));
 }
 /* Native D_div semantics expressed with indices (no before-allocation
  * pointers). Multi-digit division uses normalized Knuth-D estimates: each
  * quotient digit has at most two estimate corrections and one add-back. */
-int lb_big_div_rem(Eterm left,Eterm right,Eterm *q,Eterm *r,
-                   Eterm *scratch,size_t scratch_words,LbBigDivision *out)
+int beam_big_div_rem(Eterm left,Eterm right,Eterm *q,Eterm *r,
+                   Eterm *scratch,size_t scratch_words,BeamBigDivision *out)
 {
     const Eterm *x=boxed_val(left),*y=boxed_val(right);
     size_t xl=BIG_SIZE(x),yl=BIG_SIZE(y),ql=1,rl=1;
-    assert(lb_is_big(left) && lb_is_big(right) && xl && yl);
-    if(!out || !q || !r || !scratch || xl>LB_BIG_ARITY_MAX || yl>LB_BIG_ARITY_MAX ||
+    assert(beam_is_big(left) && beam_is_big(right) && xl && yl);
+    if(!out || !q || !r || !scratch || xl>BEAM_BIG_ARITY_MAX || yl>BEAM_BIG_ARITY_MAX ||
        scratch_words<xl+yl+1 || (yl==1 && !y[1])) return 0;
     int order=I_comp(BIG_V(x),xl,BIG_V(y),yl);
     if(order<0) {
@@ -264,14 +264,14 @@ static void big_to_twos(Eterm value,size_t count,Eterm *digits)
         else digits[i]=~digit;
     }
 }
-Eterm lb_big_bitwise(Eterm left,Eterm right,unsigned operation,Eterm *scratch,size_t scratch_words)
+Eterm beam_big_bitwise(Eterm left,Eterm right,unsigned operation,Eterm *scratch,size_t scratch_words)
 {
     size_t left_size,right_size,count,required,digits;
     Eterm *a,*b,*result; int negative;
-    if(!lb_is_big(left) || !lb_is_big(right) || !scratch || operation>2) return NIL;
-    left_size=lb_big_size(left); right_size=lb_big_size(right);
+    if(!beam_is_big(left) || !beam_is_big(right) || !scratch || operation>2) return NIL;
+    left_size=beam_big_size(left); right_size=beam_big_size(right);
     count=(left_size>right_size?left_size:right_size)+1;
-    if(!lb_size_mul(count,3,&required) || !lb_size_add(required,2,&required) || scratch_words<required) return NIL;
+    if(!beam_size_mul(count,3,&required) || !beam_size_add(required,2,&required) || scratch_words<required) return NIL;
     a=scratch+1; b=a+count; result=b+count;
     big_to_twos(left,count,a); big_to_twos(right,count,b);
     for(size_t i=0;i<count;++i)
@@ -284,14 +284,14 @@ Eterm lb_big_bitwise(Eterm left,Eterm right,unsigned operation,Eterm *scratch,si
     digits=count; while(digits>1 && result[digits]==0) --digits;
     return big_norm(result,(dsize_t)digits,negative);
 }
-Eterm lb_big_band(Eterm left,Eterm right,Eterm *scratch,size_t scratch_words)
-{ return lb_big_bitwise(left,right,0,scratch,scratch_words); }
-Eterm lb_big_bnot(Eterm value,Eterm *scratch,size_t scratch_words)
+Eterm beam_big_band(Eterm left,Eterm right,Eterm *scratch,size_t scratch_words)
+{ return beam_big_bitwise(left,right,0,scratch,scratch_words); }
+Eterm beam_big_bnot(Eterm value,Eterm *scratch,size_t scratch_words)
 {
     size_t count,required,digits; Eterm *twos,*result; int negative;
-    if(!lb_is_big(value) || !scratch) return NIL;
-    count=lb_big_size(value)+1;
-    if(!lb_size_mul(count,2,&required) || !lb_size_add(required,2,&required) || scratch_words<required) return NIL;
+    if(!beam_is_big(value) || !scratch) return NIL;
+    count=beam_big_size(value)+1;
+    if(!beam_size_mul(count,2,&required) || !beam_size_add(required,2,&required) || scratch_words<required) return NIL;
     twos=scratch+1; result=twos+count;
     big_to_twos(value,count,twos);
     for(size_t i=0;i<count;++i) result[i+1]=~twos[i];
@@ -303,21 +303,21 @@ Eterm lb_big_bnot(Eterm value,Eterm *scratch,size_t scratch_words)
     digits=count; while(digits>1 && result[digits]==0) --digits;
     return big_norm(result,(dsize_t)digits,negative);
 }
-Eterm lb_big_shift(Eterm value,int left,size_t bits,Eterm *output,size_t output_words)
+Eterm beam_big_shift(Eterm value,int left,size_t bits,Eterm *output,size_t output_words)
 {
     const Eterm *source=boxed_val(value); size_t count=BIG_SIZE(source),word_shift,rest,digits;
     const ErtsDigit *input=BIG_V(source); int sign=BIG_SIGN(source);
-    if(!lb_is_big(value) || !count || !output) return NIL;
+    if(!beam_is_big(value) || !count || !output) return NIL;
     if(!bits) return value;
     if(left) {
         word_shift=bits/64; rest=bits%64;
-        if(word_shift>LB_BIG_ARITY_MAX-count) return NIL;
+        if(word_shift>BEAM_BIG_ARITY_MAX-count) return NIL;
         digits=count+word_shift;
         if(rest && (input[count-1]>>(64-rest))) {
-            if(digits==LB_BIG_ARITY_MAX) return NIL;
+            if(digits==BEAM_BIG_ARITY_MAX) return NIL;
             ++digits;
         }
-        if(digits>LB_BIG_ARITY_MAX || output_words<digits+1) return NIL;
+        if(digits>BEAM_BIG_ARITY_MAX || output_words<digits+1) return NIL;
         memset(output+1,0,digits*sizeof(*output));
         for(size_t i=0;i<count;++i) {
             size_t index=word_shift+i;

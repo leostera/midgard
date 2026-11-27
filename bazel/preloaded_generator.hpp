@@ -50,7 +50,7 @@ inline std::string embed_preloaded(std::string_view beam) {
         "/* SPDX-License-Identifier: Apache-2.0\n"
         " * Copyright Ericsson AB 1996-2026. All Rights Reserved.\n"
         " * Compiler-produced BEAM; not an alternate instruction encoding. */\n"
-        "static const unsigned char lb_preloaded_erlang[] = {\n";
+        "static const unsigned char beam_preloaded_erlang[] = {\n";
     for (std::size_t i = 0; i < beam.size(); ++i) {
         result += std::to_string(static_cast<unsigned char>(beam[i]));
         result += ',';

@@ -13,15 +13,15 @@ typedef enum {
     UNIQUE_DEFAULT=0, UNIQUE_POSITIVE=1, UNIQUE_MONOTONIC=2,
     UNIQUE_POSITIVE_MONOTONIC=3
 } UniqueOptions;
-static Eterm next_unique(LbProcess *p,UniqueOptions options);
-static Eterm unique_integer(LbProcess *p,Eterm modifiers)
+static Eterm next_unique(BeamProcess *p,UniqueOptions options);
+static Eterm unique_integer(BeamProcess *p,Eterm modifiers)
 {
-    LbAllocDomain *domain=p->entry_module->space->domain;
+    BeamAllocDomain *domain=p->entry_module->space->domain;
     UniqueOptions options=UNIQUE_DEFAULT; p->last_native_cost=0;
-    if(!lb_work_domain_charge(domain,1)) goto work_failure;
+    if(!beam_work_domain_charge(domain,1)) goto work_failure;
     p->last_native_cost=1;
     while(is_list(modifiers)) {
-        if(!lb_work_domain_charge(domain,1)) goto work_failure;
+        if(!beam_work_domain_charge(domain,1)) goto work_failure;
         ++p->last_native_cost; Eterm option=CAR(list_val(modifiers));
         if(option==am_positive) options=(UniqueOptions)(options|UNIQUE_POSITIVE);
         else if(option==am_monotonic) options=(UniqueOptions)(options|UNIQUE_MONOTONIC);
@@ -31,21 +31,21 @@ static Eterm unique_integer(LbProcess *p,Eterm modifiers)
     if(!is_nil(modifiers)) goto badarg;
     /* The sequence spans the Engine, so its query and publication hold the
      * Engine mutex: Isolates on other workers draw from the same stream. */
-    LbEngine *engine=p->entry_module->space->engine;
-    LbEngineLock lock=lb_engine_lock(engine);
+    BeamEngine *engine=p->entry_module->space->engine;
+    BeamEngineLock lock=beam_engine_lock(engine);
     Eterm result=next_unique(p,options);
-    lb_engine_unlock(engine,lock);
+    beam_engine_unlock(engine,lock);
     return result;
 work_failure:
-    p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
+    p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
 badarg:
-    p->freason=LB_EXC_BADARG; return THE_NON_VALUE;
+    p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
 }
-static Eterm next_unique(LbProcess *p,UniqueOptions options)
+static Eterm next_unique(BeamProcess *p,UniqueOptions options)
 {
-    LbAllocDomain *domain=p->entry_module->space->domain;
-    LbUniqueSequence *sequence=&p->entry_module->space->engine->unique_sequences[!!(options&UNIQUE_MONOTONIC)];
-    if(sequence->exhausted) { p->freason=LB_EXC_SYSTEM_LIMIT; return THE_NON_VALUE; }
+    BeamAllocDomain *domain=p->entry_module->space->domain;
+    BeamUniqueSequence *sequence=&p->entry_module->space->engine->unique_sequences[!!(options&UNIQUE_MONOTONIC)];
+    if(sequence->exhausted) { p->freason=BEAM_EXC_SYSTEM_LIMIT; return THE_NON_VALUE; }
     Eterm result,words[4]; const Uint offset=(Uint)(-MIN_SMALL);
     if(!(options&UNIQUE_POSITIVE) && !sequence->high && sequence->low<offset) {
         result=make_small(MIN_SMALL+(Sint)sequence->low);
@@ -62,13 +62,13 @@ static Eterm next_unique(LbProcess *p,UniqueOptions options)
         else {
             size_t digits=words[3]?3:words[2]?2:1,need,collections=p->collections;
             words[0]=_make_header(digits,POS_BIG_SUBTAG);
-            if(!lb_work_domain_charge(domain,digits+1)) goto work_failure;
+            if(!beam_work_domain_charge(domain,digits+1)) goto work_failure;
             p->last_native_cost+=digits+1;
-            if(!lb_size_add(digits+1,p->heap_reserved,&need)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
-            if(!lb_heap_reserve(p,need,MAX_REG)) {
-                LbAllocStatus cause=lb_alloc_domain_failure(domain);
-                p->status=cause==LB_ALLOC_WORK_LIMIT?LB_PROCESS_WORK_LIMIT:
-                    cause==LB_ALLOC_LIMIT?LB_PROCESS_LIMIT:LB_PROCESS_NO_MEMORY;
+            if(!beam_size_add(digits+1,p->heap_reserved,&need)) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
+            if(!beam_heap_reserve(p,need,MAX_REG)) {
+                BeamAllocStatus cause=beam_alloc_domain_failure(domain);
+                p->status=cause==BEAM_ALLOC_WORK_LIMIT?BEAM_PROCESS_WORK_LIMIT:
+                    cause==BEAM_ALLOC_LIMIT?BEAM_PROCESS_LIMIT:BEAM_PROCESS_NO_MEMORY;
                 return THE_NON_VALUE;
             }
             if(p->collections!=collections) p->last_native_cost+=p->last_gc_cost;
@@ -81,172 +81,172 @@ static Eterm next_unique(LbProcess *p,UniqueOptions options)
     else if(++sequence->low==0) ++sequence->high;
     return result;
 work_failure:
-    p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
+    p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
 }
-Eterm lb_bif_unique_integer_0(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_unique_integer_0(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 { (void)args; (void)instruction; return unique_integer(p,NIL); }
-Eterm lb_bif_unique_integer_1(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_unique_integer_1(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 { (void)instruction; return unique_integer(p,args[0]); }
 
 /* Identity is allocated on first observation, with no moving-heap allocation.
  * The directory is owned by the world/code namespace and keeps its generations
  * after the last process exits. Spawn must obtain identity before publication;
  * no spawn, signal or mailbox capability follows from self/0 alone. */
-LbProcessStatus lb_process_identity(LbProcess *p,Eterm *out)
+BeamProcessStatus beam_process_identity(BeamProcess *p,Eterm *out)
 {
-    if(!p || !out || (p->status!=LB_PROCESS_READY && p->status!=LB_PROCESS_YIELDED)) return LB_PROCESS_INVALID;
+    if(!p || !out || (p->status!=BEAM_PROCESS_READY && p->status!=BEAM_PROCESS_YIELDED)) return BEAM_PROCESS_INVALID;
     p->last_native_cost=1;
-    if(p->identity.owner) { *out=p->identity.id; return LB_PROCESS_READY; }
-    LbCodeSpace *space=p->entry_module->space;
-    LbPidTable *table=space->pids;
+    if(p->identity.owner) { *out=p->identity.id; return BEAM_PROCESS_READY; }
+    BeamCodeSpace *space=p->entry_module->space;
+    BeamPidTable *table=space->pids;
     if(!table) {
-        LbPidStatus status=lb_pid_table_create(space,1024,&table);
-        if(status!=LB_PID_OK) return status==LB_PID_NO_MEMORY?LB_PROCESS_NO_MEMORY:LB_PROCESS_INVALID;
+        BeamPidStatus status=beam_pid_table_create(space,1024,&table);
+        if(status!=BEAM_PID_OK) return status==BEAM_PID_NO_MEMORY?BEAM_PROCESS_NO_MEMORY:BEAM_PROCESS_INVALID;
         p->last_native_cost+=1024/16;
     }
-    LbPidStatus status=lb_pid_insert(table,&p->identity,p);
-    if(status!=LB_PID_OK) {
-        if(!space->pids && lb_pid_table_destroy(table)!=LB_PID_OK) abort();
-        return status==LB_PID_FULL?LB_PROCESS_LIMIT:status==LB_PID_NO_MEMORY?LB_PROCESS_NO_MEMORY:LB_PROCESS_INVALID;
+    BeamPidStatus status=beam_pid_insert(table,&p->identity,p);
+    if(status!=BEAM_PID_OK) {
+        if(!space->pids && beam_pid_table_destroy(table)!=BEAM_PID_OK) abort();
+        return status==BEAM_PID_FULL?BEAM_PROCESS_LIMIT:status==BEAM_PID_NO_MEMORY?BEAM_PROCESS_NO_MEMORY:BEAM_PROCESS_INVALID;
     }
-    space->pids=table; *out=p->identity.id; return LB_PROCESS_READY;
+    space->pids=table; *out=p->identity.id; return BEAM_PROCESS_READY;
 }
 /* A host-created root leads its own group; no host I/O PID is fabricated.
  * Guest children receive the parent's PID-valued setting before publication. */
-LbProcessStatus lb_process_group_leader(LbProcess *p,Eterm *out)
+BeamProcessStatus beam_process_group_leader(BeamProcess *p,Eterm *out)
 {
-    if(!p || !out) return LB_PROCESS_INVALID;
+    if(!p || !out) return BEAM_PROCESS_INVALID;
     if(is_nil(p->group_leader)) {
-        Eterm pid; LbProcessStatus status=lb_process_identity(p,&pid);
-        if(status!=LB_PROCESS_READY) return status;
+        Eterm pid; BeamProcessStatus status=beam_process_identity(p,&pid);
+        if(status!=BEAM_PROCESS_READY) return status;
         p->group_leader=pid;
     }
     assert(is_internal_pid(p->group_leader));
-    *out=p->group_leader; return LB_PROCESS_READY;
+    *out=p->group_leader; return BEAM_PROCESS_READY;
 }
-Eterm lb_bif_group_leader_0(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_group_leader_0(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)args; (void)instruction; p->last_native_cost=1;
-    if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
-    Eterm leader; LbProcessStatus status=lb_process_group_leader(p,&leader);
-    if(status==LB_PROCESS_READY) return leader;
+    if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    Eterm leader; BeamProcessStatus status=beam_process_group_leader(p,&leader);
+    if(status==BEAM_PROCESS_READY) return leader;
     p->status=status; return THE_NON_VALUE;
 }
-Eterm lb_bif_group_leader_2(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_group_leader_2(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction; p->last_native_cost=2;
-    LbCodeSpace *space=p->entry_module->space;
-    if(!lb_work_domain_charge(space->domain,2)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    BeamCodeSpace *space=p->entry_module->space;
+    if(!beam_work_domain_charge(space->domain,2)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     if(!is_pid(args[0]) || !is_pid(args[1])) goto badarg;
-    if(!is_internal_pid(args[0]) || !is_internal_pid(args[1])) { p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE; }
-    LbProcess *target=lb_pid_lookup(space->pids,args[1]);
+    if(!is_internal_pid(args[0]) || !is_internal_pid(args[1])) { p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE; }
+    BeamProcess *target=beam_pid_lookup(space->pids,args[1]);
     if(!target) goto badarg;
     /* The leader itself may already be dead; setting its PID does not retain
      * that process. Only the target must exist at this serialized boundary. */
     target->group_leader=args[0];
-    lb_work_cross_effect(p->work_active,target->work_birth); return am_true;
- badarg: p->freason=LB_EXC_BADARG; return THE_NON_VALUE;
+    beam_work_cross_effect(p->work_active,target->work_birth); return am_true;
+ badarg: p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
 }
 /* bif.c:send_2 delegates to the same local delivery path as the send
  * instruction. Charge invocation before lookup, allocation or publication. */
-Eterm lb_bif_port_info_1(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_port_info_1(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction; p->last_native_cost=1;
-    if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
-    if(!is_port(args[0])) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(!is_port(args[0])) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
     /* This code space owns no host ports; a well-formed port term therefore
      * names a closed port, whose native info query is undefined. */
     return am_undefined;
 }
-Eterm lb_bif_port_info_2(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_port_info_2(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction; p->last_native_cost=1;
-    if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
-    if(!is_port(args[0])) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(!is_port(args[0])) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
     return am_undefined;
 }
-Eterm lb_bif_yield_0(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_yield_0(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)args; (void)instruction; p->last_native_cost=1;
-    if(!lb_work_domain_charge(p->entry_module->space->domain,1)) {
-        p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
+    if(!beam_work_domain_charge(p->entry_module->space->domain,1)) {
+        p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
     }
     p->yield_requested=1; return am_true;
 }
-Eterm lb_bif_send_2(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_send_2(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction; p->last_native_cost=1;
-    if(!lb_work_domain_charge(p->entry_module->space->domain,1)) {
-        p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
+    if(!beam_work_domain_charge(p->entry_module->space->domain,1)) {
+        p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
     }
-    Eterm result=lb_erl_send(p,args[0],args[1]);
+    Eterm result=beam_erl_send(p,args[0],args[1]);
     ++p->last_native_cost; return result;
 }
-Eterm lb_bif_send_3(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_send_3(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
-    (void)instruction; LbAllocDomain *domain=p->entry_module->space->domain;
+    (void)instruction; BeamAllocDomain *domain=p->entry_module->space->domain;
     p->last_native_cost=0;
-    if(!lb_work_domain_charge(domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     ++p->last_native_cost; int no_suspend=0,no_connect=0; Eterm options=args[2];
     while(is_list(options)) {
-        if(!lb_work_domain_charge(domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+        if(!beam_work_domain_charge(domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
         ++p->last_native_cost; Eterm option=CAR(list_val(options));
         if(option==am_nosuspend) no_suspend=1;
         else if(option==am_noconnect) no_connect=1;
-        else { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
+        else { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
         options=CDR(list_val(options));
     }
-    if(!is_nil(options)) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
+    if(!is_nil(options)) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
     Uint validation_cost=p->last_native_cost; Eterm destination=args[0];
     if(is_external_pid(destination)) {
         if(no_connect) return am_noconnect;
-        static const LbCapabilityFailure failure={LB_CAPABILITY_DISTRIBUTION,"erlang","send",3,
+        static const BeamCapabilityFailure failure={BEAM_CAPABILITY_DISTRIBUTION,"erlang","send",3,
             "erlang:send/3 denied: DISTRIBUTION"};
-        Eterm denied=lb_process_deny_capability(p,&failure); (void)denied;
+        Eterm denied=beam_process_deny_capability(p,&failure); (void)denied;
         p->last_native_cost+=validation_cost; return THE_NON_VALUE;
     }
     if(is_port(destination)) {
-        static const LbCapabilityFailure failure={LB_CAPABILITY_HOST_PORT,"erlang","send",3,
+        static const BeamCapabilityFailure failure={BEAM_CAPABILITY_HOST_PORT,"erlang","send",3,
             "erlang:send/3 denied: HOST_PORT"};
-        Eterm denied=lb_process_deny_capability(p,&failure); (void)denied;
+        Eterm denied=beam_process_deny_capability(p,&failure); (void)denied;
         p->last_native_cost+=validation_cost; return THE_NON_VALUE;
     }
-    Eterm result=lb_erl_send(p,destination,args[1]);
+    Eterm result=beam_erl_send(p,destination,args[1]);
     p->last_native_cost+=validation_cost;
     if(is_non_value(result)) return result;
     (void)no_suspend; return am_ok;
 }
 /* Collection is transactional: failure precedes every forwarding write.
  * Domain borrowing keeps all work charged to the requesting invocation. */
-static Eterm collect_process(LbProcess *caller,LbProcess *target,size_t live)
+static Eterm collect_process(BeamProcess *caller,BeamProcess *target,size_t live)
 {
-    if(!lb_process_collect_live(target,0,live)) {
-        LbAllocStatus cause=lb_alloc_domain_failure(caller->entry_module->space->domain);
-        caller->status=cause==LB_ALLOC_WORK_LIMIT?LB_PROCESS_WORK_LIMIT:
-            cause==LB_ALLOC_NO_MEMORY?LB_PROCESS_NO_MEMORY:LB_PROCESS_LIMIT;
+    if(!beam_process_collect_live(target,0,live)) {
+        BeamAllocStatus cause=beam_alloc_domain_failure(caller->entry_module->space->domain);
+        caller->status=cause==BEAM_ALLOC_WORK_LIMIT?BEAM_PROCESS_WORK_LIMIT:
+            cause==BEAM_ALLOC_NO_MEMORY?BEAM_PROCESS_NO_MEMORY:BEAM_PROCESS_LIMIT;
         return THE_NON_VALUE;
     }
     caller->last_native_cost+=target->last_gc_cost;
-    if(caller!=target) lb_work_cross_effect(caller->work_active,target->work_birth);
+    if(caller!=target) beam_work_cross_effect(caller->work_active,target->work_birth);
     return am_true;
 }
-Eterm lb_bif_garbage_collect_0(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_garbage_collect_0(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)args; (void)instruction; p->last_native_cost=1;
-    if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     return collect_process(p,p,0);
 }
-Eterm lb_bif_garbage_collect_1(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_garbage_collect_1(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction; p->last_native_cost=1;
-    LbCodeSpace *space=p->entry_module->space;
-    if(!lb_work_domain_charge(space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    BeamCodeSpace *space=p->entry_module->space;
+    if(!beam_work_domain_charge(space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     if(!is_internal_pid(args[0])) {
-        if(is_pid(args[0])) p->status=LB_PROCESS_REFUSED;
-        else p->freason=LB_EXC_BADARG;
+        if(is_pid(args[0])) p->status=BEAM_PROCESS_REFUSED;
+        else p->freason=BEAM_EXC_BADARG;
         return THE_NON_VALUE;
     }
-    LbProcess *target=lb_pid_lookup(space->pids,args[0]);
+    BeamProcess *target=beam_pid_lookup(space->pids,args[0]);
     if(!target) return am_false;
     /* The shared worker and Engine serialization leave every other process at
      * a saved dispatch boundary. Preserve its whole initialized X bank: the
@@ -254,15 +254,15 @@ Eterm lb_bif_garbage_collect_1(LbProcess *p,Eterm *args,const BeamInstr *instruc
     assert(target==p || !target->running);
     return collect_process(p,target,target==p?1:MAX_REG);
 }
-static Eterm ascii_list(LbProcess *p,const char *text,size_t length)
+static Eterm ascii_list(BeamProcess *p,const char *text,size_t length)
 {
     size_t words,need,collections=p->collections;
-    if(!lb_size_mul(length,2,&words) || !lb_size_add(words,p->heap_reserved,&need)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
-    if(!lb_work_domain_charge(p->entry_module->space->domain,(Uint)length)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(!beam_size_mul(length,2,&words) || !beam_size_add(words,p->heap_reserved,&need)) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(p->entry_module->space->domain,(Uint)length)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     p->last_native_cost+=(Uint)length;
-    if(!lb_heap_reserve(p,need,MAX_REG)) {
-        LbAllocStatus cause=lb_alloc_domain_failure(p->entry_module->space->domain);
-        p->status=cause==LB_ALLOC_WORK_LIMIT?LB_PROCESS_WORK_LIMIT:cause==LB_ALLOC_NO_MEMORY?LB_PROCESS_NO_MEMORY:LB_PROCESS_LIMIT;
+    if(!beam_heap_reserve(p,need,MAX_REG)) {
+        BeamAllocStatus cause=beam_alloc_domain_failure(p->entry_module->space->domain);
+        p->status=cause==BEAM_ALLOC_WORK_LIMIT?BEAM_PROCESS_WORK_LIMIT:cause==BEAM_ALLOC_NO_MEMORY?BEAM_PROCESS_NO_MEMORY:BEAM_PROCESS_LIMIT;
         return THE_NON_VALUE;
     }
     if(p->collections!=collections) p->last_native_cost+=p->last_gc_cost;
@@ -273,19 +273,19 @@ static Eterm ascii_list(LbProcess *p,const char *text,size_t length)
     }
     return list;
 }
-static int ascii_string(LbProcess *p,Eterm value,char *text,size_t capacity,size_t *length)
+static int ascii_string(BeamProcess *p,Eterm value,char *text,size_t capacity,size_t *length)
 {
     size_t n=0; Eterm tail=value;
     while(is_list(tail)) {
-        if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return 0; }
+        if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return 0; }
         ++p->last_native_cost;
         Eterm head=CAR(list_val(tail));
         if(!is_small(head) || signed_val(head)<0 || signed_val(head)>127 || n==capacity) {
-            p->freason=LB_EXC_BADARG; return 0;
+            p->freason=BEAM_EXC_BADARG; return 0;
         }
         text[n++]=(char)signed_val(head); tail=CDR(list_val(tail));
     }
-    if(!is_nil(tail)) { p->freason=LB_EXC_BADARG; return 0; }
+    if(!is_nil(tail)) { p->freason=BEAM_EXC_BADARG; return 0; }
     *length=n; return 1;
 }
 static int decimal_component(const char *text,size_t length,size_t *offset,char separator,Uint maximum,Uint *value)
@@ -299,21 +299,21 @@ static int decimal_component(const char *text,size_t length,size_t *offset,char 
     if(!digits || i>=length || text[i]!=separator) return 0;
     *offset=i+1; *value=n; return 1;
 }
-Eterm lb_bif_pid_to_list_1(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_pid_to_list_1(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction; p->last_native_cost=1;
-    if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
-    if(!is_pid(args[0])) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
-    if(!is_internal_pid(args[0])) { p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(!is_pid(args[0])) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
+    if(!is_internal_pid(args[0])) { p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE; }
     Uint number,serial;
-    if(!lb_pid_components(p->entry_module->space->pids,args[0],&number,&serial)) {
-        p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE;
+    if(!beam_pid_components(p->entry_module->space->pids,args[0],&number,&serial)) {
+        p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE;
     }
     char text[64]; int length=snprintf(text,sizeof(text),"<0.%u.%u>",(unsigned)number,(unsigned)serial);
-    if(length<=0 || (size_t)length>=sizeof(text)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
+    if(length<=0 || (size_t)length>=sizeof(text)) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
     return ascii_list(p,text,(size_t)length);
 }
-Eterm lb_bif_list_to_pid_1(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_list_to_pid_1(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction; p->last_native_cost=0;
     char text[64]; size_t length=0,offset=0; Uint number,serial; Eterm result;
@@ -322,23 +322,23 @@ Eterm lb_bif_list_to_pid_1(LbProcess *p,Eterm *args,const BeamInstr *instruction
     offset=3;
     if(!decimal_component(text,length,&offset,'.',(UINT64_C(1)<<28)-1,&number) ||
        !decimal_component(text,length,&offset,'>',UINT32_MAX,&serial) || offset!=length) goto badarg;
-    if(!lb_pid_from_components(p->entry_module->space->pids,number,serial,&result)) {
-        p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE;
+    if(!beam_pid_from_components(p->entry_module->space->pids,number,serial,&result)) {
+        p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE;
     }
     return result;
-badarg: p->freason=LB_EXC_BADARG; return THE_NON_VALUE;
+badarg: p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
 }
-Eterm lb_bif_ref_to_list_1(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_ref_to_list_1(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction; p->last_native_cost=1;
-    if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
-    const LbOrdinaryRef *ref=lb_reference(args[0]);
-    if(!ref) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    const BeamOrdinaryRef *ref=beam_reference(args[0]);
+    if(!ref) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
     char text[64]; int length=snprintf(text,sizeof(text),"#Ref<%u.%u.%u>",ref->num[2],ref->num[1],ref->num[0]);
-    if(length<=0 || (size_t)length>=sizeof(text)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
+    if(length<=0 || (size_t)length>=sizeof(text)) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
     return ascii_list(p,text,(size_t)length);
 }
-Eterm lb_bif_list_to_ref_1(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_list_to_ref_1(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction; p->last_native_cost=0;
     char text[64]; size_t length=0,offset=0; Uint first,second,third;
@@ -349,30 +349,30 @@ Eterm lb_bif_list_to_ref_1(LbProcess *p,Eterm *args,const BeamInstr *instruction
        !decimal_component(text,length,&offset,'.',UINT32_MAX,&second) ||
        !decimal_component(text,length,&offset,'>',UINT32_MAX,&third) || offset!=length) goto badarg;
     size_t need;
-    if(!lb_size_add(LB_REF_WORDS,p->heap_reserved,&need)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
-    if(!lb_work_domain_charge(p->entry_module->space->domain,LB_REF_WORDS)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
-    p->last_native_cost+=LB_REF_WORDS;
-    if(!lb_heap_reserve(p,need,MAX_REG)) {
-        LbAllocStatus cause=lb_alloc_domain_failure(p->entry_module->space->domain);
-        p->status=cause==LB_ALLOC_WORK_LIMIT?LB_PROCESS_WORK_LIMIT:cause==LB_ALLOC_NO_MEMORY?LB_PROCESS_NO_MEMORY:LB_PROCESS_LIMIT;
+    if(!beam_size_add(BEAM_REF_WORDS,p->heap_reserved,&need)) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(p->entry_module->space->domain,BEAM_REF_WORDS)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    p->last_native_cost+=BEAM_REF_WORDS;
+    if(!beam_heap_reserve(p,need,MAX_REG)) {
+        BeamAllocStatus cause=beam_alloc_domain_failure(p->entry_module->space->domain);
+        p->status=cause==BEAM_ALLOC_WORK_LIMIT?BEAM_PROCESS_WORK_LIMIT:cause==BEAM_ALLOC_NO_MEMORY?BEAM_PROCESS_NO_MEMORY:BEAM_PROCESS_LIMIT;
         return THE_NON_VALUE;
     }
-    Eterm result=lb_reference_from_numbers(p->htop,(uint32_t)first,(uint32_t)second,(uint32_t)third);
-    p->htop+=LB_REF_WORDS; return result;
-badarg: p->freason=LB_EXC_BADARG; return THE_NON_VALUE;
+    Eterm result=beam_reference_from_numbers(p->htop,(uint32_t)first,(uint32_t)second,(uint32_t)third);
+    p->htop+=BEAM_REF_WORDS; return result;
+badarg: p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
 }
-Eterm lb_bif_port_to_list_1(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_port_to_list_1(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction; p->last_native_cost=1;
-    if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
-    if(!is_port(args[0])) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
-    if(!is_internal_port(args[0])) { p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(!is_port(args[0])) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
+    if(!is_internal_port(args[0])) { p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE; }
     char text[64]; unsigned long long number=(unsigned long long)(args[0]>>_TAG_IMMED1_SIZE);
     int length=snprintf(text,sizeof(text),"#Port<0.%llu>",number);
-    if(length<=0 || (size_t)length>=sizeof(text)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
+    if(length<=0 || (size_t)length>=sizeof(text)) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
     return ascii_list(p,text,(size_t)length);
 }
-Eterm lb_bif_list_to_port_1(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_list_to_port_1(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction; p->last_native_cost=0;
     char text[64]; size_t length=0,offset=0; Uint channel,number;
@@ -381,27 +381,27 @@ Eterm lb_bif_list_to_port_1(LbProcess *p,Eterm *args,const BeamInstr *instructio
     offset=6;
     if(!decimal_component(text,length,&offset,'.',UINT32_MAX,&channel) ||
        !decimal_component(text,length,&offset,'>',UINT64_MAX>>_TAG_IMMED1_SIZE,&number) || offset!=length) goto badarg;
-    if(channel) { p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE; }
+    if(channel) { p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE; }
     return (number<<_TAG_IMMED1_SIZE)|_TAG_IMMED1_PORT;
-badarg: p->freason=LB_EXC_BADARG; return THE_NON_VALUE;
+badarg: p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
 }
-Eterm lb_bif_self_0(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_self_0(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)args; (void)instruction;
     Eterm result;
-    LbProcessStatus status=lb_process_identity(p,&result);
-    if(status==LB_PROCESS_READY) return result;
+    BeamProcessStatus status=beam_process_identity(p,&result);
+    if(status==BEAM_PROCESS_READY) return result;
     p->status=status; return THE_NON_VALUE;
 }
 /* Ordinary local process monitor: validate before effects, stage the ref and
  * either a pair of monitor halves or an owned immediate noproc notification.
  * The reference counter and heap top commit only after fallible work ends. */
-static Eterm monitor_process(LbProcess *p,Eterm type,Eterm target,Eterm tag)
+static Eterm monitor_process(BeamProcess *p,Eterm type,Eterm target,Eterm tag)
 {
-    LbCodeSpace *space=p->entry_module->space;
-    LbAllocDomain *domain=space->domain; Eterm name=NIL;
+    BeamCodeSpace *space=p->entry_module->space;
+    BeamAllocDomain *domain=space->domain; Eterm name=NIL;
     p->last_native_cost=1;
-    if(!lb_work_domain_charge(domain,1)) goto work;
+    if(!beam_work_domain_charge(domain,1)) goto work;
     if(type!=am_process) {
         if(type==am_port) {
             if(is_atom(target) || (target&_TAG_IMMED1_MASK)==_TAG_IMMED1_PORT ||
@@ -423,109 +423,109 @@ static Eterm monitor_process(LbProcess *p,Eterm type,Eterm target,Eterm tag)
     if(is_atom(target)) name=target;
     else if(!is_internal_pid(target)) { if(is_pid(target)) goto refused; goto badarg; }
     if(!p->world || !p->running) goto refused;
-    LbProcess *other=is_atom(name)?lb_registry_lookup(space,name,&p->last_native_cost):lb_pid_lookup(space->pids,target);
-    if(lb_alloc_domain_failure(domain)==LB_ALLOC_WORK_LIMIT) goto work;
-    if(p->entry_module->space->reference_counter==UINT64_MAX) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
+    BeamProcess *other=is_atom(name)?beam_registry_lookup(space,name,&p->last_native_cost):beam_pid_lookup(space->pids,target);
+    if(beam_alloc_domain_failure(domain)==BEAM_ALLOC_WORK_LIMIT) goto work;
+    if(p->entry_module->space->reference_counter==UINT64_MAX) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
     size_t need,before=p->collections;
-    if(!lb_size_add(LB_REF_WORDS,p->heap_reserved,&need)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
-    if(!lb_work_domain_charge(domain,LB_REF_WORDS)) goto work;
-    p->last_native_cost+=LB_REF_WORDS;
-    if(!lb_heap_reserve(p,need,2)) goto memory;
+    if(!beam_size_add(BEAM_REF_WORDS,p->heap_reserved,&need)) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(domain,BEAM_REF_WORDS)) goto work;
+    p->last_native_cost+=BEAM_REF_WORDS;
+    if(!beam_heap_reserve(p,need,2)) goto memory;
     if(p->collections!=before) p->last_native_cost+=p->last_gc_cost;
-    Eterm ref=lb_reference_write(p->htop,p->entry_module->space->reference_counter);
+    Eterm ref=beam_reference_write(p->htop,p->entry_module->space->reference_counter);
     if(other && other!=p) {
-        if(!lb_work_domain_charge(domain,2)) goto work;
+        if(!beam_work_domain_charge(domain,2)) goto work;
         Uint prior=p->last_native_cost; Eterm pid;
-        LbProcessStatus status=lb_process_identity(p,&pid); p->last_native_cost+=prior+2;
-        if(status!=LB_PROCESS_READY) { if(status==LB_PROCESS_NO_MEMORY) goto memory; p->status=status; return THE_NON_VALUE; }
-        LbMonitor *monitor;
-        if(lb_monitor_prepare(p,ref,&monitor)!=LB_PROCESS_READY) goto memory;
+        BeamProcessStatus status=beam_process_identity(p,&pid); p->last_native_cost+=prior+2;
+        if(status!=BEAM_PROCESS_READY) { if(status==BEAM_PROCESS_NO_MEMORY) goto memory; p->status=status; return THE_NON_VALUE; }
+        BeamMonitor *monitor;
+        if(beam_monitor_prepare(p,ref,&monitor)!=BEAM_PROCESS_READY) goto memory;
         monitor->target_name=name; monitor->down_tag=tag;
-        lb_monitor_publish(monitor,other);
+        beam_monitor_publish(monitor,other);
     } else if(!other) {
         Eterm named[3]={make_arityval(2),name,space->node_name};
         Eterm object=is_atom(name)?make_boxed(named):target;
         Eterm tuple[6]={make_arityval(5),tag,ref,am_process,object,am_noproc};
-        LbMessage *message; Uint cost=0;
-        LbProcessStatus status=lb_message_create(space,make_boxed(tuple),&message,&cost); p->last_native_cost+=cost;
-        if(status!=LB_PROCESS_READY) { if(status==LB_PROCESS_NO_MEMORY) goto memory; p->status=status; return THE_NON_VALUE; }
-        if(!lb_work_domain_charge(domain,1)) { lb_message_destroy(message); goto work; }
+        BeamMessage *message; Uint cost=0;
+        BeamProcessStatus status=beam_message_create(space,make_boxed(tuple),&message,&cost); p->last_native_cost+=cost;
+        if(status!=BEAM_PROCESS_READY) { if(status==BEAM_PROCESS_NO_MEMORY) goto memory; p->status=status; return THE_NON_VALUE; }
+        if(!beam_work_domain_charge(domain,1)) { beam_message_destroy(message); goto work; }
         ++p->last_native_cost;
-        status=lb_message_deliver(p,message);
-        if(status!=LB_PROCESS_READY) { lb_message_destroy(message); p->status=status; return THE_NON_VALUE; }
+        status=beam_message_deliver(p,message);
+        if(status!=BEAM_PROCESS_READY) { beam_message_destroy(message); p->status=status; return THE_NON_VALUE; }
     }
-    p->htop+=LB_REF_WORDS; ++p->entry_module->space->reference_counter; return ref;
-badarg: p->freason=LB_EXC_BADARG; return THE_NON_VALUE;
-refused: p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE;
-work: p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
+    p->htop+=BEAM_REF_WORDS; ++p->entry_module->space->reference_counter; return ref;
+badarg: p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
+refused: p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE;
+work: p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
 memory: {
-    LbAllocStatus cause=lb_alloc_domain_failure(domain);
-    p->status=cause==LB_ALLOC_WORK_LIMIT?LB_PROCESS_WORK_LIMIT:
-        (cause==LB_ALLOC_LIMIT || cause==LB_ALLOC_OK)?LB_PROCESS_LIMIT:LB_PROCESS_NO_MEMORY;
+    BeamAllocStatus cause=beam_alloc_domain_failure(domain);
+    p->status=cause==BEAM_ALLOC_WORK_LIMIT?BEAM_PROCESS_WORK_LIMIT:
+        (cause==BEAM_ALLOC_LIMIT || cause==BEAM_ALLOC_OK)?BEAM_PROCESS_LIMIT:BEAM_PROCESS_NO_MEMORY;
     return THE_NON_VALUE;
 }
 }
-Eterm lb_bif_monitor_2(LbProcess *p,Eterm *args,const BeamInstr *pc)
+Eterm beam_bif_monitor_2(BeamProcess *p,Eterm *args,const BeamInstr *pc)
 {
     (void)pc;
-    if(args!=p->reg) { p->status=LB_PROCESS_INVALID; return THE_NON_VALUE; }
+    if(args!=p->reg) { p->status=BEAM_PROCESS_INVALID; return THE_NON_VALUE; }
     return monitor_process(p,args[0],args[1],am_DOWN);
 }
-Eterm lb_bif_monitor_3(LbProcess *p,Eterm *args,const BeamInstr *pc)
+Eterm beam_bif_monitor_3(BeamProcess *p,Eterm *args,const BeamInstr *pc)
 {
     (void)pc;
-    if(args!=p->reg) { p->status=LB_PROCESS_INVALID; return THE_NON_VALUE; }
+    if(args!=p->reg) { p->status=BEAM_PROCESS_INVALID; return THE_NON_VALUE; }
     Eterm options=args[2],tag=am_DOWN; size_t count=0;
     while(is_list(options)) {
-        if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
-        if(++count>64) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
+        if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+        if(++count>64) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
         Eterm option=CAR(list_val(options)); options=CDR(list_val(options));
-        if(!is_tuple(option)) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
+        if(!is_tuple(option)) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
         Eterm *tuple=tuple_val(option);
-        if(arityval(tuple[0])!=2 || tuple[1]!=am_tag || !is_atom(tuple[2])) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
+        if(arityval(tuple[0])!=2 || tuple[1]!=am_tag || !is_atom(tuple[2])) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
         tag=tuple[2];
     }
-    if(!is_nil(options)) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
+    if(!is_nil(options)) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
     return monitor_process(p,args[0],args[1],tag);
 }
-Eterm lb_bif_demonitor_1(LbProcess *p,Eterm *args,const BeamInstr *pc)
+Eterm beam_bif_demonitor_1(BeamProcess *p,Eterm *args,const BeamInstr *pc)
 {
     (void)pc; p->last_native_cost=1;
-    if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
-    if(!lb_reference(args[0])) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
-    lb_monitor_demonitor(p,args[0],0);
-    return p->status==LB_PROCESS_WORK_LIMIT?THE_NON_VALUE:am_true;
+    if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(!beam_reference(args[0])) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
+    beam_monitor_demonitor(p,args[0],0);
+    return p->status==BEAM_PROCESS_WORK_LIMIT?THE_NON_VALUE:am_true;
 }
-Eterm lb_bif_spawn_2(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_spawn_2(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
-    (void)instruction; LbAllocDomain *domain=p->entry_module->space->domain;
+    (void)instruction; BeamAllocDomain *domain=p->entry_module->space->domain;
     p->last_native_cost=0;
-    if(!lb_work_domain_charge(domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     ++p->last_native_cost;
     if(!is_atom(args[0])) goto badarg;
-    const LbFun *fun=lb_fun(args[1]); LbSpawnMfa mfa={0}; int is_fun=0;
+    const BeamFun *fun=beam_fun(args[1]); BeamSpawnMfa mfa={0}; int is_fun=0;
     if(fun) {
-        if(lb_fun_arity(fun)!=0) goto badarg;
+        if(beam_fun_arity(fun)!=0) goto badarg;
         is_fun=1;
     } else if(is_tuple(args[1])) {
         Eterm *tuple=tuple_val(args[1]);
         if(arityval(tuple[0])!=2 || !is_atom(tuple[1]) || !is_atom(tuple[2])) goto badarg;
-        mfa=(LbSpawnMfa){tuple[1],tuple[2],NIL,0};
+        mfa=(BeamSpawnMfa){tuple[1],tuple[2],NIL,0};
     } else goto badarg;
     if(args[0]!=p->entry_module->space->node_name) {
-        static const LbCapabilityFailure failure={LB_CAPABILITY_DISTRIBUTION,"erlang","spawn",2,
+        static const BeamCapabilityFailure failure={BEAM_CAPABILITY_DISTRIBUTION,"erlang","spawn",2,
             "erlang:spawn/2 denied: DISTRIBUTION"};
         uint64_t validation_cost=p->last_native_cost;
-        Eterm denied=lb_process_deny_capability(p,&failure); (void)denied;
+        Eterm denied=beam_process_deny_capability(p,&failure); (void)denied;
         p->last_native_cost+=validation_cost; return THE_NON_VALUE;
     }
-    if(!p->world || !p->running) { p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE; }
-    Eterm pid; LbProcessStatus status=is_fun?lb_task_spawn_fun_locked(p->world,p,args[1],&pid):
-        lb_task_spawn_mfa_locked(p->world,p,&mfa,&pid);
-    if(status==LB_PROCESS_READY) return pid;
-    p->status=status==LB_PROCESS_INVALID?LB_PROCESS_REFUSED:status; return THE_NON_VALUE;
+    if(!p->world || !p->running) { p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE; }
+    Eterm pid; BeamProcessStatus status=is_fun?beam_task_spawn_fun_locked(p->world,p,args[1],&pid):
+        beam_task_spawn_mfa_locked(p->world,p,&mfa,&pid);
+    if(status==BEAM_PROCESS_READY) return pid;
+    p->status=status==BEAM_PROCESS_INVALID?BEAM_PROCESS_REFUSED:status; return THE_NON_VALUE;
 badarg:
-    p->freason=LB_EXC_BADARG; return THE_NON_VALUE;
+    p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
 }
 
 /* Native spawn_3/erl_create_process boundary: atoms and a proper argument
@@ -533,17 +533,17 @@ badarg:
  * for local fun/0 only; other valid MFAs/apply shapes refuse infrastructure
  * admission rather than pretending to be badarg or silently changing spawn/1
  * (which remains an Erlang wrapper, not a native BIF identity). */
-static int spawn_mfa_input(LbProcess *,Eterm *,LbSpawnMfa *);
-Eterm lb_bif_hibernate_0(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+static int spawn_mfa_input(BeamProcess *,Eterm *,BeamSpawnMfa *);
+Eterm beam_bif_hibernate_0(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
-    (void)args; (void)instruction; LbAllocDomain *domain=p->entry_module->space->domain;
+    (void)args; (void)instruction; BeamAllocDomain *domain=p->entry_module->space->domain;
     p->last_native_cost=1;
-    if(!lb_work_domain_charge(domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     size_t collections=p->collections;
-    if(!lb_process_collect_live(p,0,MAX_REG)) {
-        LbAllocStatus cause=lb_alloc_domain_failure(domain);
-        p->status=cause==LB_ALLOC_WORK_LIMIT?LB_PROCESS_WORK_LIMIT:
-            cause==LB_ALLOC_LIMIT?LB_PROCESS_LIMIT:LB_PROCESS_NO_MEMORY;
+    if(!beam_process_collect_live(p,0,MAX_REG)) {
+        BeamAllocStatus cause=beam_alloc_domain_failure(domain);
+        p->status=cause==BEAM_ALLOC_WORK_LIMIT?BEAM_PROCESS_WORK_LIMIT:
+            cause==BEAM_ALLOC_LIMIT?BEAM_PROCESS_LIMIT:BEAM_PROCESS_NO_MEMORY;
         return THE_NON_VALUE;
     }
     if(p->collections!=collections) p->last_native_cost+=p->last_gc_cost;
@@ -554,285 +554,285 @@ Eterm lb_bif_hibernate_0(LbProcess *p,Eterm *args,const BeamInstr *instruction)
     p->flags&=~(F_INSLPQUEUE|F_TIMO); p->yield_requested=1;
     return am_ok;
 }
-Eterm lb_bif_hibernate_3(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_hibernate_3(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
-    (void)instruction; LbAllocDomain *domain=p->entry_module->space->domain;
+    (void)instruction; BeamAllocDomain *domain=p->entry_module->space->domain;
     p->last_native_cost=0;
-    if(!lb_work_domain_charge(domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     ++p->last_native_cost;
     if(!is_atom(args[0]) || !is_atom(args[1])) goto badarg;
     Eterm restart_args[MAX_ARG],tail=args[2]; size_t arity=0;
     while(is_list(tail)) {
-        if(!lb_work_domain_charge(domain,2)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+        if(!beam_work_domain_charge(domain,2)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
         p->last_native_cost+=2;
-        if(arity==MAX_ARG) { p->freason=LB_EXC_SYSTEM_LIMIT; return THE_NON_VALUE; }
+        if(arity==MAX_ARG) { p->freason=BEAM_EXC_SYSTEM_LIMIT; return THE_NON_VALUE; }
         Eterm *cell=list_val(tail); restart_args[arity++]=cell[0]; tail=cell[1];
     }
     if(!is_nil(tail)) goto badarg;
-    Export *entry=lb_export_find(p->entry_module->space,args[0],args[1],(unsigned)arity);
-    if(!entry || !entry->owner || !entry->dispatch.addresses[0]) { p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE; }
+    Export *entry=beam_export_find(p->entry_module->space,args[0],args[1],(unsigned)arity);
+    if(!entry || !entry->owner || !entry->dispatch.addresses[0]) { p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE; }
 
     Eterm saved_regs[MAX_REG]; memcpy(saved_regs,p->reg,sizeof(saved_regs));
-    const BeamInstr *saved_pc=p->i; const LbMFA *saved_current=p->current;
+    const BeamInstr *saved_pc=p->i; const BeamMFA *saved_current=p->current;
     Eterm *saved_stack=p->stop; Eterm saved_return=*saved_stack;
     Uint saved_arity=p->arity; size_t saved_reservation=p->heap_reserved;
     for(size_t i=0;i<MAX_REG;++i) p->reg[i]=i<arity?restart_args[i]:NIL;
     p->i=entry->dispatch.addresses[0]; p->current=&entry->info.mfa;
     p->arity=(Uint)arity; p->heap_reserved=0; p->stop=p->hend-1;
-    *p->stop=(Eterm)lb_host_return;
+    *p->stop=(Eterm)beam_host_return;
     size_t collections=p->collections;
-    if(!lb_process_collect_live(p,0,MAX_REG)) {
+    if(!beam_process_collect_live(p,0,MAX_REG)) {
         memcpy(p->reg,saved_regs,sizeof(saved_regs)); p->i=saved_pc; p->current=saved_current;
         p->arity=saved_arity; p->heap_reserved=saved_reservation; p->stop=saved_stack; *saved_stack=saved_return;
-        LbAllocStatus cause=lb_alloc_domain_failure(domain);
-        p->status=cause==LB_ALLOC_WORK_LIMIT?LB_PROCESS_WORK_LIMIT:
-            cause==LB_ALLOC_LIMIT?LB_PROCESS_LIMIT:LB_PROCESS_NO_MEMORY;
+        BeamAllocStatus cause=beam_alloc_domain_failure(domain);
+        p->status=cause==BEAM_ALLOC_WORK_LIMIT?BEAM_PROCESS_WORK_LIMIT:
+            cause==BEAM_ALLOC_LIMIT?BEAM_PROCESS_LIMIT:BEAM_PROCESS_NO_MEMORY;
         return THE_NON_VALUE;
     }
     if(p->collections!=collections) p->last_native_cost+=p->last_gc_cost;
     p->hibernating=p->messages.first==NULL; p->waiting=p->hibernating;
     p->flags&=~(F_INSLPQUEUE|F_TIMO);
-    p->status=LB_PROCESS_YIELDED; return THE_NON_VALUE;
+    p->status=BEAM_PROCESS_YIELDED; return THE_NON_VALUE;
 badarg:
-    p->freason=LB_EXC_BADARG; return THE_NON_VALUE;
+    p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
 }
-Eterm lb_bif_spawn_monitor_4(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_spawn_monitor_4(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction;
-    if(!is_atom(args[0])) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
-    LbSpawnMfa start; if(!spawn_mfa_input(p,args+1,&start)) return THE_NON_VALUE;
+    if(!is_atom(args[0])) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
+    BeamSpawnMfa start; if(!spawn_mfa_input(p,args+1,&start)) return THE_NON_VALUE;
     if(args[0]!=p->entry_module->space->node_name) {
-        static const LbCapabilityFailure failure={LB_CAPABILITY_DISTRIBUTION,"erlang","spawn_monitor",4,
+        static const BeamCapabilityFailure failure={BEAM_CAPABILITY_DISTRIBUTION,"erlang","spawn_monitor",4,
             "erlang:spawn_monitor/4 denied: DISTRIBUTION"};
         uint64_t validation_cost=p->last_native_cost;
-        Eterm denied=lb_process_deny_capability(p,&failure); (void)denied;
+        Eterm denied=beam_process_deny_capability(p,&failure); (void)denied;
         p->last_native_cost+=validation_cost; return THE_NON_VALUE;
     }
-    if(p->entry_module->space->reference_counter==UINT64_MAX) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
+    if(p->entry_module->space->reference_counter==UINT64_MAX) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
     size_t need,before=p->collections;
-    if(!lb_size_add(LB_REF_WORDS+3,p->heap_reserved,&need)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
-    if(!lb_heap_reserve(p,need,MAX_REG)) {
-        LbAllocStatus cause=lb_alloc_domain_failure(p->entry_module->space->domain);
-        p->status=cause==LB_ALLOC_WORK_LIMIT?LB_PROCESS_WORK_LIMIT:
-            cause==LB_ALLOC_NO_MEMORY?LB_PROCESS_NO_MEMORY:LB_PROCESS_LIMIT;
+    if(!beam_size_add(BEAM_REF_WORDS+3,p->heap_reserved,&need)) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
+    if(!beam_heap_reserve(p,need,MAX_REG)) {
+        BeamAllocStatus cause=beam_alloc_domain_failure(p->entry_module->space->domain);
+        p->status=cause==BEAM_ALLOC_WORK_LIMIT?BEAM_PROCESS_WORK_LIMIT:
+            cause==BEAM_ALLOC_NO_MEMORY?BEAM_PROCESS_NO_MEMORY:BEAM_PROCESS_LIMIT;
         return THE_NON_VALUE;
     }
     if(p->collections!=before) p->last_native_cost+=p->last_gc_cost;
-    Eterm parent_pid; LbProcessStatus status=lb_process_identity(p,&parent_pid);
-    if(status!=LB_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
-    Eterm ref=lb_reference_write(p->htop,p->entry_module->space->reference_counter); p->htop+=LB_REF_WORDS;
-    Eterm *uncommitted_heap=p->htop-LB_REF_WORDS;
-    LbMonitor *monitor; status=lb_monitor_prepare(p,ref,&monitor);
-    if(status!=LB_PROCESS_READY) { p->htop=uncommitted_heap; p->status=status; return THE_NON_VALUE; }
+    Eterm parent_pid; BeamProcessStatus status=beam_process_identity(p,&parent_pid);
+    if(status!=BEAM_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
+    Eterm ref=beam_reference_write(p->htop,p->entry_module->space->reference_counter); p->htop+=BEAM_REF_WORDS;
+    Eterm *uncommitted_heap=p->htop-BEAM_REF_WORDS;
+    BeamMonitor *monitor; status=beam_monitor_prepare(p,ref,&monitor);
+    if(status!=BEAM_PROCESS_READY) { p->htop=uncommitted_heap; p->status=status; return THE_NON_VALUE; }
     start.arguments=args[3]; Eterm pid;
-    status=lb_task_spawn_mfa_monitored_locked(p->world,p,&start,monitor,&pid);
-    if(status!=LB_PROCESS_READY) {
-        lb_monitor_discard(monitor); p->htop=uncommitted_heap;
-        p->status=status==LB_PROCESS_INVALID?LB_PROCESS_REFUSED:status; return THE_NON_VALUE;
+    status=beam_task_spawn_mfa_monitored_locked(p->world,p,&start,monitor,&pid);
+    if(status!=BEAM_PROCESS_READY) {
+        beam_monitor_discard(monitor); p->htop=uncommitted_heap;
+        p->status=status==BEAM_PROCESS_INVALID?BEAM_PROCESS_REFUSED:status; return THE_NON_VALUE;
     }
     ++p->entry_module->space->reference_counter;
     Eterm result=TUPLE2(p->htop,pid,ref); p->htop+=3; return result;
 }
-Eterm lb_bif_spawn_monitor_2(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_spawn_monitor_2(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
-    (void)instruction; LbAllocDomain *domain=p->entry_module->space->domain;
+    (void)instruction; BeamAllocDomain *domain=p->entry_module->space->domain;
     p->last_native_cost=0;
-    if(!lb_work_domain_charge(domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     ++p->last_native_cost;
     if(!is_atom(args[0])) goto badarg;
-    const LbFun *fun=lb_fun(args[1]); LbSpawnMfa mfa={0}; int is_fun=0;
-    if(fun) { if(lb_fun_arity(fun)!=0) goto badarg; is_fun=1; }
+    const BeamFun *fun=beam_fun(args[1]); BeamSpawnMfa mfa={0}; int is_fun=0;
+    if(fun) { if(beam_fun_arity(fun)!=0) goto badarg; is_fun=1; }
     else if(is_tuple(args[1])) {
         Eterm *tuple=tuple_val(args[1]);
         if(arityval(tuple[0])!=2 || !is_atom(tuple[1]) || !is_atom(tuple[2])) goto badarg;
-        mfa=(LbSpawnMfa){tuple[1],tuple[2],NIL,0};
+        mfa=(BeamSpawnMfa){tuple[1],tuple[2],NIL,0};
     } else goto badarg;
     if(args[0]!=p->entry_module->space->node_name) {
-        static const LbCapabilityFailure failure={LB_CAPABILITY_DISTRIBUTION,"erlang","spawn_monitor",2,
+        static const BeamCapabilityFailure failure={BEAM_CAPABILITY_DISTRIBUTION,"erlang","spawn_monitor",2,
             "erlang:spawn_monitor/2 denied: DISTRIBUTION"};
         uint64_t validation_cost=p->last_native_cost;
-        Eterm denied=lb_process_deny_capability(p,&failure); (void)denied;
+        Eterm denied=beam_process_deny_capability(p,&failure); (void)denied;
         p->last_native_cost+=validation_cost; return THE_NON_VALUE;
     }
-    if(!p->world || !p->running) { p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE; }
-    if(p->entry_module->space->reference_counter==UINT64_MAX) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
+    if(!p->world || !p->running) { p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE; }
+    if(p->entry_module->space->reference_counter==UINT64_MAX) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
     size_t need,before=p->collections;
-    if(!lb_size_add(LB_REF_WORDS+3,p->heap_reserved,&need)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
-    if(!lb_heap_reserve(p,need,MAX_REG)) {
-        LbAllocStatus cause=lb_alloc_domain_failure(domain);
-        p->status=cause==LB_ALLOC_WORK_LIMIT?LB_PROCESS_WORK_LIMIT:
-            cause==LB_ALLOC_NO_MEMORY?LB_PROCESS_NO_MEMORY:LB_PROCESS_LIMIT;
+    if(!beam_size_add(BEAM_REF_WORDS+3,p->heap_reserved,&need)) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
+    if(!beam_heap_reserve(p,need,MAX_REG)) {
+        BeamAllocStatus cause=beam_alloc_domain_failure(domain);
+        p->status=cause==BEAM_ALLOC_WORK_LIMIT?BEAM_PROCESS_WORK_LIMIT:
+            cause==BEAM_ALLOC_NO_MEMORY?BEAM_PROCESS_NO_MEMORY:BEAM_PROCESS_LIMIT;
         return THE_NON_VALUE;
     }
     if(p->collections!=before) p->last_native_cost+=p->last_gc_cost;
-    Eterm parent_pid; LbProcessStatus status=lb_process_identity(p,&parent_pid);
-    if(status!=LB_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
-    Eterm ref=lb_reference_write(p->htop,p->entry_module->space->reference_counter); p->htop+=LB_REF_WORDS;
-    Eterm *uncommitted_heap=p->htop-LB_REF_WORDS;
-    LbMonitor *monitor; status=lb_monitor_prepare(p,ref,&monitor);
-    if(status!=LB_PROCESS_READY) { p->htop=uncommitted_heap; p->status=status; return THE_NON_VALUE; }
-    Eterm pid; status=is_fun?lb_task_spawn_fun_monitored_locked(p->world,p,args[1],monitor,&pid):
-        lb_task_spawn_mfa_monitored_locked(p->world,p,&mfa,monitor,&pid);
-    if(status!=LB_PROCESS_READY) {
-        lb_monitor_discard(monitor); p->htop=uncommitted_heap;
-        p->status=status==LB_PROCESS_INVALID?LB_PROCESS_REFUSED:status; return THE_NON_VALUE;
+    Eterm parent_pid; BeamProcessStatus status=beam_process_identity(p,&parent_pid);
+    if(status!=BEAM_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
+    Eterm ref=beam_reference_write(p->htop,p->entry_module->space->reference_counter); p->htop+=BEAM_REF_WORDS;
+    Eterm *uncommitted_heap=p->htop-BEAM_REF_WORDS;
+    BeamMonitor *monitor; status=beam_monitor_prepare(p,ref,&monitor);
+    if(status!=BEAM_PROCESS_READY) { p->htop=uncommitted_heap; p->status=status; return THE_NON_VALUE; }
+    Eterm pid; status=is_fun?beam_task_spawn_fun_monitored_locked(p->world,p,args[1],monitor,&pid):
+        beam_task_spawn_mfa_monitored_locked(p->world,p,&mfa,monitor,&pid);
+    if(status!=BEAM_PROCESS_READY) {
+        beam_monitor_discard(monitor); p->htop=uncommitted_heap;
+        p->status=status==BEAM_PROCESS_INVALID?BEAM_PROCESS_REFUSED:status; return THE_NON_VALUE;
     }
     ++p->entry_module->space->reference_counter;
     Eterm result=TUPLE2(p->htop,pid,ref); p->htop+=3; return result;
 badarg:
-    p->freason=LB_EXC_BADARG; return THE_NON_VALUE;
+    p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
 }
-Eterm lb_bif_spawn_link_4(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_spawn_link_4(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction;
-    if(!is_atom(args[0])) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
-    LbSpawnMfa start; if(!spawn_mfa_input(p,args+1,&start)) return THE_NON_VALUE;
+    if(!is_atom(args[0])) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
+    BeamSpawnMfa start; if(!spawn_mfa_input(p,args+1,&start)) return THE_NON_VALUE;
     if(args[0]!=p->entry_module->space->node_name) {
-        static const LbCapabilityFailure failure={LB_CAPABILITY_DISTRIBUTION,"erlang","spawn_link",4,
+        static const BeamCapabilityFailure failure={BEAM_CAPABILITY_DISTRIBUTION,"erlang","spawn_link",4,
             "erlang:spawn_link/4 denied: DISTRIBUTION"};
         uint64_t validation_cost=p->last_native_cost;
-        Eterm denied=lb_process_deny_capability(p,&failure); (void)denied;
+        Eterm denied=beam_process_deny_capability(p,&failure); (void)denied;
         p->last_native_cost+=validation_cost; return THE_NON_VALUE;
     }
-    LbLink *link; LbProcessStatus status=lb_link_prepare(p,&link);
-    if(status!=LB_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
-    Eterm pid; status=lb_task_spawn_mfa_linked_locked(p->world,p,&start,link,&pid);
-    if(status==LB_PROCESS_READY) return pid;
-    lb_link_discard(link); p->status=status==LB_PROCESS_INVALID?LB_PROCESS_REFUSED:status;
+    BeamLink *link; BeamProcessStatus status=beam_link_prepare(p,&link);
+    if(status!=BEAM_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
+    Eterm pid; status=beam_task_spawn_mfa_linked_locked(p->world,p,&start,link,&pid);
+    if(status==BEAM_PROCESS_READY) return pid;
+    beam_link_discard(link); p->status=status==BEAM_PROCESS_INVALID?BEAM_PROCESS_REFUSED:status;
     return THE_NON_VALUE;
 }
-Eterm lb_bif_spawn_link_2(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_spawn_link_2(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
-    (void)instruction; LbAllocDomain *domain=p->entry_module->space->domain;
+    (void)instruction; BeamAllocDomain *domain=p->entry_module->space->domain;
     p->last_native_cost=0;
-    if(!lb_work_domain_charge(domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     ++p->last_native_cost;
     if(!is_atom(args[0])) goto badarg;
-    const LbFun *fun=lb_fun(args[1]); LbSpawnMfa mfa={0}; int is_fun=0;
-    if(fun) { if(lb_fun_arity(fun)!=0) goto badarg; is_fun=1; }
+    const BeamFun *fun=beam_fun(args[1]); BeamSpawnMfa mfa={0}; int is_fun=0;
+    if(fun) { if(beam_fun_arity(fun)!=0) goto badarg; is_fun=1; }
     else if(is_tuple(args[1])) {
         Eterm *tuple=tuple_val(args[1]);
         if(arityval(tuple[0])!=2 || !is_atom(tuple[1]) || !is_atom(tuple[2])) goto badarg;
-        mfa=(LbSpawnMfa){tuple[1],tuple[2],NIL,0};
+        mfa=(BeamSpawnMfa){tuple[1],tuple[2],NIL,0};
     } else goto badarg;
     if(args[0]!=p->entry_module->space->node_name) {
-        static const LbCapabilityFailure failure={LB_CAPABILITY_DISTRIBUTION,"erlang","spawn_link",2,
+        static const BeamCapabilityFailure failure={BEAM_CAPABILITY_DISTRIBUTION,"erlang","spawn_link",2,
             "erlang:spawn_link/2 denied: DISTRIBUTION"};
         uint64_t validation_cost=p->last_native_cost;
-        Eterm denied=lb_process_deny_capability(p,&failure); (void)denied;
+        Eterm denied=beam_process_deny_capability(p,&failure); (void)denied;
         p->last_native_cost+=validation_cost; return THE_NON_VALUE;
     }
-    if(!p->world || !p->running) { p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE; }
-    LbLink *link; LbProcessStatus status=lb_link_prepare(p,&link);
-    if(status!=LB_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
-    Eterm pid; status=is_fun?lb_task_spawn_fun_linked_locked(p->world,p,args[1],link,&pid):
-        lb_task_spawn_mfa_linked_locked(p->world,p,&mfa,link,&pid);
-    if(status==LB_PROCESS_READY) return pid;
-    lb_link_discard(link); p->status=status==LB_PROCESS_INVALID?LB_PROCESS_REFUSED:status;
+    if(!p->world || !p->running) { p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE; }
+    BeamLink *link; BeamProcessStatus status=beam_link_prepare(p,&link);
+    if(status!=BEAM_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
+    Eterm pid; status=is_fun?beam_task_spawn_fun_linked_locked(p->world,p,args[1],link,&pid):
+        beam_task_spawn_mfa_linked_locked(p->world,p,&mfa,link,&pid);
+    if(status==BEAM_PROCESS_READY) return pid;
+    beam_link_discard(link); p->status=status==BEAM_PROCESS_INVALID?BEAM_PROCESS_REFUSED:status;
     return THE_NON_VALUE;
 badarg:
-    p->freason=LB_EXC_BADARG; return THE_NON_VALUE;
+    p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
 }
-Eterm lb_bif_spawn_4(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_spawn_4(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction;
-    if(!is_atom(args[0])) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
-    LbSpawnMfa start;
+    if(!is_atom(args[0])) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
+    BeamSpawnMfa start;
     if(!spawn_mfa_input(p,args+1,&start)) return THE_NON_VALUE;
     if(args[0]!=p->entry_module->space->node_name) {
-        static const LbCapabilityFailure failure={LB_CAPABILITY_DISTRIBUTION,"erlang","spawn",4,
+        static const BeamCapabilityFailure failure={BEAM_CAPABILITY_DISTRIBUTION,"erlang","spawn",4,
             "erlang:spawn/4 denied: DISTRIBUTION"};
         uint64_t validation_cost=p->last_native_cost;
-        Eterm denied=lb_process_deny_capability(p,&failure); (void)denied;
+        Eterm denied=beam_process_deny_capability(p,&failure); (void)denied;
         p->last_native_cost+=validation_cost; return THE_NON_VALUE;
     }
-    Eterm pid; LbProcessStatus status=lb_task_spawn_mfa_locked(p->world,p,&start,&pid);
-    if(status==LB_PROCESS_READY) return pid;
-    p->status=status==LB_PROCESS_INVALID?LB_PROCESS_REFUSED:status; return THE_NON_VALUE;
+    Eterm pid; BeamProcessStatus status=beam_task_spawn_mfa_locked(p->world,p,&start,&pid);
+    if(status==BEAM_PROCESS_READY) return pid;
+    p->status=status==BEAM_PROCESS_INVALID?BEAM_PROCESS_REFUSED:status; return THE_NON_VALUE;
 }
-Eterm lb_bif_spawn_3(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_spawn_3(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction;
     p->last_native_cost=1;
     if(!is_atom(args[0]) || !is_atom(args[1])) goto badarg;
     Eterm tail=args[2]; size_t length=0;
     while(is_list(tail)) {
-        if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
-        if(++length>LB_MAX_BINARY_BYTES/sizeof(Eterm)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
+        if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+        if(++length>BEAM_MAX_BINARY_BYTES/sizeof(Eterm)) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
         ++p->last_native_cost; tail=list_val(tail)[1];
     }
     if(!is_nil(tail)) goto badarg;
     if(args[0]!=am_erlang || args[1]!=am_apply || length!=2) goto refused;
     Eterm *first=list_val(args[2]),*second=list_val(first[1]);
-    const LbFun *fun=lb_fun(first[0]);
-    if(!is_nil(second[0]) || !fun || lb_fun_arity(fun)!=0 || !p->world || !p->running) goto refused;
+    const BeamFun *fun=beam_fun(first[0]);
+    if(!is_nil(second[0]) || !fun || beam_fun_arity(fun)!=0 || !p->world || !p->running) goto refused;
     Eterm pid; Uint validation_cost=p->last_native_cost;
     p->last_native_cost=1; /* task preparation plus any child-copy work */
-    LbProcessStatus status=lb_task_spawn_fun_locked(p->world,p,first[0],&pid);
+    BeamProcessStatus status=beam_task_spawn_fun_locked(p->world,p,first[0],&pid);
     p->last_native_cost+=validation_cost;
-    if(status==LB_PROCESS_READY) return pid;
-    p->status=status==LB_PROCESS_INVALID?LB_PROCESS_REFUSED:status; return THE_NON_VALUE;
+    if(status==BEAM_PROCESS_READY) return pid;
+    p->status=status==BEAM_PROCESS_INVALID?BEAM_PROCESS_REFUSED:status; return THE_NON_VALUE;
 badarg:
-    p->freason=LB_EXC_BADARG; return THE_NON_VALUE;
+    p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
 refused:
-    p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE;
+    p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE;
 }
-static int spawn_mfa_input(LbProcess *p,Eterm *args,LbSpawnMfa *out)
+static int spawn_mfa_input(BeamProcess *p,Eterm *args,BeamSpawnMfa *out)
 {
-    p->last_native_cost=1; LbAllocDomain *domain=p->entry_module->space->domain;
-    if(!lb_work_domain_charge(domain,1)) goto work;
+    p->last_native_cost=1; BeamAllocDomain *domain=p->entry_module->space->domain;
+    if(!beam_work_domain_charge(domain,1)) goto work;
     if(!is_atom(args[0]) || !is_atom(args[1])) goto badarg;
     Eterm tail=args[2]; size_t arity=0;
     while(is_list(tail)) {
-        if(!lb_work_domain_charge(domain,1)) goto work;
+        if(!beam_work_domain_charge(domain,1)) goto work;
         ++p->last_native_cost; ++arity; tail=CDR(list_val(tail));
     }
     if(!is_nil(tail)) goto badarg;
-    if(arity>MAX_ARG) { p->freason=LB_EXC_SYSTEM_LIMIT; return 0; }
-    if(!p->world || !p->running) { p->status=LB_PROCESS_REFUSED; return 0; }
-    *out=(LbSpawnMfa){args[0],args[1],args[2],(unsigned)arity}; return 1;
-badarg: p->freason=LB_EXC_BADARG; return 0;
-work: p->status=LB_PROCESS_WORK_LIMIT; return 0;
+    if(arity>MAX_ARG) { p->freason=BEAM_EXC_SYSTEM_LIMIT; return 0; }
+    if(!p->world || !p->running) { p->status=BEAM_PROCESS_REFUSED; return 0; }
+    *out=(BeamSpawnMfa){args[0],args[1],args[2],(unsigned)arity}; return 1;
+badarg: p->freason=BEAM_EXC_BADARG; return 0;
+work: p->status=BEAM_PROCESS_WORK_LIMIT; return 0;
 }
-Eterm lb_bif_dt_spread_tag_1(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_dt_spread_tag_1(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction; p->last_native_cost=1;
-    if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
-    if(args[0]!=am_true && args[0]!=am_false) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(args[0]!=am_true && args[0]!=am_false) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
     /* OTP's non-VM-probe build has no dynamic trace tag and returns true. */
     return am_true;
 }
-Eterm lb_bif_dt_restore_tag_1(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_dt_restore_tag_1(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction; p->last_native_cost=1;
-    if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
-    if(args[0]!=am_true) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(args[0]!=am_true) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
     return am_true;
 }
-Eterm lb_bif_match_spec_test_3(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_match_spec_test_3(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
-    (void)instruction; LbAllocDomain *domain=p->entry_module->space->domain; p->last_native_cost=1;
-    if(!lb_work_domain_charge(domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
-    if(args[2]!=am_table && args[2]!=am_trace) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
+    (void)instruction; BeamAllocDomain *domain=p->entry_module->space->domain; p->last_native_cost=1;
+    if(!beam_work_domain_charge(domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(args[2]!=am_table && args[2]!=am_trace) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
     Eterm clauses=args[1];
     for(unsigned i=0;i<5;++i) {
-        if(!lb_work_domain_charge(domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+        if(!beam_work_domain_charge(domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
         ++p->last_native_cost;
     }
-    if(!is_list(clauses) || !is_nil(CDR(list_val(clauses)))) { p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE; }
+    if(!is_list(clauses) || !is_nil(CDR(list_val(clauses)))) { p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE; }
     Eterm clause=CAR(list_val(clauses));
     if(!is_tuple(clause) || arityval(*tuple_val(clause))!=3 ||
        tuple_val(clause)[1]!=am_Underscore || !is_nil(tuple_val(clause)[2]) ||
        !is_list(tuple_val(clause)[3]) || CAR(list_val(tuple_val(clause)[3]))!=am_DollarUnderscore ||
-       !is_nil(CDR(list_val(tuple_val(clause)[3])))) { p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE; }
+       !is_nil(CDR(list_val(tuple_val(clause)[3])))) { p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE; }
     size_t need,collections=p->collections;
-    if(!lb_size_add(5,p->heap_reserved,&need)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
-    if(!lb_work_domain_charge(domain,5)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(!beam_size_add(5,p->heap_reserved,&need)) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(domain,5)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     p->last_native_cost+=5;
-    if(!lb_heap_reserve(p,need,MAX_REG)) {
-        LbAllocStatus cause=lb_alloc_domain_failure(domain);
-        p->status=cause==LB_ALLOC_WORK_LIMIT?LB_PROCESS_WORK_LIMIT:
-            cause==LB_ALLOC_LIMIT?LB_PROCESS_LIMIT:LB_PROCESS_NO_MEMORY;
+    if(!beam_heap_reserve(p,need,MAX_REG)) {
+        BeamAllocStatus cause=beam_alloc_domain_failure(domain);
+        p->status=cause==BEAM_ALLOC_WORK_LIMIT?BEAM_PROCESS_WORK_LIMIT:
+            cause==BEAM_ALLOC_LIMIT?BEAM_PROCESS_LIMIT:BEAM_PROCESS_NO_MEMORY;
         return THE_NON_VALUE;
     }
     if(p->collections!=collections) p->last_native_cost+=p->last_gc_cost;
@@ -840,62 +840,62 @@ Eterm lb_bif_match_spec_test_3(LbProcess *p,Eterm *args,const BeamInstr *instruc
     tuple[1]=am_ok; tuple[2]=value; tuple[3]=NIL; tuple[4]=NIL;
     Eterm result=make_tuple(tuple); p->htop+=5; return result;
 }
-Eterm lb_bif_port_get_data_1(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_port_get_data_1(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)args; (void)instruction; p->last_native_cost=1;
-    if(!lb_work_domain_charge(p->entry_module->space->domain,1)) {
-        p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
+    if(!beam_work_domain_charge(p->entry_module->space->domain,1)) {
+        p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
     }
     /* This runtime owns no host ports or per-port data slots. Consequently no
      * term can name a live local port, matching the BIF's badarg on a stale or
      * foreign port rather than inventing an undefined value. */
-    p->freason=LB_EXC_BADARG; return THE_NON_VALUE;
+    p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
 }
-Eterm lb_bif_spawn_request_abandon_1(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_spawn_request_abandon_1(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction; p->last_native_cost=1;
-    if(!lb_work_domain_charge(p->entry_module->space->domain,1)) {
-        p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
+    if(!beam_work_domain_charge(p->entry_module->space->domain,1)) {
+        p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
     }
-    if(!lb_reference(args[0])) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
+    if(!beam_reference(args[0])) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
     /* Local requests are fully committed, including their reply message, before
      * spawn_request/5 returns. A later abandonment therefore finds no pending
      * operation and leaves the ordered success reply intact. */
     return am_false;
 }
-Eterm lb_bif_spawn_request_5(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_spawn_request_5(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
-    (void)instruction; LbCodeSpace *space=p->entry_module->space; LbAllocDomain *domain=space->domain;
-    static const LbCapabilityFailure remote_spawn={LB_CAPABILITY_DISTRIBUTION,"erlang","spawn_request",5,
+    (void)instruction; BeamCodeSpace *space=p->entry_module->space; BeamAllocDomain *domain=space->domain;
+    static const BeamCapabilityFailure remote_spawn={BEAM_CAPABILITY_DISTRIBUTION,"erlang","spawn_request",5,
         "erlang:spawn_request/5 remote nodes denied: DISTRIBUTION"};
-    LbSpawnMfa start; p->last_native_cost=0;
-    if(!is_atom(args[0])) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
-    if(args[0]!=space->node_name) return lb_process_deny_capability(p,&remote_spawn);
+    BeamSpawnMfa start; p->last_native_cost=0;
+    if(!is_atom(args[0])) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
+    if(args[0]!=space->node_name) return beam_process_deny_capability(p,&remote_spawn);
     if(!spawn_mfa_input(p,args+1,&start)) return THE_NON_VALUE;
     if(!is_nil(args[4])) {
-        if(!is_list(args[4])) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
+        if(!is_list(args[4])) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
         Eterm options=args[4];
         while(is_list(options)) {
-            if(!lb_work_domain_charge(domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+            if(!beam_work_domain_charge(domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
             ++p->last_native_cost; options=CDR(list_val(options));
         }
-        if(!is_nil(options)) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
-        p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE;
+        if(!is_nil(options)) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
+        p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE;
     }
-    if(p->messages.mq_len==INTPTR_MAX) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
-    if(space->reference_counter==UINT64_MAX) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
+    if(p->messages.mq_len==INTPTR_MAX) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
+    if(space->reference_counter==UINT64_MAX) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
     Uint input_cost=p->last_native_cost; Eterm sender;
-    LbProcessStatus status=lb_process_identity(p,&sender);
-    if(status!=LB_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
+    BeamProcessStatus status=beam_process_identity(p,&sender);
+    if(status!=BEAM_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
     Uint identity_cost=p->last_native_cost; p->last_native_cost=input_cost+identity_cost;
-    if(!lb_work_domain_charge(domain,9+1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(domain,9+1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     p->last_native_cost+=10;
     size_t need,collections=p->collections;
-    if(!lb_size_add(8,p->heap_reserved,&need)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
-    if(!lb_heap_reserve(p,need,MAX_REG)) {
-        LbAllocStatus cause=lb_alloc_domain_failure(domain);
-        p->status=cause==LB_ALLOC_WORK_LIMIT?LB_PROCESS_WORK_LIMIT:
-            cause==LB_ALLOC_LIMIT?LB_PROCESS_LIMIT:LB_PROCESS_NO_MEMORY;
+    if(!beam_size_add(8,p->heap_reserved,&need)) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
+    if(!beam_heap_reserve(p,need,MAX_REG)) {
+        BeamAllocStatus cause=beam_alloc_domain_failure(domain);
+        p->status=cause==BEAM_ALLOC_WORK_LIMIT?BEAM_PROCESS_WORK_LIMIT:
+            cause==BEAM_ALLOC_LIMIT?BEAM_PROCESS_LIMIT:BEAM_PROCESS_NO_MEMORY;
         return THE_NON_VALUE;
     }
     if(p->collections!=collections) p->last_native_cost+=p->last_gc_cost;
@@ -903,73 +903,73 @@ Eterm lb_bif_spawn_request_5(LbProcess *p,Eterm *args,const BeamInstr *instructi
     if(!spawn_mfa_input(p,args+1,&start)) { p->last_native_cost+=prepared_cost; return THE_NON_VALUE; }
     p->last_native_cost+=prepared_cost;
     Eterm *rollback_top=p->htop,*tuple;
-    Eterm reference=lb_reference_write(p->htop,space->reference_counter); p->htop+=LB_REF_WORDS;
+    Eterm reference=beam_reference_write(p->htop,space->reference_counter); p->htop+=BEAM_REF_WORDS;
     tuple=p->htop; tuple[0]=make_arityval(4); tuple[1]=am_spawn_reply;
     tuple[2]=reference; tuple[3]=am_ok; tuple[4]=NIL;
     Eterm reply=make_boxed(tuple); p->htop+=5;
-    LbMessage *message=NULL; Uint message_cost=0;
-    status=lb_message_create(space,reply,&message,&message_cost);
-    if(status!=LB_PROCESS_READY) {
+    BeamMessage *message=NULL; Uint message_cost=0;
+    status=beam_message_create(space,reply,&message,&message_cost);
+    if(status!=BEAM_PROCESS_READY) {
         p->htop=rollback_top; p->status=status; return THE_NON_VALUE;
     }
     message->m[2]=sender;
     Eterm child;
-    status=lb_task_spawn_mfa_locked(p->world,p,&start,&child);
-    if(status!=LB_PROCESS_READY) {
-        lb_message_destroy(message); p->htop=rollback_top;
-        p->status=status==LB_PROCESS_INVALID?LB_PROCESS_REFUSED:status; return THE_NON_VALUE;
+    status=beam_task_spawn_mfa_locked(p->world,p,&start,&child);
+    if(status!=BEAM_PROCESS_READY) {
+        beam_message_destroy(message); p->htop=rollback_top;
+        p->status=status==BEAM_PROCESS_INVALID?BEAM_PROCESS_REFUSED:status; return THE_NON_VALUE;
     }
     tuple_val(message->m[0])[4]=child;
-    if(lb_message_deliver(p,message)!=LB_PROCESS_READY) abort();
+    if(beam_message_deliver(p,message)!=BEAM_PROCESS_READY) abort();
     ++space->reference_counter;
     p->last_native_cost+=message_cost;
     return reference;
 }
-Eterm lb_bif_spawn_link_3(LbProcess *p,Eterm *args,const BeamInstr *pc)
+Eterm beam_bif_spawn_link_3(BeamProcess *p,Eterm *args,const BeamInstr *pc)
 {
-    (void)pc; LbSpawnMfa start;
+    (void)pc; BeamSpawnMfa start;
     if(!spawn_mfa_input(p,args,&start)) return THE_NON_VALUE;
-    Eterm from; LbProcessStatus status=lb_process_identity(p,&from);
-    if(status!=LB_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
-    LbLink *link; status=lb_link_prepare(p,&link);
-    if(status!=LB_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
+    Eterm from; BeamProcessStatus status=beam_process_identity(p,&from);
+    if(status!=BEAM_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
+    BeamLink *link; status=beam_link_prepare(p,&link);
+    if(status!=BEAM_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
     Eterm pid;
     if(start.module==am_erlang && start.function==am_apply && start.arity==2) {
         Eterm fun=CAR(list_val(start.arguments)),arguments=CAR(list_val(CDR(list_val(start.arguments))));
-        const LbFun *value=lb_fun(fun);
-        status=!value || lb_fun_arity(value)!=0 || !is_nil(arguments)?LB_PROCESS_REFUSED:
-            lb_task_spawn_fun_linked_locked(p->world,p,fun,link,&pid);
-    } else status=lb_task_spawn_mfa_linked_locked(p->world,p,&start,link,&pid);
-    if(status!=LB_PROCESS_READY) { lb_link_discard(link); p->status=status; return THE_NON_VALUE; }
+        const BeamFun *value=beam_fun(fun);
+        status=!value || beam_fun_arity(value)!=0 || !is_nil(arguments)?BEAM_PROCESS_REFUSED:
+            beam_task_spawn_fun_linked_locked(p->world,p,fun,link,&pid);
+    } else status=beam_task_spawn_mfa_linked_locked(p->world,p,&start,link,&pid);
+    if(status!=BEAM_PROCESS_READY) { beam_link_discard(link); p->status=status; return THE_NON_VALUE; }
     return pid;
 }
 /* erlang:spawn_monitor/3's local MFA startup, with the same prepublication
  * monitor/task transaction as the fun wrapper. No child executes on this stack. */
-Eterm lb_bif_spawn_monitor_3(LbProcess *p,Eterm *args,const BeamInstr *pc)
+Eterm beam_bif_spawn_monitor_3(BeamProcess *p,Eterm *args,const BeamInstr *pc)
 {
-    (void)pc; LbSpawnMfa start;
+    (void)pc; BeamSpawnMfa start;
     if(!spawn_mfa_input(p,args,&start)) return THE_NON_VALUE;
-    LbAllocDomain *domain=p->entry_module->space->domain;
-    if(p->entry_module->space->reference_counter==UINT64_MAX) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
+    BeamAllocDomain *domain=p->entry_module->space->domain;
+    if(p->entry_module->space->reference_counter==UINT64_MAX) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
     size_t need,before=p->collections;
-    if(!lb_size_add(LB_REF_WORDS+3,p->heap_reserved,&need)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
-    if(!lb_heap_reserve(p,need,3)) {
-        LbAllocStatus cause=lb_alloc_domain_failure(domain);
-        p->status=cause==LB_ALLOC_WORK_LIMIT?LB_PROCESS_WORK_LIMIT:
-            cause==LB_ALLOC_NO_MEMORY?LB_PROCESS_NO_MEMORY:LB_PROCESS_LIMIT;
+    if(!beam_size_add(BEAM_REF_WORDS+3,p->heap_reserved,&need)) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
+    if(!beam_heap_reserve(p,need,3)) {
+        BeamAllocStatus cause=beam_alloc_domain_failure(domain);
+        p->status=cause==BEAM_ALLOC_WORK_LIMIT?BEAM_PROCESS_WORK_LIMIT:
+            cause==BEAM_ALLOC_NO_MEMORY?BEAM_PROCESS_NO_MEMORY:BEAM_PROCESS_LIMIT;
         return THE_NON_VALUE;
     }
     if(p->collections!=before) p->last_native_cost+=p->last_gc_cost;
-    Eterm parent_pid; LbProcessStatus status=lb_process_identity(p,&parent_pid);
-    if(status!=LB_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
-    Eterm ref=lb_reference_write(p->htop,p->entry_module->space->reference_counter); p->htop+=LB_REF_WORDS;
-    LbMonitor *monitor; status=lb_monitor_prepare(p,ref,&monitor);
-    if(status!=LB_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
+    Eterm parent_pid; BeamProcessStatus status=beam_process_identity(p,&parent_pid);
+    if(status!=BEAM_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
+    Eterm ref=beam_reference_write(p->htop,p->entry_module->space->reference_counter); p->htop+=BEAM_REF_WORDS;
+    BeamMonitor *monitor; status=beam_monitor_prepare(p,ref,&monitor);
+    if(status!=BEAM_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
     /* Reacquire after reserve/GC. Child copying borrows this list without
      * collecting the parent; no fallible acquisition follows PID publication. */
     start.arguments=args[2]; Eterm pid;
-    status=lb_task_spawn_mfa_monitored_locked(p->world,p,&start,monitor,&pid);
-    if(status!=LB_PROCESS_READY) { lb_monitor_discard(monitor); p->status=status; return THE_NON_VALUE; }
+    status=beam_task_spawn_mfa_monitored_locked(p->world,p,&start,monitor,&pid);
+    if(status!=BEAM_PROCESS_READY) { beam_monitor_discard(monitor); p->status=status; return THE_NON_VALUE; }
     ++p->entry_module->space->reference_counter;
     Eterm result=TUPLE2(p->htop,pid,ref); p->htop+=3; return result;
 }
@@ -978,22 +978,22 @@ Eterm lb_bif_spawn_monitor_3(LbProcess *p,Eterm *args,const BeamInstr *pc)
  * This slice supports the ordinary, [monitor], and [link] forms; mixed links
  * plus monitors and scheduler/heap policy options remain an explicit profile
  * refusal, never a silently dropped option. */
-Eterm lb_bif_spawn_opt_2(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_spawn_opt_2(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
-    (void)instruction; LbAllocDomain *domain=p->entry_module->space->domain;
+    (void)instruction; BeamAllocDomain *domain=p->entry_module->space->domain;
     p->last_native_cost=1;
-    const LbFun *fun=lb_fun(args[0]);
-    if(!fun || lb_fun_arity(fun)!=0) goto badarg;
+    const BeamFun *fun=beam_fun(args[0]);
+    if(!fun || beam_fun_arity(fun)!=0) goto badarg;
     Eterm tail=args[1]; int monitored=0,linked=0,unsupported=0; size_t count=0;
     while(is_list(tail)) {
-        if(!lb_work_domain_charge(domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
-        if(++count>LB_MAX_BINARY_BYTES/sizeof(Eterm)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
+        if(!beam_work_domain_charge(domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+        if(++count>BEAM_MAX_BINARY_BYTES/sizeof(Eterm)) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
         Eterm option=CAR(list_val(tail)); tail=CDR(list_val(tail)); ++p->last_native_cost;
         if(option==am_monitor) monitored=1;
         else if(option==am_link) linked=1;
         else if(is_atom(option)) {
-            LbBeamBytes name;
-            if(lb_atoms_name(p->entry_module->space->atoms,option,&name)!=LB_ATOM_OK) goto badarg;
+            BeamBeamBytes name;
+            if(beam_atoms_name(p->entry_module->space->atoms,option,&name)!=BEAM_ATOM_OK) goto badarg;
             static const char *valid_atoms[]={"sensitive","async_dist"}; int valid=0;
             for(size_t i=0;i<sizeof(valid_atoms)/sizeof(*valid_atoms);++i)
                 if(name.size==strlen(valid_atoms[i]) && !memcmp(name.data,valid_atoms[i],name.size)) valid=1;
@@ -1002,7 +1002,7 @@ Eterm lb_bif_spawn_opt_2(LbProcess *p,Eterm *args,const BeamInstr *instruction)
         } else if(is_tuple(option)) {
             Eterm *tuple=tuple_val(option);
             if(arityval(tuple[0])!=2 || !is_atom(tuple[1])) goto badarg;
-            LbBeamBytes key; if(lb_atoms_name(p->entry_module->space->atoms,tuple[1],&key)!=LB_ATOM_OK) goto badarg;
+            BeamBeamBytes key; if(beam_atoms_name(p->entry_module->space->atoms,tuple[1],&key)!=BEAM_ATOM_OK) goto badarg;
             static const char *valid_keys[]={"priority","fullsweep_after","min_heap_size","min_bin_vheap_size","max_heap_size","message_queue_data","scheduler"}; int valid=0;
             for(size_t i=0;i<sizeof(valid_keys)/sizeof(*valid_keys);++i)
                 if(key.size==strlen(valid_keys[i]) && !memcmp(key.data,valid_keys[i],key.size)) valid=1;
@@ -1014,55 +1014,55 @@ Eterm lb_bif_spawn_opt_2(LbProcess *p,Eterm *args,const BeamInstr *instruction)
     if(unsupported || (monitored&&linked)) goto refused;
     if(!p->world || !p->running) goto refused;
     if(!monitored && !linked) {
-        Eterm pid; LbProcessStatus status=lb_task_spawn_fun_locked(p->world,p,args[0],&pid);
-        if(status!=LB_PROCESS_READY) { p->status=status==LB_PROCESS_INVALID?LB_PROCESS_REFUSED:status; return THE_NON_VALUE; }
+        Eterm pid; BeamProcessStatus status=beam_task_spawn_fun_locked(p->world,p,args[0],&pid);
+        if(status!=BEAM_PROCESS_READY) { p->status=status==BEAM_PROCESS_INVALID?BEAM_PROCESS_REFUSED:status; return THE_NON_VALUE; }
         return pid;
     }
     if(linked) {
-        LbLink *link; LbProcessStatus status=lb_link_prepare(p,&link);
-        if(status!=LB_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
-        Eterm pid; status=lb_task_spawn_fun_linked_locked(p->world,p,args[0],link,&pid);
-        if(status!=LB_PROCESS_READY) { lb_link_discard(link); p->status=status==LB_PROCESS_INVALID?LB_PROCESS_REFUSED:status; return THE_NON_VALUE; }
+        BeamLink *link; BeamProcessStatus status=beam_link_prepare(p,&link);
+        if(status!=BEAM_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
+        Eterm pid; status=beam_task_spawn_fun_linked_locked(p->world,p,args[0],link,&pid);
+        if(status!=BEAM_PROCESS_READY) { beam_link_discard(link); p->status=status==BEAM_PROCESS_INVALID?BEAM_PROCESS_REFUSED:status; return THE_NON_VALUE; }
         return pid;
     }
     if(p->entry_module->space->reference_counter==UINT64_MAX) goto limit;
     size_t need,before=p->collections;
-    if(!lb_size_add(LB_REF_WORDS+3,p->heap_reserved,&need)) goto limit;
-    if(!lb_heap_reserve(p,need,4)) {
-        LbAllocStatus cause=lb_alloc_domain_failure(domain);
-        p->status=cause==LB_ALLOC_WORK_LIMIT?LB_PROCESS_WORK_LIMIT:
-            cause==LB_ALLOC_NO_MEMORY?LB_PROCESS_NO_MEMORY:LB_PROCESS_LIMIT;
+    if(!beam_size_add(BEAM_REF_WORDS+3,p->heap_reserved,&need)) goto limit;
+    if(!beam_heap_reserve(p,need,4)) {
+        BeamAllocStatus cause=beam_alloc_domain_failure(domain);
+        p->status=cause==BEAM_ALLOC_WORK_LIMIT?BEAM_PROCESS_WORK_LIMIT:
+            cause==BEAM_ALLOC_NO_MEMORY?BEAM_PROCESS_NO_MEMORY:BEAM_PROCESS_LIMIT;
         return THE_NON_VALUE;
     }
     if(p->collections!=before) p->last_native_cost+=p->last_gc_cost;
-    Eterm parent_pid; LbProcessStatus status=lb_process_identity(p,&parent_pid);
-    if(status!=LB_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
+    Eterm parent_pid; BeamProcessStatus status=beam_process_identity(p,&parent_pid);
+    if(status!=BEAM_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
     (void)parent_pid;
-    Eterm ref=lb_reference_write(p->htop,p->entry_module->space->reference_counter); p->htop+=LB_REF_WORDS;
-    LbMonitor *monitor; status=lb_monitor_prepare(p,ref,&monitor);
-    if(status!=LB_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
-    Eterm pid; status=lb_task_spawn_fun_monitored_locked(p->world,p,args[0],monitor,&pid);
-    if(status!=LB_PROCESS_READY) { lb_monitor_discard(monitor); p->status=status==LB_PROCESS_INVALID?LB_PROCESS_REFUSED:status; return THE_NON_VALUE; }
+    Eterm ref=beam_reference_write(p->htop,p->entry_module->space->reference_counter); p->htop+=BEAM_REF_WORDS;
+    BeamMonitor *monitor; status=beam_monitor_prepare(p,ref,&monitor);
+    if(status!=BEAM_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
+    Eterm pid; status=beam_task_spawn_fun_monitored_locked(p->world,p,args[0],monitor,&pid);
+    if(status!=BEAM_PROCESS_READY) { beam_monitor_discard(monitor); p->status=status==BEAM_PROCESS_INVALID?BEAM_PROCESS_REFUSED:status; return THE_NON_VALUE; }
     ++p->entry_module->space->reference_counter;
     Eterm result=TUPLE2(p->htop,pid,ref); p->htop+=3; return result;
-badarg: p->freason=LB_EXC_BADARG; return THE_NON_VALUE;
-refused: p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE;
-limit: p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE;
+badarg: p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
+refused: p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE;
+limit: p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE;
 }
-Eterm lb_bif_spawn_opt_5(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_spawn_opt_5(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
-    if(!is_atom(args[0])) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
+    if(!is_atom(args[0])) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
     if(args[0]==p->entry_module->space->node_name)
-        return lb_bif_spawn_opt_4(p,args+1,instruction);
-    LbSpawnMfa start; if(!spawn_mfa_input(p,args+1,&start)) return THE_NON_VALUE;
+        return beam_bif_spawn_opt_4(p,args+1,instruction);
+    BeamSpawnMfa start; if(!spawn_mfa_input(p,args+1,&start)) return THE_NON_VALUE;
     int unsupported=0; Eterm options=args[4];
     while(is_list(options)) {
-        LbAllocDomain *domain=p->entry_module->space->domain;
-        if(!lb_work_domain_charge(domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+        BeamAllocDomain *domain=p->entry_module->space->domain;
+        if(!beam_work_domain_charge(domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
         ++p->last_native_cost; Eterm option=CAR(list_val(options)); options=CDR(list_val(options));
         if(option==am_monitor || option==am_link) continue;
         if(is_atom(option)) {
-            LbBeamBytes name; if(lb_atoms_name(p->entry_module->space->atoms,option,&name)!=LB_ATOM_OK) goto badarg;
+            BeamBeamBytes name; if(beam_atoms_name(p->entry_module->space->atoms,option,&name)!=BEAM_ATOM_OK) goto badarg;
             static const char *valid[]={"sensitive","async_dist"}; int found=0;
             for(size_t i=0;i<sizeof(valid)/sizeof(*valid);++i)
                 if(name.size==strlen(valid[i]) && !memcmp(name.data,valid[i],name.size)) found=1;
@@ -1070,7 +1070,7 @@ Eterm lb_bif_spawn_opt_5(LbProcess *p,Eterm *args,const BeamInstr *instruction)
         } else if(is_tuple(option)) {
             Eterm *tuple=tuple_val(option);
             if(arityval(tuple[0])!=2 || !is_atom(tuple[1])) goto badarg;
-            LbBeamBytes name; if(lb_atoms_name(p->entry_module->space->atoms,tuple[1],&name)!=LB_ATOM_OK) goto badarg;
+            BeamBeamBytes name; if(beam_atoms_name(p->entry_module->space->atoms,tuple[1],&name)!=BEAM_ATOM_OK) goto badarg;
             static const char *valid[]={"priority","fullsweep_after","min_heap_size","min_bin_vheap_size","max_heap_size","message_queue_data","scheduler"}; int found=0;
             for(size_t i=0;i<sizeof(valid)/sizeof(*valid);++i)
                 if(name.size==strlen(valid[i]) && !memcmp(name.data,valid[i],name.size)) found=1;
@@ -1078,34 +1078,34 @@ Eterm lb_bif_spawn_opt_5(LbProcess *p,Eterm *args,const BeamInstr *instruction)
         } else goto badarg;
     }
     if(!is_nil(options)) goto badarg;
-    if(unsupported) { p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE; }
-    static const LbCapabilityFailure failure={LB_CAPABILITY_DISTRIBUTION,"erlang","spawn_opt",5,
+    if(unsupported) { p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE; }
+    static const BeamCapabilityFailure failure={BEAM_CAPABILITY_DISTRIBUTION,"erlang","spawn_opt",5,
         "erlang:spawn_opt/5 denied: DISTRIBUTION"};
     uint64_t validation_cost=p->last_native_cost;
-    Eterm denied=lb_process_deny_capability(p,&failure); (void)denied;
+    Eterm denied=beam_process_deny_capability(p,&failure); (void)denied;
     p->last_native_cost+=validation_cost; return THE_NON_VALUE;
 badarg:
-    p->freason=LB_EXC_BADARG; return THE_NON_VALUE;
+    p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
 }
-Eterm lb_bif_spawn_opt_3(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_spawn_opt_3(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
-    if(!is_atom(args[0])) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
+    if(!is_atom(args[0])) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
     if(args[0]==p->entry_module->space->node_name)
-        return lb_bif_spawn_opt_2(p,args+1,instruction);
+        return beam_bif_spawn_opt_2(p,args+1,instruction);
     p->last_native_cost=0;
-    LbAllocDomain *domain=p->entry_module->space->domain;
-    if(!lb_work_domain_charge(domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    BeamAllocDomain *domain=p->entry_module->space->domain;
+    if(!beam_work_domain_charge(domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     ++p->last_native_cost;
-    const LbFun *fun=lb_fun(args[1]);
-    if(!fun || lb_fun_arity(fun)!=0) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
+    const BeamFun *fun=beam_fun(args[1]);
+    if(!fun || beam_fun_arity(fun)!=0) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
     Eterm options=args[2]; int linked=0,monitored=0,unsupported=0;
     while(is_list(options)) {
-        if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+        if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
         ++p->last_native_cost; Eterm option=CAR(list_val(options)); options=CDR(list_val(options));
         if(option==am_monitor) monitored=1;
         else if(option==am_link) linked=1;
         else if(is_atom(option)) {
-            LbBeamBytes name; if(lb_atoms_name(p->entry_module->space->atoms,option,&name)!=LB_ATOM_OK) goto badarg;
+            BeamBeamBytes name; if(beam_atoms_name(p->entry_module->space->atoms,option,&name)!=BEAM_ATOM_OK) goto badarg;
             static const char *valid[]={"sensitive","async_dist"}; int found=0;
             for(size_t i=0;i<sizeof(valid)/sizeof(*valid);++i)
                 if(name.size==strlen(valid[i]) && !memcmp(name.data,valid[i],name.size)) found=1;
@@ -1113,7 +1113,7 @@ Eterm lb_bif_spawn_opt_3(LbProcess *p,Eterm *args,const BeamInstr *instruction)
         } else if(is_tuple(option)) {
             Eterm *tuple=tuple_val(option);
             if(arityval(tuple[0])!=2 || !is_atom(tuple[1])) goto badarg;
-            LbBeamBytes name; if(lb_atoms_name(p->entry_module->space->atoms,tuple[1],&name)!=LB_ATOM_OK) goto badarg;
+            BeamBeamBytes name; if(beam_atoms_name(p->entry_module->space->atoms,tuple[1],&name)!=BEAM_ATOM_OK) goto badarg;
             static const char *valid[]={"priority","fullsweep_after","min_heap_size","min_bin_vheap_size","max_heap_size","message_queue_data","scheduler"}; int found=0;
             for(size_t i=0;i<sizeof(valid)/sizeof(*valid);++i)
                 if(name.size==strlen(valid[i]) && !memcmp(name.data,valid[i],name.size)) found=1;
@@ -1121,30 +1121,30 @@ Eterm lb_bif_spawn_opt_3(LbProcess *p,Eterm *args,const BeamInstr *instruction)
         } else goto badarg;
     }
     if(!is_nil(options)) goto badarg;
-    if(unsupported || (linked&&monitored)) { p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE; }
-    static const LbCapabilityFailure failure={LB_CAPABILITY_DISTRIBUTION,"erlang","spawn_opt",3,
+    if(unsupported || (linked&&monitored)) { p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE; }
+    static const BeamCapabilityFailure failure={BEAM_CAPABILITY_DISTRIBUTION,"erlang","spawn_opt",3,
         "erlang:spawn_opt/3 denied: DISTRIBUTION"};
     uint64_t validation_cost=p->last_native_cost;
-    Eterm denied=lb_process_deny_capability(p,&failure); (void)denied;
+    Eterm denied=beam_process_deny_capability(p,&failure); (void)denied;
     p->last_native_cost+=validation_cost; return THE_NON_VALUE;
 badarg:
-    p->freason=LB_EXC_BADARG; return THE_NON_VALUE;
+    p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
 }
-Eterm lb_bif_spawn_opt_4(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_spawn_opt_4(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction; p->last_native_cost=1;
     if(!is_atom(args[0]) || !is_atom(args[1])) goto badarg;
     Eterm tail=args[2]; size_t length=0;
     while(is_list(tail)) {
-        if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
-        if(++length>LB_MAX_BINARY_BYTES/sizeof(Eterm)) goto limit;
+        if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+        if(++length>BEAM_MAX_BINARY_BYTES/sizeof(Eterm)) goto limit;
         tail=list_val(tail)[1];
     }
     if(!is_nil(tail)) goto badarg;
     Eterm options=args[3]; int monitored=0;
     while(is_list(options)) {
-        if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
-        if(++p->last_native_cost>LB_MAX_BINARY_BYTES/sizeof(Eterm)) goto limit;
+        if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+        if(++p->last_native_cost>BEAM_MAX_BINARY_BYTES/sizeof(Eterm)) goto limit;
         Eterm option=list_val(options)[0]; options=list_val(options)[1];
         if(option!=am_monitor) goto refused;
         monitored=1;
@@ -1155,74 +1155,74 @@ Eterm lb_bif_spawn_opt_4(LbProcess *p,Eterm *args,const BeamInstr *instruction)
     if(args[0]!=am_erlang || args[1]!=am_apply || length!=2) {
         if(p->entry_module->space->reference_counter==UINT64_MAX) goto limit;
         size_t need,before=p->collections,live=(size_t)(args-p->reg)+4;
-        if(!lb_size_add(LB_REF_WORDS+3,p->heap_reserved,&need) || !lb_heap_reserve(p,need,live)) goto memory;
+        if(!beam_size_add(BEAM_REF_WORDS+3,p->heap_reserved,&need) || !beam_heap_reserve(p,need,live)) goto memory;
         if(p->collections!=before) p->last_native_cost+=p->last_gc_cost;
-        Eterm parent_pid; LbProcessStatus status=lb_process_identity(p,&parent_pid);
-        if(status!=LB_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
-        Eterm ref=lb_reference_write(p->htop,p->entry_module->space->reference_counter); p->htop+=LB_REF_WORDS;
-        Eterm *uncommitted_heap=p->htop-LB_REF_WORDS;
-        LbMonitor *monitor; status=lb_monitor_prepare(p,ref,&monitor);
-        if(status!=LB_PROCESS_READY) { p->htop=uncommitted_heap; p->status=status; return THE_NON_VALUE; }
-        LbSpawnMfa start={args[0],args[1],args[2],(unsigned)length}; Eterm pid;
-        status=lb_task_spawn_mfa_monitored_locked(p->world,p,&start,monitor,&pid);
-        if(status!=LB_PROCESS_READY) {
-            lb_monitor_discard(monitor); p->htop=uncommitted_heap;
-            p->status=status==LB_PROCESS_INVALID?LB_PROCESS_REFUSED:status; return THE_NON_VALUE;
+        Eterm parent_pid; BeamProcessStatus status=beam_process_identity(p,&parent_pid);
+        if(status!=BEAM_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
+        Eterm ref=beam_reference_write(p->htop,p->entry_module->space->reference_counter); p->htop+=BEAM_REF_WORDS;
+        Eterm *uncommitted_heap=p->htop-BEAM_REF_WORDS;
+        BeamMonitor *monitor; status=beam_monitor_prepare(p,ref,&monitor);
+        if(status!=BEAM_PROCESS_READY) { p->htop=uncommitted_heap; p->status=status; return THE_NON_VALUE; }
+        BeamSpawnMfa start={args[0],args[1],args[2],(unsigned)length}; Eterm pid;
+        status=beam_task_spawn_mfa_monitored_locked(p->world,p,&start,monitor,&pid);
+        if(status!=BEAM_PROCESS_READY) {
+            beam_monitor_discard(monitor); p->htop=uncommitted_heap;
+            p->status=status==BEAM_PROCESS_INVALID?BEAM_PROCESS_REFUSED:status; return THE_NON_VALUE;
         }
         ++p->entry_module->space->reference_counter;
         Eterm result=TUPLE2(p->htop,pid,ref); p->htop+=3; return result;
     }
     Eterm *first=list_val(args[2]),*second=list_val(first[1]);
-    const LbFun *fun=lb_fun(first[0]);
-    if(!is_nil(second[0]) || !fun || lb_fun_arity(fun)!=0) goto refused;
+    const BeamFun *fun=beam_fun(first[0]);
+    if(!is_nil(second[0]) || !fun || beam_fun_arity(fun)!=0) goto refused;
     if(p->entry_module->space->reference_counter==UINT64_MAX) goto limit;
     size_t need,before=p->collections;
-    if(!lb_size_add(LB_REF_WORDS+3,p->heap_reserved,&need) || !lb_heap_reserve(p,need,(size_t)(args-p->reg)+4)) goto memory;
+    if(!beam_size_add(BEAM_REF_WORDS+3,p->heap_reserved,&need) || !beam_heap_reserve(p,need,(size_t)(args-p->reg)+4)) goto memory;
     if(p->collections!=before) p->last_native_cost+=p->last_gc_cost;
     Eterm parent_pid;
-    LbProcessStatus status=lb_process_identity(p,&parent_pid);
-    if(status!=LB_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
-    Eterm ref=lb_reference_write(p->htop,p->entry_module->space->reference_counter); p->htop+=LB_REF_WORDS;
-    LbMonitor *monitor; status=lb_monitor_prepare(p,ref,&monitor);
-    if(status!=LB_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
+    BeamProcessStatus status=beam_process_identity(p,&parent_pid);
+    if(status!=BEAM_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
+    Eterm ref=beam_reference_write(p->htop,p->entry_module->space->reference_counter); p->htop+=BEAM_REF_WORDS;
+    BeamMonitor *monitor; status=beam_monitor_prepare(p,ref,&monitor);
+    if(status!=BEAM_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
     /* Reserve/GC preceded borrowing the reloaded closure and preparing halves.
      * The task attaches both halves before publishing the child's runnable link. */
     Eterm pid;
-    status=lb_task_spawn_fun_monitored_locked(p->world,p,list_val(args[2])[0],monitor,&pid);
-    if(status!=LB_PROCESS_READY) { lb_monitor_discard(monitor); p->status=status; return THE_NON_VALUE; }
+    status=beam_task_spawn_fun_monitored_locked(p->world,p,list_val(args[2])[0],monitor,&pid);
+    if(status!=BEAM_PROCESS_READY) { beam_monitor_discard(monitor); p->status=status; return THE_NON_VALUE; }
     ++p->entry_module->space->reference_counter; /* no fallible work remains after runnable publication */
     Eterm result=TUPLE2(p->htop,pid,ref); p->htop+=3; return result;
-badarg: p->freason=LB_EXC_BADARG; return THE_NON_VALUE;
-refused: p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE;
-limit: p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE;
-memory: p->status=LB_PROCESS_NO_MEMORY; return THE_NON_VALUE;
+badarg: p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
+refused: p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE;
+limit: p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE;
+memory: p->status=BEAM_PROCESS_NO_MEMORY; return THE_NON_VALUE;
 }
-Eterm lb_bif_demonitor_2(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_demonitor_2(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction; p->last_native_cost=1;
-    if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
-    if(!is_boxed(args[0]) || boxed_val(args[0])[0]!=LB_REF_HEADER) goto badarg;
+    if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(!is_boxed(args[0]) || boxed_val(args[0])[0]!=BEAM_REF_HEADER) goto badarg;
     Eterm options=args[1]; int flush=0,info=0;
     while(is_list(options)) {
-        if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
-        if(++p->last_native_cost>LB_MAX_BINARY_BYTES/sizeof(Eterm)) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
+        if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+        if(++p->last_native_cost>BEAM_MAX_BINARY_BYTES/sizeof(Eterm)) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
         Eterm option=list_val(options)[0]; options=list_val(options)[1];
         if(option==am_flush) flush=1;
         else if(option==am_info) info=1;
         else goto badarg;
     }
     if(!is_nil(options)) goto badarg;
-    int removed=lb_monitor_demonitor(p,args[0],flush);
-    if(p->status==LB_PROCESS_WORK_LIMIT) return THE_NON_VALUE;
+    int removed=beam_monitor_demonitor(p,args[0],flush);
+    if(p->status==BEAM_PROCESS_WORK_LIMIT) return THE_NON_VALUE;
     return info?(removed?am_true:am_false):am_true;
-badarg: p->freason=LB_EXC_BADARG; return THE_NON_VALUE;
+badarg: p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
 }
 /* bif.c:process_flag_2. trap_exit is process-local, not inherited by spawn.
  * Unsupported policies remain refusals until their actual consumers exist. */
-Eterm lb_bif_process_flag_2(LbProcess *p,Eterm *args,const BeamInstr *pc)
+Eterm beam_bif_process_flag_2(BeamProcess *p,Eterm *args,const BeamInstr *pc)
 {
     (void)pc; p->last_native_cost=1;
-    if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     if(args[0]==am_trap_exit) {
         if(args[1]!=am_true && args[1]!=am_false) goto badarg;
         Eterm old=(p->flags&F_TRAP_EXIT)?am_true:am_false;
@@ -1239,124 +1239,124 @@ Eterm lb_bif_process_flag_2(LbProcess *p,Eterm *args,const BeamInstr *pc)
         Eterm *tuple=tuple_val(args[0]);
         if(arityval(tuple[0])==2 && tuple[1]==am_monitor_nodes) goto refused;
     }
- badarg: p->freason=LB_EXC_BADARG; return THE_NON_VALUE;
- refused: p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE;
+ badarg: p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
+ refused: p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE;
 }
-Eterm lb_bif_exit_2(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_exit_2(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction; p->last_native_cost=1;
-    if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+    if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     if(!is_internal_pid(args[0])) {
-        if(is_external_pid(args[0]) || (args[0]&_TAG_IMMED1_MASK)==_TAG_IMMED1_PORT) p->status=LB_PROCESS_REFUSED;
-        else p->freason=LB_EXC_BADARG;
+        if(is_external_pid(args[0]) || (args[0]&_TAG_IMMED1_MASK)==_TAG_IMMED1_PORT) p->status=BEAM_PROCESS_REFUSED;
+        else p->freason=BEAM_EXC_BADARG;
         return THE_NON_VALUE;
     }
-    if(!p->world || !p->running) { p->status=LB_PROCESS_REFUSED; return THE_NON_VALUE; }
-    LbProcess *target=lb_pid_lookup(p->entry_module->space->pids,args[0]);
+    if(!p->world || !p->running) { p->status=BEAM_PROCESS_REFUSED; return THE_NON_VALUE; }
+    BeamProcess *target=beam_pid_lookup(p->entry_module->space->pids,args[0]);
     if(!target) return am_true;
-    Eterm from; LbProcessStatus status=lb_process_identity(p,&from);
-    if(status==LB_PROCESS_READY) status=lb_exit_signal_send(p,target,from,args[1],LB_EXIT_EXPLICIT);
-    if(status!=LB_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
+    Eterm from; BeamProcessStatus status=beam_process_identity(p,&from);
+    if(status==BEAM_PROCESS_READY) status=beam_exit_signal_send(p,target,from,args[1],BEAM_EXIT_EXPLICIT);
+    if(status!=BEAM_PROCESS_READY) { p->status=status; return THE_NON_VALUE; }
     return am_true;
 }
-Eterm lb_bif_register_2(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_register_2(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction; p->last_native_cost=3;
-    LbProcessStatus status=lb_registry_register(p,args[0],args[1]);
-    if(status==LB_PROCESS_READY) return am_true;
-    if(status==LB_PROCESS_EXCEPTION) p->freason=LB_EXC_BADARG;
+    BeamProcessStatus status=beam_registry_register(p,args[0],args[1]);
+    if(status==BEAM_PROCESS_READY) return am_true;
+    if(status==BEAM_PROCESS_EXCEPTION) p->freason=BEAM_EXC_BADARG;
     else p->status=status;
     return THE_NON_VALUE;
 }
 /* bif.c:whereis_1/unregister_1 and register.c, over the owning namespace. Ports
  * cannot be registered in this profile. Lookup charges each visited bucket
  * entry; distinguish exhaustion from a genuinely absent registration. */
-static Eterm registered_name(LbProcess *p,Eterm name,int remove)
+static Eterm registered_name(BeamProcess *p,Eterm name,int remove)
 {
-    LbCodeSpace *space=p->entry_module->space;
+    BeamCodeSpace *space=p->entry_module->space;
     p->last_native_cost=1;
-    if(!lb_work_domain_charge(space->domain,1)) {
-        p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
+    if(!beam_work_domain_charge(space->domain,1)) {
+        p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
     }
-    if(!is_atom(name)) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
-    LbProcess *target=lb_registry_lookup(space,name,&p->last_native_cost);
-    if(lb_alloc_domain_failure(space->domain)==LB_ALLOC_WORK_LIMIT) {
-        p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
+    if(!is_atom(name)) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
+    BeamProcess *target=beam_registry_lookup(space,name,&p->last_native_cost);
+    if(beam_alloc_domain_failure(space->domain)==BEAM_ALLOC_WORK_LIMIT) {
+        p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
     }
     if(!remove) return target?target->identity.id:am_undefined;
-    if(!target) { p->freason=LB_EXC_BADARG; return THE_NON_VALUE; }
-    lb_registry_remove(target);
+    if(!target) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
+    beam_registry_remove(target);
     return am_true;
 }
-Eterm lb_bif_registered_0(LbProcess *p,Eterm *args,const BeamInstr *pc)
+Eterm beam_bif_registered_0(BeamProcess *p,Eterm *args,const BeamInstr *pc)
 {
     (void)args; (void)pc; Eterm result;
-    LbProcessStatus status=lb_registry_names(p,&result);
-    if(status!=LB_PROCESS_READY) p->status=status;
+    BeamProcessStatus status=beam_registry_names(p,&result);
+    if(status!=BEAM_PROCESS_READY) p->status=status;
     return result;
 }
-Eterm lb_bif_whereis_1(LbProcess *p,Eterm *args,const BeamInstr *pc)
+Eterm beam_bif_whereis_1(BeamProcess *p,Eterm *args,const BeamInstr *pc)
 { (void)pc; return registered_name(p,args[0],0); }
-Eterm lb_bif_unregister_1(LbProcess *p,Eterm *args,const BeamInstr *pc)
+Eterm beam_bif_unregister_1(BeamProcess *p,Eterm *args,const BeamInstr *pc)
 { (void)pc; return registered_name(p,args[0],1); }
 /* Native bif.c error_1: retain the supplied reason, with error class and
  * logging/trace flags. This does not admit stacktrace construction or unwind. */
-Eterm lb_bif_error_1(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_error_1(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction;
-    p->last_native_cost=1; p->fvalue=args[0]; p->freason=LB_EXC_ERROR;
+    p->last_native_cost=1; p->fvalue=args[0]; p->freason=BEAM_EXC_ERROR;
     return THE_NON_VALUE;
 }
-Eterm lb_bif_throw_1(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_throw_1(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction;
-    p->last_native_cost=1; p->fvalue=args[0]; p->freason=LB_EXC_THROWN;
+    p->last_native_cost=1; p->fvalue=args[0]; p->freason=BEAM_EXC_THROWN;
     return THE_NON_VALUE;
 }
 /* Complete native error_3 option scan and error_2 fallback. Reserve before
  * borrowing moving list/map operands; args points to registered X slots. */
-Eterm lb_bif_error_3(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_error_3(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction; p->last_native_cost=1;
     size_t need,before=p->collections;
-    if(!lb_size_add(4,p->heap_reserved,&need) || !lb_heap_reserve(p,need,3)) {
-        p->status=LB_PROCESS_NO_MEMORY; return THE_NON_VALUE;
+    if(!beam_size_add(4,p->heap_reserved,&need) || !beam_heap_reserve(p,need,3)) {
+        p->status=BEAM_PROCESS_NO_MEMORY; return THE_NON_VALUE;
     }
     if(p->collections!=before) p->last_native_cost+=p->last_gc_cost;
     Eterm info=THE_NON_VALUE,list=args[2];
     while(is_list(list)) {
-        if(!lb_work_domain_charge(p->entry_module->space->domain,1)) { p->status=LB_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
-        if(++p->last_native_cost>LB_MAX_BINARY_BYTES/sizeof(Eterm)) {
-            p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE;
+        if(!beam_work_domain_charge(p->entry_module->space->domain,1)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
+        if(++p->last_native_cost>BEAM_MAX_BINARY_BYTES/sizeof(Eterm)) {
+            p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE;
         }
         Eterm term=list_val(list)[0];
         if(!is_tuple(term)) break;
         Eterm *tuple=tuple_val(term);
         if(arityval(tuple[0])!=2 || tuple[1]!=am_error_info) break;
         info=tuple[2];
-        if(!is_boxed(info) || boxed_val(info)[0]!=LB_FLATMAP_HEADER) break;
+        if(!is_boxed(info) || boxed_val(info)[0]!=BEAM_FLATMAP_HEADER) break;
         list=list_val(list)[1];
     }
     if(!is_nil(list)) info=THE_NON_VALUE;
     if(!is_non_value(info)) {
-        p->fvalue=TUPLE3(p->htop,args[0],args[1],info); p->htop+=4; p->freason=LB_EXC_ERROR_3;
+        p->fvalue=TUPLE3(p->htop,args[0],args[1],info); p->htop+=4; p->freason=BEAM_EXC_ERROR_3;
     } else {
-        p->fvalue=TUPLE2(p->htop,args[0],args[1]); p->htop+=3; p->freason=LB_EXC_ERROR_2;
+        p->fvalue=TUPLE2(p->htop,args[0],args[1]); p->htop+=3; p->freason=BEAM_EXC_ERROR_2;
     }
     return THE_NON_VALUE;
 }
-Eterm lb_bif_make_ref_0(LbProcess *p,Eterm *args,const BeamInstr *instruction)
+Eterm beam_bif_make_ref_0(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)args; (void)instruction;
     p->last_native_cost=1;
     /* Refuse generation wrap, rather than equating a fresh ref with an old
      * value that can still exist. Failure neither consumes an ID nor publishes. */
-    if(p->entry_module->space->reference_counter==UINT64_MAX) { p->status=LB_PROCESS_LIMIT; return THE_NON_VALUE; }
+    if(p->entry_module->space->reference_counter==UINT64_MAX) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
     size_t before=p->collections,need;
-    if(!lb_size_add(LB_REF_WORDS,p->heap_reserved,&need) || !lb_heap_reserve(p,need,0)) {
-        p->status=LB_PROCESS_NO_MEMORY; return THE_NON_VALUE;
+    if(!beam_size_add(BEAM_REF_WORDS,p->heap_reserved,&need) || !beam_heap_reserve(p,need,0)) {
+        p->status=BEAM_PROCESS_NO_MEMORY; return THE_NON_VALUE;
     }
     if(p->collections!=before) p->last_native_cost+=p->last_gc_cost;
-    Eterm result=lb_reference_write(p->htop,p->entry_module->space->reference_counter++);
-    p->htop+=LB_REF_WORDS; return result;
+    Eterm result=beam_reference_write(p->htop,p->entry_module->space->reference_counter++);
+    p->htop+=BEAM_REF_WORDS; return result;
 }

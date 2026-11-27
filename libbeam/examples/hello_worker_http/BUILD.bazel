@@ -41,7 +41,7 @@ cc_test(
     srcs = ["append_inference_test.cpp"],
     data = [":callback_append_fixture"],
     args = ["$(location :callback_append_fixture)"],
-    copts = ["-std=c++17", "-DLB_CALLBACK_APPEND_FIXTURE"],
+    copts = ["-std=c++17", "-DBEAM_CALLBACK_APPEND_FIXTURE"],
     deps = ["//libbeam:libbeam"],
 )
 
@@ -59,7 +59,7 @@ cc_test(
     srcs = ["append_inference_test.cpp"],
     data = [":remote_append_fixture"],
     args = ["$(location :remote_append_fixture)"],
-    copts = ["-std=c++17", "-DLB_REMOTE_APPEND_FIXTURE"],
+    copts = ["-std=c++17", "-DBEAM_REMOTE_APPEND_FIXTURE"],
     deps = ["//libbeam:libbeam"],
 )
 

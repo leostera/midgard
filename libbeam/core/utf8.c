@@ -4,7 +4,7 @@
 #include "utf8.h"
 #include <stdint.h>
 /* Shared, unchanged validation algorithm from the first image slice. */
-int lb_utf8_atom_validate(const unsigned char *data, size_t size)
+int beam_utf8_atom_validate(const unsigned char *data, size_t size)
 {
     size_t pos = 0, characters = 0;
     if ((!data && size) || size > 4 * 255) return 0;

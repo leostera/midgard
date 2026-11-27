@@ -53,7 +53,7 @@ static int compare_unaligned(const byte *a_ptr,Uint a_offs,const byte *b_ptr,Uin
         if(++b_offs==8) { b_offs=0; b=*b_ptr++; }
     }
 }
-int lb_bitstrings_equal(LbBitstringView a,LbBitstringView b)
+int beam_bitstrings_equal(BeamBitstringView a,BeamBitstringView b)
 {
     const byte *ap,*bp;
     if(a.bit_size!=b.bit_size) return 0;
@@ -65,17 +65,17 @@ int lb_bitstrings_equal(LbBitstringView a,LbBitstringView b)
 }
 
 typedef struct { Uint local[16],*words; size_t count,capacity; } WordStack;
-static void clear_stack(LbAllocDomain *domain,WordStack *stack)
+static void clear_stack(BeamAllocDomain *domain,WordStack *stack)
 {
-    if(stack->words!=stack->local && lb_alloc_domain_release(domain,stack->words)!=LB_ALLOC_OK) abort();
+    if(stack->words!=stack->local && beam_alloc_domain_release(domain,stack->words)!=BEAM_ALLOC_OK) abort();
 }
-static int reserve(LbAllocDomain *domain,WordStack *stack,size_t need)
+static int reserve(BeamAllocDomain *domain,WordStack *stack,size_t need)
 {
     const size_t max_words=64u*1024u*1024u/sizeof(Uint);
     size_t capacity=stack->capacity; void *memory;
     if(need<=capacity-stack->count) return 1;
     do { if(capacity>max_words/2) return 0; capacity*=2; } while(need>capacity-stack->count);
-    if(lb_alloc_domain_allocate(domain,capacity*sizeof(Uint),&memory)!=LB_ALLOC_OK) return 0;
+    if(beam_alloc_domain_allocate(domain,capacity*sizeof(Uint),&memory)!=BEAM_ALLOC_OK) return 0;
     memcpy(memory,stack->words,stack->count*sizeof(Uint)); clear_stack(domain,stack);
     stack->words=memory; stack->capacity=capacity; return 1;
 }
@@ -84,21 +84,21 @@ static int reserve(LbAllocDomain *domain,WordStack *stack,size_t need)
 #define PUSH3(x,y,z) do { if(!reserve(domain,&stack,3)) goto no_memory; \
     stack.words[stack.count++]=(x); stack.words[stack.count++]=(y); stack.words[stack.count++]=(z); } while(0)
 #define POP() (assert(stack.count),stack.words[--stack.count])
-LbAllocStatus lb_term_equal(LbAllocDomain *domain,Eterm a,Eterm b,int *equal)
+BeamAllocStatus beam_term_equal(BeamAllocDomain *domain,Eterm a,Eterm b,int *equal)
 {
     WordStack stack; Sint sz; Eterm *aa,*bb;
-    if(!domain || !equal) return LB_ALLOC_INVALID;
+    if(!domain || !equal) return BEAM_ALLOC_INVALID;
     stack.words=stack.local; stack.count=0; stack.capacity=16;
 tailrecur:
     if(a==b) goto pop_next;
 tailrecur_ne:
-    if(!lb_work_domain_charge(domain,1)) goto work_limit;
+    if(!beam_work_domain_charge(domain,1)) goto work_limit;
     switch(primary_tag(a)) {
     case TAG_PRIMARY_LIST:
         if(is_list(b)) {
             Eterm *aval=list_val(a),*bval=list_val(b);
             for(;;) {
-                if(!lb_work_domain_charge(domain,1)) goto work_limit;
+                if(!beam_work_domain_charge(domain,1)) goto work_limit;
                 Eterm atmp=CAR(aval),btmp=CAR(bval);
                 if(atmp!=btmp) {
                     PUSH2(CDR(bval),CDR(aval)); a=atmp; b=btmp; goto tailrecur_ne;
@@ -119,36 +119,36 @@ tailrecur_ne:
             if(!sz) goto pop_next;
             ++aa; ++bb; goto term_array;
         case FUN_SUBTAG: {
-            const LbFun *af=lb_fun(a),*bf=lb_fun(b);
+            const BeamFun *af=beam_fun(a),*bf=beam_fun(b);
             if(!bf || af->thing_word!=bf->thing_word) goto not_equal;
-            if(lb_fun_is_external(af)) {
+            if(beam_fun_is_external(af)) {
                 if(af->entry.exp!=bf->entry.exp) goto not_equal;
             } else if(af->entry.fun!=bf->entry.fun) goto not_equal;
-            sz=(Sint)lb_fun_free(af); if(!sz) goto pop_next;
+            sz=(Sint)beam_fun_free(af); if(!sz) goto pop_next;
             aa=(Eterm *)af->env; bb=(Eterm *)bf->env; goto term_array;
         }
         case REF_SUBTAG: {
-            const LbOrdinaryRef *ar=lb_reference(a),*br=lb_reference(b);
+            const BeamOrdinaryRef *ar=beam_reference(a),*br=beam_reference(b);
             if(br && ar->num[0]==br->num[0] && ar->num[1]==br->num[1] && ar->num[2]==br->num[2]) goto pop_next;
             break;
         }
         case MAP_SUBTAG: {
-            aa=boxed_val(a); (void)lb_map_object_words(aa);
+            aa=boxed_val(a); (void)beam_map_object_words(aa);
             if(!is_boxed(b) || *boxed_val(b)!=*aa) goto not_equal;
-            bb=boxed_val(b); (void)lb_map_object_words(bb);
-            size_t offset=lb_map_object_child_offset(aa);
-            size_t count=lb_map_object_child_count(aa);
-            if(offset==2 && aa[0]!=LB_FLATMAP_HEADER && aa[1]!=bb[1]) goto not_equal;
-            if(aa[0]==LB_FLATMAP_HEADER && aa[1]!=bb[1]) goto not_equal;
+            bb=boxed_val(b); (void)beam_map_object_words(bb);
+            size_t offset=beam_map_object_child_offset(aa);
+            size_t count=beam_map_object_child_count(aa);
+            if(offset==2 && aa[0]!=BEAM_FLATMAP_HEADER && aa[1]!=bb[1]) goto not_equal;
+            if(aa[0]==BEAM_FLATMAP_HEADER && aa[1]!=bb[1]) goto not_equal;
             if(!count) goto pop_next;
             aa+=offset; bb+=offset; sz=(Sint)count; goto term_array;
         }
         case HEAP_BITS_SUBTAG:case SUB_BITS_SUBTAG: {
-            LbBitstringView av,bv;
-            if(!lb_bitstring_view(a,&av)) abort();
-            if(!lb_bitstring_view(b,&bv)) goto not_equal;
-            if(av.bit_size==bv.bit_size && !lb_work_domain_charge(domain,lb_work_bulk_units((av.bit_size+7)/8))) goto work_limit;
-            if(lb_bitstrings_equal(av,bv)) goto pop_next;
+            BeamBitstringView av,bv;
+            if(!beam_bitstring_view(a,&av)) abort();
+            if(!beam_bitstring_view(b,&bv)) goto not_equal;
+            if(av.bit_size==bv.bit_size && !beam_work_domain_charge(domain,beam_work_bulk_units((av.bit_size+7)/8))) goto work_limit;
+            if(beam_bitstrings_equal(av,bv)) goto pop_next;
             break;
         }
         case POS_BIG_SUBTAG:case NEG_BIG_SUBTAG: {
@@ -158,7 +158,7 @@ tailrecur_ne:
             if(*aa!=*bb) goto not_equal;
             i=*aa>>_HEADER_ARITY_OFFS;
             while(i--) {
-                if(!lb_work_domain_charge(domain,1)) goto work_limit;
+                if(!beam_work_domain_charge(domain,1)) goto work_limit;
                 if(*++aa!=*++bb) goto not_equal;
             }
             goto pop_next;
@@ -181,7 +181,7 @@ term_array:
     {
         Eterm *ap=aa,*bp=bb; Sint i=sz;
         for(;;) {
-            if(!lb_work_domain_charge(domain,1)) goto work_limit;
+            if(!beam_work_domain_charge(domain,1)) goto work_limit;
             if(*ap!=*bp) break;
             if(--i==0) goto pop_next;
             ++ap; ++bp;
@@ -199,13 +199,13 @@ pop_next:
         }
         a=something; b=POP(); goto tailrecur;
     }
-    clear_stack(domain,&stack); *equal=1; return LB_ALLOC_OK;
+    clear_stack(domain,&stack); *equal=1; return BEAM_ALLOC_OK;
 not_equal:
-    clear_stack(domain,&stack); *equal=0; return LB_ALLOC_OK;
+    clear_stack(domain,&stack); *equal=0; return BEAM_ALLOC_OK;
 no_memory:
-    clear_stack(domain,&stack); return LB_ALLOC_NO_MEMORY;
+    clear_stack(domain,&stack); return BEAM_ALLOC_NO_MEMORY;
 work_limit:
-    clear_stack(domain,&stack); return LB_ALLOC_WORK_LIMIT;
+    clear_stack(domain,&stack); return BEAM_ALLOC_WORK_LIMIT;
 }
 static int float_value(Eterm term,double *value)
 {
@@ -213,23 +213,23 @@ static int float_value(Eterm term,double *value)
     if(!is_boxed(term) || (*boxed_val(term)&_TAG_HEADER_MASK)!=FLOAT_SUBTAG) return 0;
     bits=boxed_val(term)[1]; memcpy(value,&bits,sizeof(*value)); return 1;
 }
-static LbAllocStatus integer_float_equal(LbAllocDomain *domain,Eterm integer,double value,int *equal)
+static BeamAllocStatus integer_float_equal(BeamAllocDomain *domain,Eterm integer,double value,int *equal)
 {
     uint64_t bits,significand; Uint small_magnitude=0; int negative,e2; size_t count=0,n; const Uint *digits;
     Uint float_digits[18]={0}; unsigned exponent; memcpy(&bits,&value,sizeof(bits));
     exponent=(unsigned)((bits>>52)&0x7ff); significand=bits&((UINT64_C(1)<<52)-1);
-    if(exponent==0x7ff) { *equal=0; return LB_ALLOC_OK; }
+    if(exponent==0x7ff) { *equal=0; return BEAM_ALLOC_OK; }
     negative=(int)(bits>>63);
     if(exponent) { significand|=UINT64_C(1)<<52; e2=(int)exponent-1023-52; }
     else e2=-1074;
-    if(!significand) { *equal=is_small(integer) && signed_val(integer)==0; return LB_ALLOC_OK; }
+    if(!significand) { *equal=is_small(integer) && signed_val(integer)==0; return BEAM_ALLOC_OK; }
     if(e2<0) {
         unsigned shift=(unsigned)-e2;
-        if(shift>=64 || (significand&((UINT64_C(1)<<shift)-1))) { *equal=0; return LB_ALLOC_OK; }
+        if(shift>=64 || (significand&((UINT64_C(1)<<shift)-1))) { *equal=0; return BEAM_ALLOC_OK; }
         significand>>=shift; e2=0;
-        if(!significand) { *equal=is_small(integer) && signed_val(integer)==0; return LB_ALLOC_OK; }
+        if(!significand) { *equal=is_small(integer) && signed_val(integer)==0; return BEAM_ALLOC_OK; }
     }
-    if(e2/64>=18) { *equal=0; return LB_ALLOC_OK; }
+    if(e2/64>=18) { *equal=0; return BEAM_ALLOC_OK; }
     size_t word=(unsigned)e2/64; unsigned bit=(unsigned)e2%64;
     float_digits[word]=significand<<bit; count=word+1;
     if(bit && (significand>>(64-bit))) { float_digits[word+1]=significand>>(64-bit); count=word+2; }
@@ -240,21 +240,21 @@ static LbAllocStatus integer_float_equal(LbAllocDomain *domain,Eterm integer,dou
     } else {
         const Uint *boxed=boxed_val(integer);
         negative=(*boxed&_TAG_HEADER_MASK)==NEG_BIG_SUBTAG;
-        digits=boxed+1; n=lb_big_size(integer);
+        digits=boxed+1; n=beam_big_size(integer);
     }
-    if(negative!=(int)(bits>>63) && (count || (n==1 && digits[0]))) { *equal=0; return LB_ALLOC_OK; }
-    if(n!=count) { *equal=0; return LB_ALLOC_OK; }
-    if(!lb_work_domain_charge(domain,count?count:1))
-        return lb_alloc_domain_failure(domain)==LB_ALLOC_WORK_LIMIT?LB_ALLOC_WORK_LIMIT:LB_ALLOC_NO_MEMORY;
-    for(size_t i=0;i<count;++i) if(digits[i]!=float_digits[i]) { *equal=0; return LB_ALLOC_OK; }
-    *equal=1; return LB_ALLOC_OK;
+    if(negative!=(int)(bits>>63) && (count || (n==1 && digits[0]))) { *equal=0; return BEAM_ALLOC_OK; }
+    if(n!=count) { *equal=0; return BEAM_ALLOC_OK; }
+    if(!beam_work_domain_charge(domain,count?count:1))
+        return beam_alloc_domain_failure(domain)==BEAM_ALLOC_WORK_LIMIT?BEAM_ALLOC_WORK_LIMIT:BEAM_ALLOC_NO_MEMORY;
+    for(size_t i=0;i<count;++i) if(digits[i]!=float_digits[i]) { *equal=0; return BEAM_ALLOC_OK; }
+    *equal=1; return BEAM_ALLOC_OK;
 }
-LbAllocStatus lb_term_loose_equal(LbAllocDomain *domain,Eterm a,Eterm b,int *equal)
+BeamAllocStatus beam_term_loose_equal(BeamAllocDomain *domain,Eterm a,Eterm b,int *equal)
 {
     double left,right; int left_float=float_value(a,&left),right_float=float_value(b,&right);
-    if(!domain || !equal) return LB_ALLOC_INVALID;
-    if(left_float && right_float) { *equal=left==right; return LB_ALLOC_OK; }
-    if(left_float && lb_is_integer(b)) return integer_float_equal(domain,b,left,equal);
-    if(right_float && lb_is_integer(a)) return integer_float_equal(domain,a,right,equal);
-    return lb_term_equal(domain,a,b,equal);
+    if(!domain || !equal) return BEAM_ALLOC_INVALID;
+    if(left_float && right_float) { *equal=left==right; return BEAM_ALLOC_OK; }
+    if(left_float && beam_is_integer(b)) return integer_float_equal(domain,b,left,equal);
+    if(right_float && beam_is_integer(a)) return integer_float_equal(domain,a,right,equal);
+    return beam_term_equal(domain,a,b,equal);
 }

@@ -99,22 +99,22 @@ inline std::string fallible_equality(std::string body) {
     const auto branch = body.rfind("  if (", begin);
     if (branch == std::string::npos) throw std::runtime_error("Equality outside reviewed condition");
     const auto guard = match[1] == "eq" ? "!is_immed(src) && " : "";
-    const auto prefix = std::string("  int lb_equal=0;\n  if (") + guard +
-        "lb_term_equal(c_p->entry_module->space->domain, " + body.substr(args_begin, args_end - args_begin - 1) +
-        ", &lb_equal)!=LB_ALLOC_OK) goto memory_failure;\n";
-    return body.substr(0, branch) + prefix + body.substr(branch, begin - branch) + "lb_equal" + body.substr(args_end);
+    const auto prefix = std::string("  int beam_equal=0;\n  if (") + guard +
+        "beam_term_equal(c_p->entry_module->space->domain, " + body.substr(args_begin, args_end - args_begin - 1) +
+        ", &beam_equal)!=BEAM_ALLOC_OK) goto memory_failure;\n";
+    return body.substr(0, branch) + prefix + body.substr(branch, begin - branch) + "beam_equal" + body.substr(args_end);
 }
 inline std::string owned_ordered_compare(std::string body) {
     return regex_adapt(body, R"(CMP_(GE|LT)(?:_LITERAL)?_ACTION\((.*?), (.*?), ([\s\S]*?Goto\(\*I\);)\);)",
         [](const std::smatch& m) {
             return std::string("Eterm operands[2]={")+m[2].str()+","+m[3].str()+"},comparison;\n"
-                "  SWAPOUT; comparison=lb_bif_"+(m[1]=="GE"?"sge":"slt")+"_2(c_p,operands,I); SWAPIN;\n"
+                "  SWAPOUT; comparison=beam_bif_"+(m[1]=="GE"?"sge":"slt")+"_2(c_p,operands,I); SWAPIN;\n"
                 "  FCALLS-=(Sint)c_p->last_native_cost;\n"
-                "  if(c_p->status==LB_PROCESS_WORK_LIMIT) goto work_failure;\n"
-                "  if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;\n"
-                "  if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;\n"
-                "  if(c_p->status==LB_PROCESS_ENVIRONMENT) goto environment_failure;\n"
-                "  if(c_p->status==LB_PROCESS_REFUSED) goto execution_refused;\n"
+                "  if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;\n"
+                "  if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;\n"
+                "  if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;\n"
+                "  if(c_p->status==BEAM_PROCESS_ENVIRONMENT) goto environment_failure;\n"
+                "  if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;\n"
                 "  if(comparison!=am_true && comparison!=am_false) goto malformed_code;\n"
                 "  if(comparison==am_false) { "+m[4].str()+" }";
         },1);
@@ -123,18 +123,18 @@ inline std::string fallible_arithmetic(std::string body) {
     const bool unary = contains(body, "erts_unary_minus");
     const std::string operation = contains(body, "erts_mixed_times") ? "times" : "plus";
     const auto native = unary ? std::string("erts_unary_minus") : "erts_mixed_" + operation;
-    const auto owned = unary ? std::string("lb_unary_minus") : "lb_mixed_" + operation;
+    const auto owned = unary ? std::string("beam_unary_minus") : "beam_mixed_" + operation;
     const auto bif = unary ? std::string("BIF_sminus_1") : "BIF_s" + operation + "_2";
     if (!contains(body, native)) return body;
     remove_arithmetic_debug(body);
     regex_adapt_exact(body, "result = " + native + R"(\s*\(c_p, ([^;]+)\);)",
         "SWAPOUT; result = " + owned + "(c_p, $1); SWAPIN;\n"
         "      dst_ptr = REG_TARGET_PTR(dst); FCALLS -= (Sint)c_p->last_native_cost;\n"
-        "      if (lb_alloc_domain_failure(c_p->entry_module->space->domain)==LB_ALLOC_WORK_LIMIT) goto work_failure;\n"
-        "      if (c_p->status == LB_PROCESS_NO_MEMORY) goto memory_failure;\n"
-        "      if (c_p->status == LB_PROCESS_LIMIT) goto resource_limit;\n"
-        "      if (c_p->status == LB_PROCESS_ENVIRONMENT) goto environment_failure;\n"
-        "      if (c_p->status == LB_PROCESS_EXCEPTION) goto find_func_info;");
+        "      if (beam_alloc_domain_failure(c_p->entry_module->space->domain)==BEAM_ALLOC_WORK_LIMIT) goto work_failure;\n"
+        "      if (c_p->status == BEAM_PROCESS_NO_MEMORY) goto memory_failure;\n"
+        "      if (c_p->status == BEAM_PROCESS_LIMIT) goto resource_limit;\n"
+        "      if (c_p->status == BEAM_PROCESS_ENVIRONMENT) goto environment_failure;\n"
+        "      if (c_p->status == BEAM_PROCESS_EXCEPTION) goto find_func_info;");
     const auto error = "I = handle_error(c_p, I, reg, &BIF_TRAP_EXPORT(" + bif + ")->info.mfa);\n      goto post_error_handling;";
     replace_count(body, error, "goto find_func_info;", contains(body, "OpCase(i_increment_rWd)") ? 0 : 1);
     replace_all(body, "(Sint)increment_val << _TAG_IMMED1_SIZE", "(Sint)((Uint)increment_val << _TAG_IMMED1_SIZE)");
@@ -147,12 +147,12 @@ inline std::string fallible_integer_division(std::string body) {
     const std::string bif = division ? "BIF_intdiv_2" : "BIF_rem_2";
     remove_arithmetic_debug(body);
     replace_exactly_once(body, "succeeded = erts_int_div_rem(c_p, " + operands + ", &q, &r);",
-        "SWAPOUT; succeeded = lb_int_div_rem(c_p, " + operands + ", &q, &r); SWAPIN;\n"
+        "SWAPOUT; succeeded = beam_int_div_rem(c_p, " + operands + ", &q, &r); SWAPIN;\n"
         "        dst_ptr = REG_TARGET_PTR(dst); FCALLS -= (Sint)c_p->last_native_cost;\n"
-        "        if(lb_alloc_domain_failure(c_p->entry_module->space->domain)==LB_ALLOC_WORK_LIMIT) goto work_failure;\n"
-        "        if(c_p->status==LB_PROCESS_NO_MEMORY) goto memory_failure;\n"
-        "        if(c_p->status==LB_PROCESS_LIMIT) goto resource_limit;\n"
-        "        if(c_p->status==LB_PROCESS_INVALID) goto malformed_code;");
+        "        if(beam_alloc_domain_failure(c_p->entry_module->space->domain)==BEAM_ALLOC_WORK_LIMIT) goto work_failure;\n"
+        "        if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;\n"
+        "        if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;\n"
+        "        if(c_p->status==BEAM_PROCESS_INVALID) goto malformed_code;");
     regex_adapt_exact(body, "I = handle_error\\(c_p, I, reg, &BIF_TRAP_EXPORT\\(" + bif +
         R"(\)->info.mfa\);\s*goto post_error_handling;)", "goto find_func_info;", 2);
     return body;

@@ -49,25 +49,25 @@ int main(int argc, char **argv)
 {
     CHECK(argc == 2);
     Memory memory = {0};
-    LbSystemAllocator allocator = {&memory, allocate, release};
-    LbEngine *engine = NULL;
-    LbCodeSpace *space = NULL;
-    CHECK(lb_engine_create(&allocator, &engine) == LB_ENGINE_OK);
-    CHECK(lb_code_space_create(engine, &space) == LB_CODE_OK);
+    BeamSystemAllocator allocator = {&memory, allocate, release};
+    BeamEngine *engine = NULL;
+    BeamCodeSpace *space = NULL;
+    CHECK(beam_engine_create(&allocator, &engine) == BEAM_ENGINE_OK);
+    CHECK(beam_code_space_create(engine, &space) == BEAM_CODE_OK);
 
     size_t byte_count;
     unsigned char *bytes = read_file(argv[1], &byte_count);
-    LbBeamProgram *program = NULL;
-    LbBeamError error;
-    CHECK(lb_beam_program_prepare(space->domain, space->atoms, bytes, byte_count,
-                                  &program, &error) == LB_BEAM_OK);
-    const LbBeamImageInfo *info = lb_beam_image_info(program->image);
+    BeamBeamProgram *program = NULL;
+    BeamBeamError error;
+    CHECK(beam_beam_program_prepare(space->domain, space->atoms, bytes, byte_count,
+                                  &program, &error) == BEAM_BEAM_OK);
+    const BeamBeamImageInfo *info = beam_beam_image_info(program->image);
     BeamFile_ImportEntry *imports = calloc(info->import_count ? info->import_count : 1,
                                            sizeof(*imports));
     CHECK(imports != NULL);
     for (size_t i = 0; i < info->import_count; ++i) {
-        LbBeamImport import;
-        CHECK(lb_beam_image_import(program->image, i, &import) == LB_BEAM_OK);
+        BeamBeamImport import;
+        CHECK(beam_beam_image_import(program->image, i, &import) == BEAM_BEAM_OK);
         imports[i] = (BeamFile_ImportEntry){program->file_atoms[import.module],
                                             program->file_atoms[import.function],
                                             import.arity};
@@ -77,7 +77,7 @@ int main(int argc, char **argv)
                          .label_count = info->label_count};
     state.beam.imports.count = info->import_count;
     state.beam.imports.entries = imports;
-    CHECK(lb_verify_program(&state) == LB_CODE_OK);
+    CHECK(beam_verify_program(&state) == BEAM_CODE_OK);
 
     int found_full_word_equality = 0;
     for (BeamOp *op = program->ops; op; op = op->next) {
@@ -109,11 +109,11 @@ int main(int argc, char **argv)
     if (sizeof(Uint) == 8) CHECK(found_full_word_equality);
 
     free(imports);
-    lb_beam_program_destroy(program);
+    beam_beam_program_destroy(program);
     free(bytes);
-    CHECK(lb_code_space_destroy(space) == LB_CODE_OK);
-    CHECK(lb_engine_shutdown(engine) == LB_ENGINE_OK);
-    lb_engine_release(engine);
+    CHECK(beam_code_space_destroy(space) == BEAM_CODE_OK);
+    CHECK(beam_engine_shutdown(engine) == BEAM_ENGINE_OK);
+    beam_engine_release(engine);
     CHECK(memory.live == 0);
     puts("CORE_BS_MATCH_EQUALITY_OK full_word_admitted=true");
     return 0;
