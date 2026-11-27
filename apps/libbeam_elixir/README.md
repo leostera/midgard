@@ -9,7 +9,7 @@ never runs on an Elixir scheduler. A Port exit invalidates all its handles.
 **Not ready for Hex releases:** the host is temporarily linked to libbeam's
 experimental C++ implementation. The libbeam team must provide a versioned
 native distribution/C ABI and a compatible-version query before publishing.
-The `libbeam-port-v2` handshake versions only this development wire protocol.
+The `libbeam-port-v3` handshake versions only this development wire protocol.
 
 ## Local build
 
@@ -51,6 +51,37 @@ opt-in through `:virtual_time`, with `:epoch_ms` and optional idle
 `:auto_advance`; `Libbeam.Isolate.advance_time/2` remains available for manual
 clock control. Each Isolate owns its clock.
 
+### Isolates sending to each other
+
+An Isolate can expose names it registers, and another Isolate of the same
+Engine can bind to them, as a manifest would declare:
+
+```elixir
+{:ok, service} = Libbeam.Engine.create_isolate(engine, expose: [:my_service])
+{:ok, client} = Libbeam.Engine.create_isolate(engine, bindings: [my_service: service])
+```
+
+The service registers a process as usual, and the client sends by name:
+
+```elixir
+# in the service Isolate
+:erlang.register(:my_service, spawn(fn -> loop() end))
+
+# in the client Isolate
+send(:my_service, {:hello, "Joe"})
+```
+
+Messages are copied into the service, data only: atoms, numbers, binaries,
+lists, tuples and maps of up to 32 keys. A PID, reference, fun or port
+raises `badarg` in the sender, so `self()` can't travel. For a reply, the
+client exposes a name of its own and the service binds it
+(`Libbeam.Isolate.bind(service, :client_inbox, client)`). A send to a name
+with no registered process, or to a stopped service, raises `badarg`, like
+any unregistered name. Names are exposed and bound before an Isolate's first
+call. The service pays for what it receives: messages count against its
+memory, and each is handled under a fresh invocation work budget. See
+libbeam's README for the details.
+
 For the optional full-closure integration test, pass a complete `LBAPP001`
 fixture as `LIBBEAM_PORT_NATIVE=1 LIBBEAM_HELLO_BUNDLE=/absolute/path/to/hello_worker.bundle mix test`.
 This fixture test does not turn the existing 32-BEAM `.midgard/` artifact into
@@ -88,9 +119,9 @@ prototype.
 Both directions use `{:packet, 4}` framing with a **32 MiB** maximum frame.
 Commands: `<<1, request_id::64, opcode::8, payload::binary>>`. Responses:
 `<<1, request_id::64, status::8, payload::binary>>`. Handshake uses request
-ID zero and returns `libbeam-port-v2`. Operations 1–6 are create, atomic
-module-group load, call, stop/reclaim, shutdown, and manual virtual-time
-advance. Status zero returns success;
+ID zero and returns `libbeam-port-v3`. Operations 1–8 are create, atomic
+module-group load, call, stop/reclaim, shutdown, manual virtual-time
+advance, expose, and bind. Status zero returns success;
 status one carries a bounded error code/message. The Engine GenServer never
 waits for guest execution inside a callback: it stores `GenServer.from()`
 and replies on the matching Port message. The native host polls pending calls

@@ -11,7 +11,7 @@ defmodule Libbeam.Engine do
   alias Libbeam.{Error, Isolate, PortProtocol}
 
   @handshake <<1, 0::64, 0>>
-  @handshake_reply <<1, 0::64, 0, "libbeam-port-v2">>
+  @handshake_reply <<1, 0::64, 0, "libbeam-port-v3">>
 
   def start_link(options \\ []) do
     GenServer.start_link(__MODULE__, options, Keyword.take(options, [:name]))
@@ -21,12 +21,123 @@ defmodule Libbeam.Engine do
     GenServer.start(__MODULE__, options, Keyword.take(options, [:name]))
   end
 
+  @doc """
+  Creates an Isolate. Besides resource limits, `options` can name what it
+  shares with other Isolates of this Engine, as a manifest would:
+
+    * `expose: [:my_service]` lets other Isolates bind to the process this one
+      registers as `:my_service`;
+    * `bindings: [my_service: service]` makes `send(:my_service, msg)` here
+      deliver to the process `service` exposes as `:my_service`. Use
+      `{service, :other_name}` when the names differ.
+
+  Messages carry data only; see `Libbeam.Isolate.bind/4`.
+  """
   def create_isolate(engine, options \\ []) do
-    case PortProtocol.create_payload(options) do
-      {:ok, payload} -> request(engine, :create, payload, :create)
-      {:error, message} -> {:error, Error.exception(code: :invalid_argument, message: message)}
+    {names, limits} = Keyword.split(options, [:expose, :bindings])
+
+    with {:ok, exposes, bindings} <- parse_names(engine, names),
+         {:ok, payload} <- invalid(PortProtocol.create_payload(limits)),
+         {:ok, isolate} <- request(engine, :create, payload, :create) do
+      case configure(isolate, exposes, bindings) do
+        :ok ->
+          {:ok, isolate}
+
+        error ->
+          _ = stop_isolate(isolate)
+          error
+      end
     end
   end
+
+  def expose(%Isolate{engine: engine, id: id}, name) do
+    with {:ok, payload} <- invalid(PortProtocol.expose_payload(id, name)),
+         do: request(engine, :expose, payload, :unit)
+  end
+
+  def bind(
+        %Isolate{engine: engine, id: id},
+        local,
+        %Isolate{engine: target_engine, id: target},
+        exposed
+      ) do
+    if same_engine?(engine, target_engine) do
+      with {:ok, payload} <- invalid(PortProtocol.bind_payload(id, local, target, exposed)),
+           do: request(engine, :bind, payload, :unit)
+    else
+      {:error,
+       Error.exception(
+         code: :invalid_argument,
+         message: "bind needs an Isolate of the same Engine"
+       )}
+    end
+  end
+
+  defp parse_names(engine, names) do
+    exposes = Keyword.get(names, :expose, [])
+    bindings = Keyword.get(names, :bindings, [])
+
+    bindings =
+      if Keyword.keyword?(bindings),
+        do:
+          Enum.map(bindings, fn
+            {local, %Isolate{} = target} ->
+              {local, target, local}
+
+            {local, {%Isolate{} = target, exposed}} when is_atom(exposed) ->
+              {local, target, exposed}
+
+            _ ->
+              :error
+          end),
+        else: [:error]
+
+    cond do
+      not (is_list(exposes) and Enum.all?(exposes, &is_atom/1)) ->
+        {:error,
+         Error.exception(code: :invalid_argument, message: "expose takes a list of atoms")}
+
+      :error in bindings ->
+        {:error,
+         Error.exception(
+           code: :invalid_argument,
+           message: "bindings takes name: isolate or name: {isolate, exposed_name}"
+         )}
+
+      not Enum.all?(bindings, fn {_, target, _} -> same_engine?(engine, target.engine) end) ->
+        {:error,
+         Error.exception(
+           code: :invalid_argument,
+           message: "bind needs an Isolate of the same Engine"
+         )}
+
+      true ->
+        {:ok, exposes, bindings}
+    end
+  end
+
+  defp configure(isolate, exposes, bindings) do
+    with :ok <- each(exposes, &expose(isolate, &1)),
+         do:
+           each(bindings, fn {local, target, exposed} -> bind(isolate, local, target, exposed) end)
+  end
+
+  defp each(items, fun) do
+    Enum.reduce_while(items, :ok, fn item, :ok ->
+      case fun.(item) do
+        :ok -> {:cont, :ok}
+        error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp same_engine?(engine, engine), do: true
+  defp same_engine?(a, b), do: GenServer.whereis(a) == GenServer.whereis(b)
+
+  defp invalid({:error, message}),
+    do: {:error, Error.exception(code: :invalid_argument, message: message)}
+
+  defp invalid(ok), do: ok
 
   def load_modules(%Isolate{engine: engine, id: id}, beams, options \\ []) do
     case PortProtocol.load_payload(id, beams, options) do

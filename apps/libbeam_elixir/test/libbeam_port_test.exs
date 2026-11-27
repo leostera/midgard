@@ -39,6 +39,56 @@ defmodule LibbeamPortTest do
     assert :ok = Engine.shutdown(engine)
   end
 
+  test "expose and bind encode names as UTF-8 atoms" do
+    assert {:ok, <<7::64, 10::16, "my_service">>} = PortProtocol.expose_payload(7, :my_service)
+    assert {:error, _} = PortProtocol.expose_payload(7, nil)
+
+    assert {:ok, <<7::64, 9::64, 3::16, "svc", 10::16, "my_service">>} =
+             PortProtocol.bind_payload(7, :svc, 9, :my_service)
+
+    assert {:error, _} = PortProtocol.bind_payload(0, :svc, 9, :my_service)
+  end
+
+  @tag :native
+  test "Isolates send to each other by bound names" do
+    [service_beam, client_beam] =
+      for name <- ["binding_service", "binding_client"] do
+        source = Path.join(__DIR__, "libbeam/#{name}.erl")
+        {:ok, _, beam} = :compile.file(String.to_charlist(source), [:binary, :deterministic])
+        beam
+      end
+
+    {:ok, engine} = Engine.start_link()
+    {:ok, service} = Engine.create_isolate(engine, expose: [:my_service])
+
+    {:ok, client} =
+      Engine.create_isolate(engine, expose: [:client_inbox], bindings: [my_service: service])
+
+    # Replies come back through a binding the other way.
+    assert :ok = Isolate.bind(service, :client_inbox, client)
+
+    assert {:error,
+            %Libbeam.Error{code: 1, message: "target Isolate does not expose not_exposed"}} =
+             Engine.create_isolate(engine, bindings: [other: {service, :not_exposed}])
+
+    assert {:error, %Libbeam.Error{code: :invalid_argument}} =
+             Engine.create_isolate(engine, bindings: [other: :not_an_isolate])
+
+    assert :ok = Isolate.load_modules(service, [service_beam])
+    assert :ok = Isolate.load_modules(client, [client_beam])
+    assert {:ok, <<>>} = Isolate.call(service, "binding_service", "start", <<>>)
+    assert {:ok, <<>>} = Isolate.call(client, "binding_client", "noop", <<>>)
+
+    assert {:ok, "sent"} = Isolate.call(client, "binding_client", "send", "payload")
+    assert {:ok, "ok"} = Isolate.call(service, "binding_service", "check", "payload")
+    assert {:ok, "pong:hi"} = Isolate.call(client, "binding_client", "ping", "hi")
+    assert {:ok, "badarg"} = Isolate.call(client, "binding_client", "send_pid", <<>>)
+
+    assert :ok = Isolate.stop(client)
+    assert :ok = Isolate.stop(service)
+    assert :ok = Engine.shutdown(engine)
+  end
+
   test "packet parser rejects malformed messages and oversize inputs" do
     assert {:error, _} = PortProtocol.decode(<<1, 1::64, 1, 1::16, 4::16, "bad">>)
     assert {:error, _} = PortProtocol.decode(<<2, 1::64, 0>>)

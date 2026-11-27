@@ -24,7 +24,9 @@ namespace {
 using Clock = std::chrono::steady_clock;
 constexpr std::size_t max_frame = 32u * 1024u * 1024u;
 constexpr std::uint8_t version = 1;
-enum Operation : std::uint8_t { hello = 0, create = 1, load = 2, call = 3, stop = 4, shutdown = 5, advance_time = 6 };
+enum Operation : std::uint8_t {
+    hello = 0, create = 1, load = 2, call = 3, stop = 4, shutdown = 5, advance_time = 6, expose = 7, bind = 8
+};
 
 struct Reader {
     std::string_view bytes;
@@ -139,7 +141,7 @@ class Host {
         switch (operation) {
         case hello:
             if (id != 0 || !payload.done()) throw std::runtime_error("invalid handshake");
-            send(0, 0, "libbeam-port-v2");
+            send(0, 0, "libbeam-port-v3");
             break;
         case create: {
             const auto memory = payload.integer(8), work = payload.integer(8);
@@ -218,6 +220,29 @@ class Host {
                 bad(id, "virtual-time advance is out of range"); break;
             }
             if (auto error = entry->second.isolate.advance_time(std::chrono::milliseconds(milliseconds))) fail(id, *error);
+            else send(id, 0, {});
+            break;
+        }
+        case expose: {
+            const auto isolate_id = payload.integer(8);
+            const auto name = payload.take(payload.integer(2));
+            if (!payload.done() || name.empty()) throw std::runtime_error("invalid expose payload");
+            auto entry = isolates.find(isolate_id);
+            if (entry == isolates.end() || entry->second.stopping) { bad(id, "unknown or stopped isolate"); break; }
+            if (auto error = entry->second.isolate.expose(name)) fail(id, *error);
+            else send(id, 0, {});
+            break;
+        }
+        case bind: {
+            const auto isolate_id = payload.integer(8), target_id = payload.integer(8);
+            const auto local = payload.take(payload.integer(2));
+            const auto exposed = payload.take(payload.integer(2));
+            if (!payload.done() || local.empty() || exposed.empty()) throw std::runtime_error("invalid bind payload");
+            auto entry = isolates.find(isolate_id), target = isolates.find(target_id);
+            if (entry == isolates.end() || entry->second.stopping || target == isolates.end() || target->second.stopping) {
+                bad(id, "unknown or stopped isolate"); break;
+            }
+            if (auto error = entry->second.isolate.bind(local, target->second.isolate, exposed)) fail(id, *error);
             else send(id, 0, {});
             break;
         }

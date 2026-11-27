@@ -2,7 +2,16 @@ defmodule Libbeam.PortProtocol do
   @moduledoc false
   @version 1
   @max_frame 32 * 1024 * 1024
-  @operations %{create: 1, load: 2, call: 3, stop: 4, shutdown: 5, advance_time: 6}
+  @operations %{
+    create: 1,
+    load: 2,
+    call: 3,
+    stop: 4,
+    shutdown: 5,
+    advance_time: 6,
+    expose: 7,
+    bind: 8
+  }
 
   def encode(id, operation, payload)
       when is_integer(id) and id in 1..18_446_744_073_709_551_615 and is_binary(payload) do
@@ -74,6 +83,41 @@ defmodule Libbeam.PortProtocol do
 
   defp valid_uint64?(value),
     do: is_integer(value) and value >= 0 and value <= 18_446_744_073_709_551_615
+
+  def expose_payload(isolate_id, name) when is_atom(name) do
+    with {:ok, name} <- name_bytes(name),
+         true <- valid_id?(isolate_id) do
+      {:ok, <<isolate_id::64, byte_size(name)::16, name::binary>>}
+    else
+      _ -> {:error, "invalid exposed name"}
+    end
+  end
+
+  def expose_payload(_, _), do: {:error, "invalid exposed name"}
+
+  def bind_payload(isolate_id, local, target_id, exposed)
+      when is_atom(local) and is_atom(exposed) do
+    with {:ok, local} <- name_bytes(local),
+         {:ok, exposed} <- name_bytes(exposed),
+         true <- valid_id?(isolate_id) and valid_id?(target_id) do
+      {:ok,
+       <<isolate_id::64, target_id::64, byte_size(local)::16, local::binary,
+         byte_size(exposed)::16, exposed::binary>>}
+    else
+      _ -> {:error, "invalid binding"}
+    end
+  end
+
+  def bind_payload(_, _, _, _), do: {:error, "invalid binding"}
+
+  defp name_bytes(name) when name not in [nil, true, false, :undefined] do
+    name = Atom.to_string(name)
+    if byte_size(name) in 1..1020, do: {:ok, name}, else: :error
+  end
+
+  defp name_bytes(_), do: :error
+
+  defp valid_id?(id), do: is_integer(id) and id in 1..18_446_744_073_709_551_615
 
   def load_payload(isolate_id, beams, options)
       when is_integer(isolate_id) and isolate_id in 1..18_446_744_073_709_551_615 and
