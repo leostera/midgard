@@ -21,6 +21,8 @@ parser.add_argument("--top", type=int, default=30)
 parser.add_argument("--thread-prefix", default="")
 parser.add_argument("--after-ms", type=float, default=0, help="ignore samples before this trace time")
 parser.add_argument("--focus", default="", help="also print callees under this function")
+parser.add_argument("--callers", default="", help="also print the named call chains that reach this function")
+parser.add_argument("--depth", type=int, default=4, help="named frames per --callers chain")
 args = parser.parse_args()
 
 root = ET.parse(args.xml).getroot()
@@ -35,6 +37,7 @@ self_time = collections.Counter()
 cores = collections.Counter()
 timeline = collections.Counter()
 focus = collections.Counter()
+chains = collections.Counter()
 inclusive = collections.Counter()
 threads = collections.Counter()
 total = 0
@@ -68,6 +71,9 @@ for row in root.iter("row"):
         i = frames.index(args.focus)
         if i > 0:
             focus[frames[i - 1]] += w
+    if args.callers in frames:
+        above = [f for f in frames[frames.index(args.callers) + 1:] if not f.startswith("0x")]
+        chains[" < ".join(above[: args.depth])] += w
     threads[name.split(" ")[0]] += w
     self_time[frames[0]] += w
     for f in set(frames):
@@ -87,4 +93,9 @@ for f, w in inclusive.most_common(args.top):
 if args.focus:
     print(f"\ndirect callees of {args.focus}")
     for f, w in focus.most_common(args.top):
+        print(f"{w * 100 / total:6.2f}%  {f}")
+
+if args.callers:
+    print(f"\ncall chains into {args.callers} (named frames, innermost first)")
+    for f, w in chains.most_common(args.top):
         print(f"{w * 100 / total:6.2f}%  {f}")
