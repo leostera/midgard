@@ -16,7 +16,8 @@ using libbeam_test::sha256;
 
 Path reference_path(const std::string& relative) {
     Path path(relative);
-    if (path.empty() || path.is_absolute()) throw std::invalid_argument("Not a relative reference path");
+    if (path.empty() || path.has_root_path())  // "/etc" has a root but no drive on Windows
+        throw std::invalid_argument("Not a relative reference path");
     for (const auto& part : path) if (part == "..") throw std::invalid_argument("Reference escapes runfiles");
     return Path(runfile(relative));
 }

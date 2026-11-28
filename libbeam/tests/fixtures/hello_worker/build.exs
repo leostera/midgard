@@ -18,11 +18,11 @@ defmodule HelloWorkerFixture do
             bytes: File.read!(workspace <> "/#{owner}/#{file}.beam")}
         end
 
-      artifact = workspace <> "/hello_worker.midgard"
       dependencies = for {owner, version} <- [{"jason", "1.4.5"}, {"midgard", "0.1.0"}] do
         %{app: owner, version: version, modules: for(module <- modules, module.owner == owner, do: module.name)}
       end
-      {:ok, ^artifact} = Packer.Artifact.build(artifact, "hello_worker", "Elixir.HelloWorker", modules, dependencies)
+      # Packer answers the expanded path, which on Windows has a lowercase drive.
+      {:ok, artifact} = Packer.Artifact.build(workspace <> "/hello_worker.midgard", "hello_worker", "Elixir.HelloWorker", modules, dependencies)
       manifest = File.read!(artifact <> "/manifest.json")
       roots = Map.new(modules, &{String.to_atom(&1.name), &1.bytes})
       closure = closure(Map.keys(roots), roots, %{}) |> Enum.sort_by(fn {name, _} -> Atom.to_string(name) end)

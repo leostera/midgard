@@ -1,8 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Leandro Ostera <leandro@ostera.io>
 #include "bif_inventory.hpp"
+#include "test_directory.hpp"
 #include "test_process.hpp"
 #include <gtest/gtest.h>
+#include <regex>
+#ifndef LIBBEAM_REGEX_LINES
+// ^ and $ at line breaks. MSVC's STL has no regex::multiline: its ^ and $
+// match there already.
+#if defined(_MSVC_STL_VERSION)
+#define LIBBEAM_REGEX_LINES std::regex::ECMAScript
+#else
+#define LIBBEAM_REGEX_LINES (std::regex::ECMAScript | std::regex::multiline)
+#endif
+#endif
 
 namespace {
 using namespace libbeam_test::inventory;
@@ -36,12 +47,7 @@ protected:
     Path root;
     Path request;
     void SetUp() override {
-        const char* temporary = std::getenv("TEST_TMPDIR");
-        ASSERT_NE(temporary, nullptr);
-        std::string pattern = std::string(temporary) + "/inventory-XXXXXX";
-        auto* directory = mkdtemp(pattern.data());
-        ASSERT_NE(directory, nullptr);
-        root = directory;
+        root = libbeam_test::make_unique_directory("inventory");
         request = root / "request.txt";
     }
     void TearDown() override {
@@ -162,7 +168,7 @@ TEST(InventorySources, DenialDeclarationsMatchPolicy) {
     std::set<std::string> identities;
     for (const auto& [mfa, category] : policy) expected.insert(Mfa::parse(mfa));
     auto declarations = read_file(runfile("libbeam/core/capability_denials.def"));
-    const std::regex pattern(R"(^BEAM_DENIAL\(([^,]+), (\w+), (\d+), (\w+)\)$)", std::regex::multiline);
+    const std::regex pattern(R"(^BEAM_DENIAL\(([^,]+), (\w+), (\d+), (\w+)\)$)", LIBBEAM_REGEX_LINES);
     size_t count = 0;
     for (auto it = std::sregex_iterator(declarations.begin(), declarations.end(), pattern); it != std::sregex_iterator(); ++it) {
         ++count;

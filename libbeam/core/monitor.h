@@ -5,7 +5,7 @@
  */
 #ifndef LIBBEAM_CORE_MONITOR_H
 #define LIBBEAM_CORE_MONITOR_H
-#include "process.h"
+#include "beam_process.h"
 #include "reference.h"
 typedef struct BeamMonitorNode BeamMonitorNode;
 struct BeamMonitorNode {

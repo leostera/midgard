@@ -4,6 +4,16 @@
 #include "generator_text.hpp"
 #include <set>
 #include <vector>
+#include <regex>
+#ifndef LIBBEAM_REGEX_LINES
+// ^ and $ at line breaks. MSVC's STL has no regex::multiline: its ^ and $
+// match there already.
+#if defined(_MSVC_STL_VERSION)
+#define LIBBEAM_REGEX_LINES std::regex::ECMAScript
+#else
+#define LIBBEAM_REGEX_LINES (std::regex::ECMAScript | std::regex::multiline)
+#endif
+#endif
 
 namespace libbeam_build {
 inline const std::set<std::string> pure_predicates = {
@@ -144,7 +154,7 @@ inline std::string project_transform(const std::string& text) {
     std::string engine = text.substr(begin, end - begin);
     const auto finish = engine.rfind("    default: ASSERT(0); return TE_FAIL;");
     if (finish == std::string::npos) throw std::runtime_error("Missing transform default boundary");
-    const std::regex clause(R"(^    case (\d+): /\* ([^\n]+) \*/)", std::regex::ECMAScript | std::regex::multiline);
+    const std::regex clause(R"(^    case (\d+): /\* ([^\n]+) \*/)", LIBBEAM_REGEX_LINES);
     std::vector<std::size_t> starts;
     for (std::sregex_iterator it(engine.begin(), engine.end(), clause), last; it != last; ++it)
         starts.push_back(static_cast<std::size_t>(it->position()));

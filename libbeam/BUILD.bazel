@@ -3,6 +3,7 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_fuzzing//fuzzing:cc_defs.bzl", "cc_fuzz_test")
 load("//bazel:testing.bzl", "cross_configuration_artifacts", "runtime_link_inputs", "source_inventory")
+load("//bazel:copts.bzl", "C11", "CORE_DEPS", "CORE_LINKOPTS", "CXX17", "POSIX_ONLY")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -12,7 +13,7 @@ cc_test(
   srcs = ["tests/gc_roots_reference_test.cpp", "tests/test_process.hpp"],
   args = ["$(rootpath @libbeam_host//:otp/bin/escript)", "$(rootpath :gc_roots_fixture)"],
   data = ["gc_roots_fixture", "tests/fixtures/gc_roots_reference.escript", "@libbeam_host//:otp", "@libbeam_host//:otp/bin/escript"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["@googletest//:gtest"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
   env = {"ERL_FLAGS": "+S 1:1 +SDcpu 1:1 +SDio 1 +A 0"},
@@ -30,7 +31,7 @@ cc_library(
   name = "gc_roots_test_main",
   testonly = True,
   srcs = ["tests/core_gc_roots_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -134,7 +135,7 @@ cc_library(
   name = "process_contract_test_main",
   testonly = True,
   srcs = ["tests/process_contract_test.cpp", "tests/test_process.hpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["libbeam", "@googletest//:gtest"],
 )
 
@@ -240,7 +241,7 @@ cc_test(
   srcs = ["tests/process_contracts_reference_test.cpp", "tests/test_process.hpp"],
   args = ["$(rootpath @libbeam_host//:otp/bin/escript)", "$(rootpath :process_contracts_fixture)"],
   data = ["process_contracts_fixture", "tests/fixtures/process_contracts_reference.escript", "@libbeam_host//:otp", "@libbeam_host//:otp/bin/escript"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["@googletest//:gtest"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
   env = {"ERL_FLAGS": "+S 1:1 +SDcpu 1:1 +SDio 1 +A 0"},
@@ -252,11 +253,12 @@ cc_test(
   srcs = ["tests/boundary_test.cpp", "tests/test_directory.hpp", "tests/test_process.hpp"],
   args = ["$(rootpath :boundary_slice_fixture)", "$(rootpath @libbeam_host//:otp/bin/erl)", "$(rootpath :boundary_library_probe.so)"],
   data = ["boundary_slice_fixture", "boundary_library_probe.so", "@libbeam_host//:otp", "@libbeam_host//:otp/bin/erl"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["libbeam", "@googletest//:gtest"],
   linkopts = select({"@platforms//os:linux": ["-ldl"], "//conditions:default": []}),
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
   env = {"ERL_FLAGS": "+S 1:1 +SDcpu 1:1 +SDio 1 +A 0"},
+  target_compatible_with = POSIX_ONLY,
 )
 
 genrule(
@@ -331,7 +333,7 @@ cc_test(
     "tests/fixtures/hello_worker/packer/profile.ex",
     "tests/fixtures/hello_worker/packer/verifier.ex",
   ],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["libbeam", "core", "@googletest//:gtest", "@nlohmann_json//:json", "@boringssl//:crypto"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -443,7 +445,7 @@ cc_library(
   name = "api_batch_admission_test_main",
   testonly = True,
   srcs = ["tests/api_batch_admission_test.cpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["libbeam"],
 )
 
@@ -461,7 +463,7 @@ cc_library(
   name = "api_binary_build_test_main",
   testonly = True,
   srcs = ["tests/api_binary_build_test.cpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["libbeam"],
 )
 
@@ -479,7 +481,7 @@ cc_library(
   name = "api_capability_test_main",
   testonly = True,
   srcs = ["tests/api_capability_test.cpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["libbeam"],
 )
 
@@ -499,7 +501,7 @@ cc_library(
   name = "api_engine_test_main",
   testonly = True,
   srcs = ["tests/api_engine_test.cpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["libbeam"],
 )
 
@@ -527,7 +529,7 @@ cc_library(
   name = "api_memory_test_main",
   testonly = True,
   srcs = ["tests/api_memory_test.cpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["libbeam"],
 )
 
@@ -555,7 +557,7 @@ cc_library(
   name = "api_work_test_main",
   testonly = True,
   srcs = ["tests/api_work_test.cpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["libbeam"],
 )
 
@@ -575,7 +577,7 @@ cc_library(
   name = "api_world_test_main",
   testonly = True,
   srcs = ["tests/api_world_test.cpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["libbeam"],
 )
 
@@ -593,7 +595,7 @@ cc_library(
   name = "api_writable_init_test_main",
   testonly = True,
   srcs = ["tests/api_writable_init_test.cpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["libbeam"],
 )
 
@@ -1070,7 +1072,7 @@ cc_library(
   name = "bif_denial_test_main",
   testonly = True,
   srcs = ["tests/bif_denial_test.cpp", "tests/test_process.hpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["libbeam", "@googletest//:gtest"],
 )
 
@@ -1236,7 +1238,7 @@ cc_library(
   name = "bif_execution_test_main",
   testonly = True,
   srcs = ["tests/bif_execution_test.cpp", "tests/test_process.hpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["libbeam", "@googletest//:gtest"],
 )
 
@@ -1720,16 +1722,16 @@ cc_binary(
   name = "bif_inventory",
   testonly = True,
   srcs = ["tools/bif_inventory.cpp", "tests/bif_inventory.hpp", "tests/source_support.hpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["@nlohmann_json//:json", "@boringssl//:crypto"],
 )
 
 cc_test(
   name = "bif_inventory_test",
   size = "medium",
-  srcs = ["tests/bif_inventory_test.cpp", "tests/bif_inventory.hpp", "tests/source_support.hpp", "tests/test_process.hpp"],
+  srcs = ["tests/bif_inventory_test.cpp", "tests/bif_inventory.hpp", "tests/source_support.hpp", "tests/test_directory.hpp", "tests/test_process.hpp"],
   data = ["bif_inventory", "//:otp_bif_sources", "core/engine.c", "core/capability_denials.def", "core/type_predicates.def", "core/otp/bif-batch-request.txt"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["@googletest//:gtest_main", "@nlohmann_json//:json", "@boringssl//:crypto"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -2207,7 +2209,7 @@ cc_test(
   args = ["$(rootpath :bif_load_module_2_fixture)"],
   srcs = ["tests/bif_load_module_test.cpp", "tests/test_process.hpp"],
   data = ["bif_load_module_2_fixture"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["libbeam", "@googletest//:gtest"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -2439,7 +2441,7 @@ cc_test(
   args = ["$(rootpath core/otp/bif-batch-request.txt)", "$(rootpath BUILD.bazel)"],
   srcs = ["tests/bif_mfa_inventory_test.cpp", "tests/test_process.hpp"],
   data = ["core/otp/bif-batch-request.txt", "BUILD.bazel"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["@googletest//:gtest"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -2539,7 +2541,7 @@ cc_test(
   args = ["$(rootpath :binary_runtime_paths_fixture)", "$(rootpath :perf_counter_shim_fixture)"],
   data = ["binary_runtime_paths_fixture", "perf_counter_shim_fixture"],
   srcs = ["tests/binary_runtime_paths_test.cpp", "tests/test_process.hpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["@googletest//:gtest", "//libbeam:libbeam"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -4327,7 +4329,7 @@ cc_test(
   srcs = ["tests/lambda_error_opcode_test.cpp", "tests/test_process.hpp"],
   args = ["$(rootpath :lambda_error_opcode_fixture)"],
   data = ["lambda_error_opcode_fixture"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["libbeam", "@googletest//:gtest"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -4338,7 +4340,7 @@ cc_test(
   srcs = ["tests/core_record_metadata_test.c"],
   args = ["$(rootpath :native_record_opcode_fixture)"],
   data = ["native_record_opcode_fixture"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -4373,7 +4375,7 @@ cc_test(
   srcs = ["tests/core_native_record_external_test.c"],
   args = ["$(rootpath :native_record_public_fixture)", "$(rootpath :native_record_external_fixture)"],
   data = ["native_record_public_fixture", "native_record_external_fixture"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -4399,7 +4401,7 @@ cc_test(
   srcs = ["tests/core_system_limit_body_test.c"],
   args = ["$(rootpath :system_limit_body_opcode_fixture)"],
   data = ["system_limit_body_opcode_fixture"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -4409,7 +4411,7 @@ cc_test(
   srcs = ["tests/core_trace_jump_test.c"],
   args = ["$(rootpath :system_limit_body_opcode_fixture)"],
   data = ["system_limit_body_opcode_fixture"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -4419,7 +4421,7 @@ cc_test(
   srcs = ["tests/core_trace_return_test.c"],
   args = ["$(rootpath :system_limit_body_opcode_fixture)"],
   data = ["system_limit_body_opcode_fixture"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -4429,7 +4431,7 @@ cc_test(
   srcs = ["tests/core_enabled_line_breakpoint_test.c"],
   args = ["$(rootpath :system_limit_body_opcode_fixture)"],
   data = ["system_limit_body_opcode_fixture"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -4447,7 +4449,7 @@ cc_test(
   srcs = ["tests/core_nif_opcode_test.c"],
   args = ["$(rootpath :native_record_check_fixture)"],
   data = ["native_record_check_fixture"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -4457,7 +4459,7 @@ cc_test(
   srcs = ["tests/core_native_record_check_test.c"],
   args = ["$(rootpath :native_record_check_fixture)"],
   data = ["native_record_check_fixture"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -4509,7 +4511,7 @@ cc_test(
   srcs = ["tests/error_action_code_test.cpp", "tests/test_process.hpp"],
   args = ["$(rootpath :call_error_handler_opcode_fixture)", "call_error_handler_opcode"],
   data = ["call_error_handler_opcode_fixture"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["libbeam", "@googletest//:gtest"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -4526,7 +4528,7 @@ cc_test(
 cc_test(
   name = "opcode_profile_exclusions",
   srcs = ["tests/opcode_profile_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -4535,7 +4537,7 @@ cc_test(
   args = ["$(rootpath :bs_match_equality_slice_fixture)"],
   data = ["bs_match_equality_slice_fixture"],
   srcs = ["tests/core_bs_match_equality_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -4807,8 +4809,9 @@ cc_library(
     srcs = glob(["core/*.c"]),
     hdrs = glob(["core/*.h", "core/*.def"]) + [":atom_definitions", ":preloaded_definitions"] + ["generated/opcodes/beam_opcodes_generated.h", "generated/opcodes/beam_opcodes_generated.inc", "generated/opcodes/beam_transform_generated.inc", "generated/opcodes/beam_dispatch_generated.inc", "generated/opcodes/beam_dispatch_support.inc"],
     includes = ["core", "generated/atoms", "generated/opcodes"],
-    copts = ["-std=c11"],
-    linkopts = ["-lz", "-lm", "-pthread"],
+    copts = C11,
+    linkopts = CORE_LINKOPTS,
+    deps = CORE_DEPS,
 )
 
 genrule(
@@ -4825,7 +4828,7 @@ cc_test(
     args = ["$(rootpath :virtual_clock_fixture)"],
     data = [":virtual_clock_fixture"],
     srcs = ["tests/virtual_time_test.cpp", "tests/test_process.hpp"],
-    copts = ["-std=c++17"],
+    copts = CXX17,
     deps = [":libbeam", "@googletest//:gtest"],
     linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -4844,7 +4847,7 @@ cc_library(
   name = "core_abs_test_main",
   testonly = True,
   srcs = ["tests/core_abs_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -4862,15 +4865,16 @@ cc_library(
   name = "core_add_test_main",
   testonly = True,
   srcs = ["tests/core_add_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
+  target_compatible_with = POSIX_ONLY,
 )
 
 cc_library(
   name = "core_alloc_test_main",
   testonly = True,
   srcs = ["tests/core_alloc_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -4898,7 +4902,7 @@ cc_library(
   name = "core_apply_test_main",
   testonly = True,
   srcs = ["tests/core_apply_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -4935,7 +4939,7 @@ cc_library(
   name = "core_atom_list_test_main",
   testonly = True,
   srcs = ["tests/core_atom_list_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -4999,7 +5003,7 @@ cc_library(
   name = "core_batch_admission_test_main",
   testonly = True,
   srcs = ["tests/core_batch_admission_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5017,7 +5021,7 @@ cc_library(
   name = "core_beam_image_test_main",
   testonly = True,
   srcs = ["tests/core_beam_image_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5041,7 +5045,7 @@ cc_library(
   name = "core_beam_program_test_main",
   testonly = True,
   srcs = ["tests/core_beam_program_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5049,7 +5053,7 @@ cc_library(
   name = "core_bif_work_test_main",
   testonly = True,
   srcs = ["tests/core_bif_work_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5067,7 +5071,7 @@ cc_library(
   name = "core_big_test_main",
   testonly = True,
   srcs = ["tests/core_big_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5091,7 +5095,7 @@ cc_library(
   name = "core_binary_build_test_main",
   testonly = True,
   srcs = ["tests/core_binary_build_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5125,7 +5129,7 @@ cc_library(
   name = "core_binary_emit_test_main",
   testonly = True,
   srcs = ["tests/core_binary_emit_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5149,7 +5153,7 @@ cc_library(
   name = "core_binary_flow_test_main",
   testonly = True,
   srcs = ["tests/core_binary_flow_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5201,7 +5205,7 @@ cc_test(
   name = "core_unique_test",
   size = "medium",
   srcs = ["tests/core_unique_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   args = ["$(rootpath :unique_slice_fixture)", "$(rootpath :order_slice_fixture)"],
   data = ["unique_slice_fixture", "order_slice_fixture"],
   deps = ["core"],
@@ -5255,7 +5259,7 @@ cc_test(
   name = "core_time_unit_test",
   size = "medium",
   srcs = ["tests/core_time_unit_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   args = ["$(rootpath :time_unit_slice_fixture)"],
   data = ["time_unit_slice_fixture"],
   deps = ["core"],
@@ -5319,7 +5323,7 @@ cc_test(
   name = "core_bit_size_test",
   size = "medium",
   srcs = ["tests/core_bit_size_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   args = ["$(rootpath :bit_size_slice_fixture)", "$(rootpath :bit_size_guard_slice_fixture)"],
   data = ["bit_size_slice_fixture", "bit_size_guard_slice_fixture"],
   deps = ["core"],
@@ -5365,7 +5369,7 @@ cc_library(
   name = "core_binary_size_test_main",
   testonly = True,
   srcs = ["tests/core_binary_size_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5379,7 +5383,7 @@ cc_library(
   name = "core_binary_test_main",
   testonly = True,
   srcs = ["tests/core_binary_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5403,7 +5407,7 @@ cc_library(
   name = "core_binary_transform_test_main",
   testonly = True,
   srcs = ["tests/core_binary_transform_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5427,7 +5431,7 @@ cc_library(
   name = "core_binary_vheap_test_main",
   testonly = True,
   srcs = ["tests/core_binary_vheap_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5445,8 +5449,9 @@ cc_library(
   name = "core_bit_copy_test_main",
   testonly = True,
   srcs = ["tests/core_bit_copy_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
+  target_compatible_with = POSIX_ONLY,
 )
 
 cc_test(
@@ -5469,8 +5474,9 @@ cc_library(
   name = "core_bit_segment_test_main",
   testonly = True,
   srcs = ["tests/core_bit_segment_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
+  target_compatible_with = POSIX_ONLY,
 )
 
 cc_test(
@@ -5495,8 +5501,9 @@ cc_library(
   srcs = ["core/bit_writer.c", "core/bit_copy.c", "core/binary.c", "core/alloc.c", "tests/core_bit_writer_test.c"],
   includes = ["core"],
   local_defines = ["DEBUG"],
-  copts = ["-std=c11"],
-  hdrs = ["core/alloc.h", "core/alloc_internal.h", "core/apply.h", "core/atoms.h", "core/beam_image.h", "core/beam_program.h", "core/beam_program_internal.h", "core/beam_reader.h", "core/beam_select.h", "core/big.h", "core/binary.h", "core/binary_build.h", "core/binary_error.h", "core/binary_internal.h", "core/binary_match.h", "core/binary_size.h", "core/binary_vheap.h", "core/bit_copy.h", "core/bit_writer.h", "core/bit_writer_internal.h", "core/capability.h", "core/code.h", "core/code_internal.h", "core/decimal.h", "core/engine.h", "core/engine_internal.h", "core/exception.h", "core/executor.h", "core/flatmap.h", "core/fun.h", "core/load_report.h", "core/map_hamt.h", "core/map_runtime.h", "core/md5.h", "core/message.h", "core/monitor.h", "core/opcodes.h", "core/pid_table.h", "core/process.h", "core/process_dict.h", "core/process_internal.h", "core/raise_trace.h", "core/receive.h", "core/receive_marker.h", "core/reference.h", "core/registry.h", "core/resource_policy.h", "core/stacktrace.h", "core/term.h", "core/term_compare.h", "core/utf8.h", "core/work_budget.h", "core/work_budget_internal.h", "core/world.h", "core/world_internal.h", "core/writable.h"],
+  copts = C11,
+  hdrs = ["core/alloc.h", "core/alloc_internal.h", "core/apply.h", "core/atoms.h", "core/beam_image.h", "core/beam_program.h", "core/beam_program_internal.h", "core/beam_reader.h", "core/beam_select.h", "core/big.h", "core/binary.h", "core/binary_build.h", "core/binary_error.h", "core/binary_internal.h", "core/binary_match.h", "core/binary_size.h", "core/binary_vheap.h", "core/bit_copy.h", "core/bit_writer.h", "core/bit_writer_internal.h", "core/capability.h", "core/code.h", "core/code_internal.h", "core/decimal.h", "core/engine.h", "core/engine_internal.h", "core/exception.h", "core/executor.h", "core/flatmap.h", "core/fun.h", "core/load_report.h", "core/map_hamt.h", "core/map_runtime.h", "core/md5.h", "core/message.h", "core/monitor.h", "core/opcodes.h", "core/pid_table.h", "core/beam_process.h", "core/process_dict.h", "core/process_internal.h", "core/raise_trace.h", "core/receive.h", "core/receive_marker.h", "core/reference.h", "core/registry.h", "core/resource_policy.h", "core/stacktrace.h", "core/term.h", "core/term_compare.h", "core/utf8.h", "core/work_budget.h", "core/work_budget_internal.h", "core/world.h", "core/world_internal.h", "core/writable.h"],
+  target_compatible_with = POSIX_ONLY,
 )
 
 cc_binary(
@@ -5509,8 +5516,9 @@ cc_library(
   name = "core_bit_writer_test_main",
   testonly = True,
   srcs = ["tests/core_bit_writer_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
+  target_compatible_with = POSIX_ONLY,
 )
 
 cc_test(
@@ -5527,7 +5535,7 @@ cc_library(
   name = "core_capability_test_main",
   testonly = True,
   srcs = ["tests/core_capability_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5571,7 +5579,7 @@ cc_library(
   name = "core_code_test_main",
   testonly = True,
   srcs = ["tests/core_code_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5579,8 +5587,9 @@ cc_library(
   name = "core_compare_test_main",
   testonly = True,
   srcs = ["tests/core_compare_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
+  target_compatible_with = POSIX_ONLY,
 )
 
 cc_test(
@@ -5597,7 +5606,7 @@ cc_library(
   name = "core_decimal_test_main",
   testonly = True,
   srcs = ["tests/core_decimal_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5615,7 +5624,7 @@ cc_library(
   name = "core_dict_test_main",
   testonly = True,
   srcs = ["tests/core_dict_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5643,7 +5652,7 @@ cc_library(
   name = "core_div_test_main",
   testonly = True,
   srcs = ["tests/core_div_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5668,7 +5677,7 @@ cc_library(
   name = "core_gc_bif_forms_test_main",
   testonly = True,
   srcs = ["tests/core_gc_bif_forms_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5696,7 +5705,7 @@ cc_library(
   name = "core_engine_test_main",
   testonly = True,
   srcs = ["tests/core_engine_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5714,7 +5723,7 @@ cc_library(
   name = "core_error2_test_main",
   testonly = True,
   srcs = ["tests/core_error2_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5742,7 +5751,7 @@ cc_library(
   name = "core_etf_arena_test_main",
   testonly = True,
   srcs = ["tests/core_etf_arena_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5776,7 +5785,7 @@ cc_library(
   name = "core_exception_test_main",
   testonly = True,
   srcs = ["tests/core_exception_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5804,7 +5813,7 @@ cc_test(
   name = "platform_test",
   size = "small",
   srcs = ["tests/platform_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
   linkstatic = True,
 )
@@ -5813,8 +5822,9 @@ cc_library(
   name = "core_executor_test_main",
   testonly = True,
   srcs = ["tests/core_executor_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
+  target_compatible_with = POSIX_ONLY,
 )
 
 cc_test(
@@ -5831,7 +5841,7 @@ cc_library(
   name = "core_external_decode_test_main",
   testonly = True,
   srcs = ["tests/core_external_decode_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5859,7 +5869,7 @@ cc_library(
   name = "core_external_fun_test_main",
   testonly = True,
   srcs = ["tests/core_external_fun_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5883,7 +5893,7 @@ cc_library(
   name = "core_flatmap_test_main",
   testonly = True,
   srcs = ["tests/core_flatmap_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5901,7 +5911,7 @@ cc_library(
   name = "core_float_test_main",
   testonly = True,
   srcs = ["tests/core_float_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5919,7 +5929,7 @@ cc_library(
   name = "core_floor_test_main",
   testonly = True,
   srcs = ["tests/core_floor_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5947,7 +5957,7 @@ cc_library(
   name = "core_function_exported_test_main",
   testonly = True,
   srcs = ["tests/core_function_exported_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5975,7 +5985,7 @@ cc_library(
   name = "core_hamt_test_main",
   testonly = True,
   srcs = ["tests/core_hamt_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -5993,7 +6003,7 @@ cc_library(
   name = "core_integer_predicate_test_main",
   testonly = True,
   srcs = ["tests/core_integer_predicate_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -6021,7 +6031,7 @@ cc_library(
   name = "core_list_integer_test_main",
   testonly = True,
   srcs = ["tests/core_list_integer_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -6049,7 +6059,7 @@ cc_library(
   name = "core_list_parts_test_main",
   testonly = True,
   srcs = ["tests/core_list_parts_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -6097,7 +6107,7 @@ cc_library(
   name = "core_list_tuple_test_main",
   srcs = ["tests/core_tuple_list_test.c"],
   local_defines = ["BEAM_TEST_LIST_INPUT=1"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -6125,7 +6135,7 @@ cc_library(
   name = "core_load_module_test_main",
   testonly = True,
   srcs = ["tests/core_load_module_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -6133,7 +6143,7 @@ cc_library(
   name = "core_local_test_main",
   testonly = True,
   srcs = ["tests/core_local_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -6151,7 +6161,7 @@ cc_library(
   name = "core_make_tuple_test_main",
   testonly = True,
   srcs = ["tests/core_make_tuple_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -6179,7 +6189,7 @@ cc_library(
   name = "core_map_execution_test_main",
   testonly = True,
   srcs = ["tests/core_map_execution_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -6197,7 +6207,7 @@ cc_library(
   name = "core_map_key_test_main",
   testonly = True,
   srcs = ["tests/core_map_key_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -6225,7 +6235,7 @@ cc_library(
   name = "core_map_test_main",
   testonly = True,
   srcs = ["tests/core_map_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -6243,7 +6253,7 @@ cc_library(
   name = "core_max_test_main",
   testonly = True,
   srcs = ["tests/core_max_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -6271,7 +6281,7 @@ cc_library(
   name = "core_memory_test_main",
   testonly = True,
   srcs = ["tests/core_memory_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -6309,7 +6319,7 @@ cc_library(
   name = "core_module_loaded_test_main",
   testonly = True,
   srcs = ["tests/core_module_loaded_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -6354,7 +6364,7 @@ cc_library(
   name = "core_negate_test_main",
   testonly = True,
   srcs = ["tests/core_negate_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -6382,7 +6392,7 @@ cc_library(
   name = "core_node_test_main",
   testonly = True,
   srcs = ["tests/core_node_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -6680,7 +6690,7 @@ cc_test(
   size = "medium",
   timeout = "moderate",
   srcs = ["tests/api_send_test.cpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   args = ["$(rootpath :send_slice_fixture)", "$(rootpath :monitor_slice_fixture)", "$(rootpath :group_leader_slice_fixture)", "$(rootpath :process_flag_slice_fixture)"],
   data = ["send_slice_fixture", "monitor_slice_fixture", "group_leader_slice_fixture", "process_flag_slice_fixture"],
   deps = ["libbeam"],
@@ -6703,7 +6713,7 @@ cc_test(
   timeout = "moderate",
   srcs = ["tests/beam_image_runtime_refusal_test.cpp", "tests/test_process.hpp"],
   data = ["tests/fuzz_corpus/beam_image/runtime_invalid_pc.beam", "probe_b_fixture"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["libbeam", "@googletest//:gtest_main"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -6711,7 +6721,7 @@ cc_test(
 cc_fuzz_test(
   name = "beam_image_fuzz",
   srcs = ["tests/beam_image_fuzz.cpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   data = ["probe_a_fixture"],
   corpus = [":beam_image_fuzz_seeds", "probe_a_fixture", "probe_b_fixture"],
   deps = ["libbeam"],
@@ -6721,7 +6731,7 @@ cc_fuzz_test(
 cc_fuzz_test(
   name = "isolate_boundary_fuzz",
   srcs = ["tests/isolate_boundary_fuzz.cpp", "tests/test_process.hpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   data = ["probe_a_fixture", "probe_b_fixture"],
   corpus = [":isolate_boundary_fuzz_seeds"],
   deps = ["libbeam"],
@@ -6813,7 +6823,7 @@ cc_library(
   name = "core_not_test_main",
   testonly = True,
   srcs = ["tests/core_not_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -6841,7 +6851,7 @@ cc_library(
   name = "core_pid_test_main",
   testonly = True,
   srcs = ["tests/core_pid_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -6859,7 +6869,7 @@ cc_library(
   name = "core_process_info_test_main",
   testonly = True,
   srcs = ["tests/core_process_info_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -6887,7 +6897,7 @@ cc_library(
   name = "core_raise_execution_test_main",
   testonly = True,
   srcs = ["tests/core_raise_execution_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -6905,7 +6915,7 @@ cc_library(
   name = "core_raise_trace_test_main",
   testonly = True,
   srcs = ["tests/core_raise_trace_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -6923,7 +6933,7 @@ cc_library(
   name = "core_raise_work_test_main",
   testonly = True,
   srcs = ["tests/core_raise_work_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -6971,7 +6981,7 @@ cc_library(
   name = "core_setelement_test_main",
   testonly = True,
   srcs = ["tests/core_setelement_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -6999,7 +7009,7 @@ cc_library(
   name = "core_shape_test_main",
   testonly = True,
   srcs = ["tests/core_shape_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -7007,7 +7017,7 @@ cc_library(
   name = "core_shape_verify_test_main",
   testonly = True,
   srcs = ["tests/core_shape_verify_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -7025,7 +7035,7 @@ cc_library(
   name = "core_terms_atoms_test_main",
   testonly = True,
   srcs = ["tests/core_terms_atoms_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -7043,7 +7053,7 @@ cc_library(
   name = "core_times_test_main",
   testonly = True,
   srcs = ["tests/core_times_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -7081,7 +7091,7 @@ cc_library(
   name = "core_tuple_list_test_main",
   testonly = True,
   srcs = ["tests/core_tuple_list_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -7109,7 +7119,7 @@ cc_library(
   name = "core_type_predicates_test_main",
   testonly = True,
   srcs = ["tests/core_type_predicates_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -7147,7 +7157,7 @@ cc_library(
   name = "core_work_runtime_test_main",
   testonly = True,
   srcs = ["tests/core_work_runtime_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -7155,7 +7165,7 @@ cc_library(
   name = "core_work_test_main",
   testonly = True,
   srcs = ["tests/core_work_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -7173,7 +7183,7 @@ cc_library(
   name = "core_world_test_main",
   testonly = True,
   srcs = ["tests/core_world_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -7197,7 +7207,7 @@ cc_library(
   name = "core_writable_init_test_main",
   testonly = True,
   srcs = ["tests/core_writable_init_test.c"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core"],
 )
 
@@ -7282,7 +7292,7 @@ genrule(
 cc_binary(
   name = "engine_lifecycle",
   srcs = ["examples/engine_lifecycle.cpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["libbeam"],
 )
 
@@ -7381,7 +7391,7 @@ cc_test(
   size = "small",
   srcs = ["tests/execution_evidence_test.cpp", "tests/test_process.hpp"],
   data = ["core_flatmap_test", "core_binary_transform_test", "core_binary_flow_test", "core_writable_init_test", "core_binary_build_test", "core_binary_emit_test", "core_binary_size_test", "core_binary_vheap_test", "core_exception_test", "core_binary_test", "binary_slice_fixture", "binary_create_slice_fixture", "binary_flow_slice_fixture", "writable_init_slice_fixture", "binary_construct_slice_fixture", "binary_control_slice_fixture", "exception_slice_fixture", "first_slice_fixture", "code_peer_fixture"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["@googletest//:gtest_main"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -7551,7 +7561,7 @@ cc_test(
   size = "small",
   srcs = ["tests/generator_reproducibility_test.cpp", "tests/source_support.hpp", "tests/test_process.hpp"],
   data = ["atom_definitions", "opcode_definitions", "atom_definitions_repeat", "opcode_definitions_repeat", "preloaded_definitions", "preloaded_definitions_repeat", "first_slice_fixture", "first_slice_repeat_fixture", "generation_configurations"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["@googletest//:gtest_main", "@nlohmann_json//:json", "@boringssl//:crypto"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -7562,9 +7572,10 @@ cc_test(
   srcs = ["tests/host_signals_test.cpp", "tests/test_process.hpp"],
   args = ["$(rootpath :add_slice_fixture)"],
   data = ["add_slice_fixture"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["libbeam", "@googletest//:gtest"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
+  target_compatible_with = POSIX_ONLY,
 )
 
 cc_test(
@@ -7573,9 +7584,10 @@ cc_test(
   srcs = ["tests/host_terminal_test.cpp", "tests/test_process.hpp"],
   args = ["$(rootpath :add_slice_fixture)"],
   data = ["add_slice_fixture"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["libbeam", "@googletest//:gtest"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
+  target_compatible_with = POSIX_ONLY,
 )
 
 genrule(
@@ -7618,7 +7630,7 @@ cc_library(
     srcs = ["src/engine.cpp"],
     hdrs = glob(["include/libbeam/*.hpp"]),
     includes = ["include"],
-    copts = ["-std=c++17"],
+    copts = CXX17,
     deps = [":core"],
 )
 
@@ -7860,7 +7872,7 @@ cc_test(
   args = ["$(rootpath @libbeam_host//:otp/bin/erl)", "$(rootpath @libbeam_host//:otp/bin/escript)"],
   srcs = ["tests/metadata_test.cpp", "tests/source_support.hpp", "tests/test_process.hpp"],
   data = ["@libbeam_host//:otp", "@libbeam_host//:otp/bin/erl", "@libbeam_host//:otp/bin/escript", "tests/fixtures/metadata_reference.escript", "core_code_test", "core_beam_program_test", "probe_a_fixture", "probe_b_fixture", "first_slice_fixture", "code_large_fixture", "code_peer_fixture", "local_slice_fixture", "compare_slice_fixture", "decimal_slice_fixture", "add_slice_fixture", "shape_slice_fixture", "binary_slice_fixture"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["core", "@googletest//:gtest", "@boringssl//:crypto"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
   env = {"ERL_FLAGS": "+S 1:1 +SDcpu 1:1 +SDio 1 +A 0"},
@@ -8120,7 +8132,7 @@ cc_test(
   args = ["$(rootpath @libbeam_host//:otp/bin/escript)"],
   srcs = ["tests/numeric_reference_test.cpp", "tests/test_process.hpp"],
   data = ["@libbeam_host//:otp", "@libbeam_host//:otp/bin/escript", "tests/fixtures/numeric_conversion_reference.escript", "tests/fixtures/float-vectors.txt"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["@googletest//:gtest"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -8146,7 +8158,7 @@ cc_library(
   name = "otp_reference_test_main",
   testonly = True,
   srcs = ["tests/otp_reference_test.cpp", "tests/test_process.hpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["@googletest//:gtest"],
 )
 
@@ -8174,7 +8186,7 @@ cc_test(
   args = ["$(rootpath @libbeam_host//:otp/bin/escript)"],
   srcs = ["tests/preloaded_audit_test.cpp", "tests/bif_inventory.hpp", "tests/source_support.hpp", "tests/test_process.hpp", "tests/test_directory.hpp"],
   data = ["@libbeam_host//:otp", "@libbeam_host//:otp/bin/escript", "tools/audit_preloaded_dependencies.escript", "tools/audit_bif_lowering.escript", "//:beam/erts/preloaded/src/erlang.erl", "core/otp/bif-batch-request.txt"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["@googletest//:gtest", "@nlohmann_json//:json", "@boringssl//:crypto"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
   env = {"ERL_FLAGS": "+S 1:1 +SDcpu 1:1 +SDio 1 +A 0"},
@@ -8217,7 +8229,7 @@ cc_binary(
   name = "process_fixture",
   testonly = True,
   srcs = ["tests/process_fixture.cpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = [],
 )
 
@@ -8252,7 +8264,7 @@ cc_test(
   size = "small",
   srcs = ["tests/process_test.cpp", "tests/test_process.hpp"],
   data = ["process_fixture"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["@googletest//:gtest_main"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -8268,7 +8280,7 @@ cc_test(
   size = "small",
   srcs = ["tests/provenance_test.cpp", "tests/source_support.hpp", "tests/test_process.hpp"],
   data = ["validation_sources", "//:otp_provenance_sources", "tools/otp/beam_makeops", "tests/fixtures/float-vectors.txt", "tests/fixtures/div_vectors.txt", "core/otp/opcodes/emu/arith_instrs.tab", "core/otp/opcodes/emu/bif_instrs.tab", "core/otp/opcodes/emu/bs_instrs.tab", "core/otp/opcodes/emu/float_instrs.tab", "core/otp/opcodes/emu/generators.tab", "core/otp/opcodes/emu/instrs.tab", "core/otp/opcodes/emu/macros.tab", "core/otp/opcodes/emu/map_instrs.tab", "core/otp/opcodes/emu/msg_instrs.tab", "core/otp/opcodes/emu/ops.tab", "core/otp/opcodes/emu/predicates.tab", "core/otp/opcodes/emu/select_instrs.tab", "core/otp/opcodes/emu/trace_instrs.tab", "core/otp/opcodes/generators.tab", "core/otp/opcodes/genop.tab", "core/otp/opcodes/predicates.tab"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["@googletest//:gtest_main", "@nlohmann_json//:json", "@boringssl//:crypto"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -8303,7 +8315,7 @@ cc_library(
   name = "reference_comparison_test_main",
   testonly = True,
   srcs = ["tests/reference_comparison_test.cpp", "tests/test_process.hpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["@googletest//:gtest"],
 )
 
@@ -8338,7 +8350,7 @@ cc_binary(
   testonly = True,
   srcs = ["tests/representation/binary_probe.c"],
   local_defines = [],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core", "representation_includes"],
 )
 
@@ -8347,7 +8359,7 @@ cc_binary(
   testonly = True,
   srcs = ["tests/representation/binary_probe.c"],
   local_defines = ["BEAM_REFERENCE=1"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core", "representation_includes"],
 )
 
@@ -8365,7 +8377,7 @@ cc_binary(
   testonly = True,
   srcs = ["tests/representation/exception_probe.c"],
   local_defines = [],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core", "representation_includes"],
 )
 
@@ -8374,7 +8386,7 @@ cc_binary(
   testonly = True,
   srcs = ["tests/representation/exception_probe.c"],
   local_defines = ["BEAM_REFERENCE=1"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core", "representation_includes"],
 )
 
@@ -8383,7 +8395,7 @@ cc_binary(
   testonly = True,
   srcs = ["tests/representation/flatmap_probe.c"],
   local_defines = [],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core", "representation_includes"],
 )
 
@@ -8392,7 +8404,7 @@ cc_binary(
   testonly = True,
   srcs = ["tests/representation/flatmap_probe.c"],
   local_defines = ["BEAM_REFERENCE=1"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core", "representation_includes"],
 )
 
@@ -8400,7 +8412,7 @@ cc_binary(
   name = "representation_headers",
   testonly = True,
   srcs = ["tools/representation_headers.cpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["source_projection"],
 )
 
@@ -8416,7 +8428,7 @@ cc_binary(
   testonly = True,
   srcs = ["tests/representation/term_probe.c"],
   local_defines = [],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core", "representation_includes"],
 )
 
@@ -8425,7 +8437,7 @@ cc_binary(
   testonly = True,
   srcs = ["tests/representation/term_probe.c"],
   local_defines = ["BEAM_REFERENCE=1"],
-  copts = ["-std=c11"],
+  copts = C11,
   deps = ["core", "representation_includes"],
 )
 
@@ -8434,7 +8446,7 @@ cc_test(
   size = "small",
   srcs = ["tests/representation_test.cpp", "tests/test_process.hpp", "tests/source_support.hpp"],
   data = ["representation_term_core", "representation_term_reference", "representation_binary_core", "representation_binary_reference", "representation_flatmap_core", "representation_flatmap_reference", "representation_exception_core", "representation_exception_reference", "//:otp_provenance_sources", "core/exception.c"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["source_projection", "@googletest//:gtest_main", "@boringssl//:crypto"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -8450,7 +8462,7 @@ genrule(
 cc_binary(
   name = "run_beam",
   srcs = ["examples/run_beam.cpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["libbeam"],
 )
 
@@ -8459,18 +8471,34 @@ cc_test(
   size = "small",
   srcs = ["tests/runner_test.cpp", "tests/test_process.hpp"],
   data = ["run_beam", "engine_lifecycle", "two_isolates", "probe_a_fixture", "probe_b_fixture", "batch_alpha_fixture", "batch_beta_fixture", "batch_unsupported_fixture", "map_slice_fixture", "code_peer_fixture", "first_slice_fixture", "module_on_load_refused_fixture", "async_slice_fixture", "fun_slice_fixture", "shape_slice_fixture", "decimal_slice_fixture", "tests/fixtures/malformed-beam.txt", "tests/fixtures/application-input.txt"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["@googletest//:gtest_main"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
+)
+
+# The static archives alone: a library's default outputs also hold its
+# shared object, and its PIC archive in opt builds on Linux.
+filegroup(
+  name = "core_archive",
+  testonly = True,
+  srcs = [":core"],
+  output_group = "archive",
+)
+
+filegroup(
+  name = "libbeam_archive",
+  testonly = True,
+  srcs = [":libbeam"],
+  output_group = "archive",
 )
 
 cc_test(
   name = "runtime_linkage_test",
   size = "small",
-  args = ["$(rootpath @libbeam_host//:nm)", "$(rootpath :core)", "$(rootpath :production_link_inputs)", "$(rootpath :libbeam)"],
+  args = ["$(rootpath @libbeam_host//:nm)", "$(rootpath :core_archive)", "$(rootpath :production_link_inputs)", "$(rootpath :libbeam_archive)"],
   srcs = ["tests/runtime_linkage_test.cpp", "tests/test_process.hpp"],
-  data = ["@libbeam_host//:nm", "core", "production_link_inputs", "libbeam"],
-  copts = ["-std=c++17"],
+  data = ["@libbeam_host//:nm", "core_archive", "production_link_inputs", "libbeam_archive"],
+  copts = CXX17,
   deps = ["@googletest//:gtest", "@nlohmann_json//:json"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -8530,7 +8558,7 @@ cc_test(
   name = "source_projection_test",
   size = "small",
   srcs = ["tests/source_projection_test.cpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["source_projection", "@googletest//:gtest_main"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -8608,7 +8636,7 @@ genrule(
 cc_binary(
   name = "two_isolates",
   srcs = ["examples/two_isolates.cpp"],
-  copts = ["-std=c++17"],
+  copts = CXX17,
   deps = ["libbeam"],
 )
 
@@ -8725,7 +8753,7 @@ cc_test(
     ],
     data = ["fixtures/isolate_bindings/binding_service.beam", "fixtures/isolate_bindings/binding_client.beam"],
     srcs = ["tests/isolate_bindings_test.cpp", "tests/test_process.hpp"],
-    copts = ["-std=c++17"],
+    copts = CXX17,
     deps = [":libbeam", "@googletest//:gtest"],
     linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -8744,7 +8772,7 @@ cc_test(
     args = ["$(rootpath fixtures/move_windows/move_windows.beam)"],
     data = ["fixtures/move_windows/move_windows.beam"],
     srcs = ["tests/move_windows_test.cpp", "tests/test_process.hpp"],
-    copts = ["-std=c++17"],
+    copts = CXX17,
     deps = [":libbeam", "@googletest//:gtest"],
     linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -8765,7 +8793,7 @@ cc_test(
     args = ["$(rootpath fixtures/parallel_engine/parallel_work.beam)"],
     data = ["fixtures/parallel_engine/parallel_work.beam"],
     srcs = ["tests/parallel_engine_test.cpp", "tests/test_process.hpp"],
-    copts = ["-std=c++17"],
+    copts = CXX17,
     deps = [":libbeam", "@googletest//:gtest"],
     linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )

@@ -9,6 +9,15 @@
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <regex>
+#ifndef LIBBEAM_REGEX_LINES
+// ^ and $ at line breaks. MSVC's STL has no regex::multiline: its ^ and $
+// match there already.
+#if defined(_MSVC_STL_VERSION)
+#define LIBBEAM_REGEX_LINES std::regex::ECMAScript
+#else
+#define LIBBEAM_REGEX_LINES (std::regex::ECMAScript | std::regex::multiline)
+#endif
+#endif
 #include <set>
 #include <sstream>
 #include <tuple>
@@ -139,7 +148,7 @@ inline Json audit(const Path& root, const Path& request, const std::optional<Pat
         for (auto it = std::sregex_iterator(text.begin(), text.end(), definition); it != std::sregex_iterator(); ++it) {
             auto& candidates = definitions[(*it)[1].str()];
             if (candidates.is_null()) candidates = Json::array();
-            candidates.push_back({{"path", path.lexically_relative(root).string()}, {"line", 1 + std::count(text.begin(), text.begin() + it->position(), '\n')}, {"sha256", digest}});
+            candidates.push_back({{"path", path.lexically_relative(root).generic_string()}, {"line", 1 + std::count(text.begin(), text.begin() + it->position(), '\n')}, {"sha256", digest}});
         }
     }
     const auto engine_path = root / "libbeam/core/engine.c";
@@ -153,7 +162,7 @@ inline Json audit(const Path& root, const Path& request, const std::optional<Pat
         auto text = read_file(path);
         registered += "\n" + text;
         if (file == "type_predicates.def") {
-            const std::regex pattern(R"(^BEAM_TYPE_PREDICATE\((\w+),)", std::regex::multiline);
+            const std::regex pattern(R"(^BEAM_TYPE_PREDICATE\((\w+),)", LIBBEAM_REGEX_LINES);
             for (auto it = std::sregex_iterator(text.begin(), text.end(), pattern); it != std::sregex_iterator(); ++it)
                 predicate_symbols.insert((*it)[1].str() + "_1");
         }
@@ -205,7 +214,7 @@ inline Json audit(const Path& root, const Path& request, const std::optional<Pat
         rows.push_back(std::move(row));
     }
     Json hashes = Json::object();
-    for (const auto& path : sources) hashes[path.lexically_relative(root).string()] = sha256(read_file(path));
+    for (const auto& path : sources) hashes[path.lexically_relative(root).generic_string()] = sha256(read_file(path));
     return {{"scope", "source facts and proposed contracts; not capability admission or test coverage"},
             {"common_proposed_contract", contract_document ? contract_document->at("common") : Json::object()},
             {"requested_count", rows.size()}, {"direct_native_declarations", native_count},

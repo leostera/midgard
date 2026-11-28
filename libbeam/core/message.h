@@ -6,7 +6,7 @@
 #ifndef LIBBEAM_CORE_MESSAGE_H
 #define LIBBEAM_CORE_MESSAGE_H
 #include "fun.h"
-#include "process.h"
+#include "beam_process.h"
 #include "work_budget.h"
 struct BeamAlias;
 typedef struct BeamHeapFragment {

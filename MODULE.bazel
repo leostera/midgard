@@ -6,6 +6,7 @@ bazel_dep(name = "googletest", version = "1.18.0.bcr.1")
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "nlohmann_json", version = "3.12.0.bcr.2")
 bazel_dep(name = "boringssl", version = "0.20260929.0")
+bazel_dep(name = "zlib", version = "1.3.1.bcr.5")
 # rules_cc's Darwin toolchain only allowlists the fixed CLT SDK root. Include
 # the active versioned Xcode SDK root too, or Bazel treats SDK headers as
 # undeclared absolute includes.
@@ -15,6 +16,9 @@ single_version_override(
     patches = ["//bazel:rules_cc_macos_sdk.patch"],
     patch_strip = 1,
 )
+
+cc_configure = use_extension("@rules_cc//cc:extensions.bzl", "cc_configure_extension")
+use_repo(cc_configure, "local_config_cc")
 
 host_tools = use_repo_rule("//bazel:host_tools.bzl", "host_tools")
 host_tools(name = "libbeam_host")

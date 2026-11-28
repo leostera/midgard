@@ -5,7 +5,7 @@
 #define LIBBEAM_CORE_MAP_HAMT_H
 #include "alloc.h"
 #include "term.h"
-#include "process.h"
+#include "beam_process.h"
 #include <stddef.h>
 typedef enum { BEAM_HAMT_OK, BEAM_HAMT_MISSING, BEAM_HAMT_WORK_LIMIT, BEAM_HAMT_UNSUPPORTED,
                BEAM_HAMT_INVALID, BEAM_HAMT_NO_MEMORY } BeamHamtStatus;

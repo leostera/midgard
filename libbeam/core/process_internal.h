@@ -4,7 +4,7 @@
  */
 #ifndef LIBBEAM_CORE_PROCESS_INTERNAL_H
 #define LIBBEAM_CORE_PROCESS_INTERNAL_H
-#include "process.h"
+#include "beam_process.h"
 #include "exception.h"
 #include "code_internal.h"
 #include "decimal.h"

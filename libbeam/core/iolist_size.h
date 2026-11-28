@@ -3,7 +3,7 @@
  */
 #ifndef LIBBEAM_CORE_IOLIST_SIZE_H
 #define LIBBEAM_CORE_IOLIST_SIZE_H
-#include "process.h"
+#include "beam_process.h"
 /* Each visited leaf costs at least one of a uint64_t budget's units and adds
  * at most 64 MiB. Two words therefore cover every size observable by an owned
  * invocation, including sizes exceeding a machine word. No binary is built. */

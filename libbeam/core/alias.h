@@ -3,7 +3,7 @@
  */
 #ifndef LIBBEAM_CORE_ALIAS_H
 #define LIBBEAM_CORE_ALIAS_H
-#include "process.h"
+#include "beam_process.h"
 typedef struct BeamAlias {
     struct BeamAlias *next;
     BeamCodeSpace *space;

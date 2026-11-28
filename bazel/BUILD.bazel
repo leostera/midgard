@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Leandro Ostera <leandro@ostera.io>
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
+load("//bazel:copts.bzl", "CXX17", "WARNINGS")
 exports_files(["host_tools.bzl", "rules_cc_macos_sdk.patch"])
 
 cc_binary(
   name = "atom_generator",
   visibility = ["//libbeam:__pkg__"],
   srcs = ["atom_generator.cpp", "atom_generator.hpp"],
-  copts = ["-std=c++17", "-Wall", "-Wextra", "-Werror"],
+  copts = CXX17 + WARNINGS,
   deps = [],
 )
 
@@ -15,7 +16,7 @@ cc_test(
   name = "atom_generator_test",
   size = "small",
   srcs = ["atom_generator_test.cpp", "atom_generator.hpp"],
-  copts = ["-std=c++17", "-Wall", "-Wextra", "-Werror"],
+  copts = CXX17 + WARNINGS,
   deps = ["@googletest//:gtest_main"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -26,7 +27,7 @@ cc_test(
   args = ["$(rootpath //libbeam:tools/otp/make_tables)", "$(rootpath //libbeam:core/otp/atom.names)", "$(rootpath //libbeam:core/otp/bif.tab)", "$(rootpath //libbeam:generated/atoms/beam_atoms_generated.h)", "$(rootpath //libbeam:generated/atoms/beam_atoms_generated.inc)", "$(rootpath //libbeam:generated/atoms/beam_bif_ids_generated.h)", "$(rootpath //libbeam:generated/repeat/atoms/beam_atoms_generated.h)", "$(rootpath //libbeam:generated/repeat/atoms/beam_atoms_generated.inc)", "$(rootpath //libbeam:generated/repeat/atoms/beam_bif_ids_generated.h)"],
   srcs = ["atom_inputs_test.cpp", "//libbeam:atom_definitions", "//libbeam:tests/test_process.hpp"],
   data = ["//libbeam:tools/otp/make_tables", "//libbeam:core/otp/atom.names", "//libbeam:core/otp/bif.tab", "//libbeam:generated/atoms/beam_atoms_generated.h", "//libbeam:generated/atoms/beam_atoms_generated.inc", "//libbeam:generated/atoms/beam_bif_ids_generated.h", "//libbeam:generated/repeat/atoms/beam_atoms_generated.h", "//libbeam:generated/repeat/atoms/beam_atoms_generated.inc", "//libbeam:generated/repeat/atoms/beam_bif_ids_generated.h"],
-  copts = ["-std=c++17", "-Wall", "-Wextra", "-Werror"],
+  copts = CXX17 + WARNINGS,
   deps = ["@googletest//:gtest", "@boringssl//:crypto"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -55,7 +56,7 @@ cc_test(
   args = ["$(rootpath :opcode_upstream/beam_hot.h)", "$(rootpath :opcode_upstream/beam_warm.h)", "$(rootpath :opcode_upstream/beam_cold.h)"],
   srcs = ["dispatch_source_test.cpp", "dispatch_source.hpp", "dispatch_calls.hpp", "generator_text.hpp", "//libbeam:tests/test_process.hpp"],
   data = ["opcode_upstream/beam_hot.h", "opcode_upstream/beam_warm.h", "opcode_upstream/beam_cold.h"],
-  copts = ["-std=c++17", "-Wall", "-Wextra", "-Werror"],
+  copts = CXX17 + WARNINGS,
   deps = ["@googletest//:gtest"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -98,7 +99,7 @@ cc_binary(
   name = "preloaded_generator",
   visibility = ["//libbeam:__pkg__"],
   srcs = ["preloaded_generator.cpp", "preloaded_generator.hpp"],
-  copts = ["-std=c++17", "-Wall", "-Wextra", "-Werror"],
+  copts = CXX17 + WARNINGS,
   deps = [],
 )
 
@@ -108,7 +109,7 @@ cc_test(
   args = ["$(rootpath :preloaded_beam)"],
   srcs = ["preloaded_generator_test.cpp", "preloaded_generator.hpp", "preloaded_embedding", "//libbeam:tests/test_process.hpp"],
   data = ["preloaded_beam"],
-  copts = ["-std=c++17", "-Wall", "-Wextra", "-Werror"],
+  copts = CXX17 + WARNINGS,
   deps = ["@googletest//:gtest"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
@@ -150,7 +151,7 @@ filegroup(
 cc_binary(
   name = "transform_generator",
   srcs = ["transform_generator.cpp", "transform_projection.hpp", "generator_text.hpp"],
-  copts = ["-std=c++17", "-Wall", "-Wextra", "-Werror"],
+  copts = CXX17 + WARNINGS,
   deps = [],
 )
 
@@ -176,7 +177,13 @@ cc_test(
   name = "transform_projection_test",
   size = "small",
   srcs = ["transform_projection_test.cpp", "transform_projection.hpp", "generator_text.hpp"],
-  copts = ["-std=c++17", "-Wall", "-Wextra", "-Werror"],
+  copts = CXX17 + WARNINGS,
   deps = ["@googletest//:gtest_main"],
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
+)
+
+# Windows builds run clang-cl (RFD0003); see .bazelrc.
+platform(
+  name = "x64_windows-clang-cl",
+  constraint_values = ["@platforms//cpu:x86_64", "@platforms//os:windows", "@rules_cc//cc/private/toolchain:clang-cl"],
 )

@@ -1,3 +1,8 @@
+# LF everywhere, Windows included: generators and OTP's tools parse sources
+# line by line, and admitted inputs are hashed byte for byte (RFD0003).
+* text=auto eol=lf
+*.beam binary
+*.ez binary
 .gitattributes export-ignore
 .gitignore export-ignore
 
@@ -6,3 +11,5 @@ libbeam/core/otp/atom.names -whitespace
 libbeam/tools/otp/make_tables -whitespace
 libbeam/tools/otp/beam_makeops -whitespace
 libbeam/core/otp/opcodes/**/*.tab -whitespace
+# Vendored OTP keeps its upstream bytes.
+beam/** -text

@@ -1,12 +1,14 @@
 # Local-only smoke bridge for the unmodified HelloWorker BEAM fixture.
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
+load("//bazel:copts.bzl", "CXX17", "POSIX_ONLY")
 
 cc_binary(
     name = "bridge",
     srcs = ["bridge.cpp"],
     data = ["//libbeam:hello_worker_fixture"],
-    copts = ["-std=c++17"],
+    copts = CXX17,
     deps = ["//libbeam:libbeam"],
+    target_compatible_with = POSIX_ONLY,
 )
 
 cc_test(
@@ -14,7 +16,8 @@ cc_test(
     size = "small",
     srcs = ["codec_test.cpp"],
     data = [":bridge"],
-    copts = ["-std=c++17"],
+    copts = CXX17,
+    target_compatible_with = POSIX_ONLY,
 )
 
 cc_test(
@@ -23,7 +26,7 @@ cc_test(
     srcs = ["append_inference_test.cpp"],
     data = ["//libbeam:binary_create_slice_fixture"],
     args = ["$(location //libbeam:binary_create_slice_fixture)"],
-    copts = ["-std=c++17"],
+    copts = CXX17,
     deps = ["//libbeam:libbeam"],
 )
 
@@ -41,7 +44,7 @@ cc_test(
     srcs = ["append_inference_test.cpp"],
     data = [":callback_append_fixture"],
     args = ["$(location :callback_append_fixture)"],
-    copts = ["-std=c++17", "-DBEAM_CALLBACK_APPEND_FIXTURE"],
+    copts = CXX17 + ["-DBEAM_CALLBACK_APPEND_FIXTURE"],
     deps = ["//libbeam:libbeam"],
 )
 
@@ -59,7 +62,7 @@ cc_test(
     srcs = ["append_inference_test.cpp"],
     data = [":remote_append_fixture"],
     args = ["$(location :remote_append_fixture)"],
-    copts = ["-std=c++17", "-DBEAM_REMOTE_APPEND_FIXTURE"],
+    copts = CXX17 + ["-DBEAM_REMOTE_APPEND_FIXTURE"],
     deps = ["//libbeam:libbeam"],
 )
 
@@ -77,7 +80,7 @@ cc_test(
     srcs = ["match_string_test.cpp"],
     data = [":match_string_fixture"],
     args = ["$(location :match_string_fixture)"],
-    copts = ["-std=c++17"],
+    copts = CXX17,
     deps = ["//libbeam:libbeam"],
 )
 
@@ -103,7 +106,7 @@ cc_test(
     srcs = ["float_execution_test.cpp"],
     data = [":float_sub_fixture", ":float_load_fixture"],
     args = ["$(location :float_sub_fixture)", "$(location :float_load_fixture)"],
-    copts = ["-std=c++17"],
+    copts = CXX17,
     deps = ["//libbeam:libbeam"],
 )
 
@@ -121,7 +124,7 @@ cc_test(
     srcs = ["checked_list_test.cpp"],
     data = [":checked_list_fixture"],
     args = ["$(location :checked_list_fixture)"],
-    copts = ["-std=c++17"],
+    copts = CXX17,
     deps = ["//libbeam:libbeam"],
 )
 
@@ -139,7 +142,7 @@ cc_test(
     srcs = ["checked_list_test.cpp"],
     data = [":checked_list_x_fixture"],
     args = ["$(location :checked_list_x_fixture)"],
-    copts = ["-std=c++17"],
+    copts = CXX17,
     deps = ["//libbeam:libbeam"],
 )
 
@@ -157,7 +160,7 @@ cc_test(
     srcs = ["checked_list_test.cpp"],
     data = [":checked_list_rxr_fixture"],
     args = ["$(location :checked_list_rxr_fixture)"],
-    copts = ["-std=c++17"],
+    copts = CXX17,
     deps = ["//libbeam:libbeam"],
 )
 
@@ -175,7 +178,7 @@ cc_test(
     srcs = ["checked_list_test.cpp"],
     data = [":checked_list_tl_fixture"],
     args = ["$(location :checked_list_tl_fixture)"],
-    copts = ["-std=c++17"],
+    copts = CXX17,
     deps = ["//libbeam:libbeam"],
 )
 
@@ -193,7 +196,7 @@ cc_test(
     srcs = ["skip_bits_test.cpp"],
     data = [":skip_bits_fixture"],
     args = ["$(location :skip_bits_fixture)"],
-    copts = ["-std=c++17"],
+    copts = CXX17,
     deps = ["//libbeam:libbeam"],
 )
 
@@ -211,6 +214,7 @@ cc_test(
     srcs = ["bor_test.cpp"],
     data = [":bor_fixture"],
     args = ["$(location :bor_fixture)"],
-    copts = ["-std=c++17"],
+    copts = CXX17,
     deps = ["//libbeam:libbeam"],
 )
+

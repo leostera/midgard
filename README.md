@@ -138,8 +138,18 @@ Historical full-ERTS/Realm tooling is retired, not an alternate runtime backend.
 
 ## Build and test
 
-Use Bazel **9.3.0**, a native C/C++ toolchain, Erlang/OTP 29 or newer, Elixir >= 1.19,
-Perl, zlib and native binutils. Reuse incremental outputs:
+libbeam builds and passes its suite on macOS, Linux and Windows. Use Bazel
+**9.3.0**, Erlang/OTP 29 or newer, Elixir >= 1.21 and Perl everywhere, plus:
+
+- **macOS:** Xcode's clang and zlib.
+- **Linux:** GCC or Clang, zlib and binutils.
+- **Windows:** LLVM's clang-cl with the Visual Studio 2022 Build Tools and the
+  Windows SDK, Git for Windows (its bash runs the genrules) and Strawberry Perl.
+  Set `BAZEL_SH` to Git's `usr\bin\bash.exe` and `BAZEL_LLVM` to the LLVM
+  install. zlib comes from the Bazel Central Registry. A few tests of POSIX
+  mechanisms themselves are skipped.
+
+Reuse incremental outputs:
 
 ```sh
 bazel build //libbeam:libbeam

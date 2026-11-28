@@ -6,7 +6,7 @@
 #ifndef LIBBEAM_CORE_BINARY_MATCH_H
 #define LIBBEAM_CORE_BINARY_MATCH_H
 #include "binary.h"
-#include "process.h"
+#include "beam_process.h"
 /* Native MATCH_CONTEXT is mutable without VOLATILE; writers use both bits. */
 static inline int beam_is_match_context(const BeamSubBits *sub)
 { return (sub->base_flags&BEAM_SUB_WRITABLE)==BEAM_SUB_MUTABLE; }

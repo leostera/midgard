@@ -4,7 +4,7 @@
  */
 #ifndef LIBBEAM_CORE_STACKTRACE_H
 #define LIBBEAM_CORE_STACKTRACE_H
-#include "process.h"
+#include "beam_process.h"
 #include "engine_internal.h"
 /* Immediate native uncaught-error trace materialization, not catch/unwind.
  * Code pointers/MFAs are borrowed only during serialized capture and building.

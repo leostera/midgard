@@ -18,6 +18,9 @@ TEST(Process, ExactExitStatus) {
     EXPECT_TRUE(result.standard_error.empty());
 }
 TEST(Process, SignalIsNotAnExitCode) {
+#if defined(_WIN32)
+    GTEST_SKIP() << "Windows has no signals: raise(SIGTERM) exits with status 3";
+#endif
     const auto result = run(runfile("libbeam/process_fixture"), {"signal"});
     ASSERT_TRUE(std::holds_alternative<libbeam_test::Signaled>(result.termination));
     EXPECT_EQ(std::get<libbeam_test::Signaled>(result.termination).signal, SIGTERM);

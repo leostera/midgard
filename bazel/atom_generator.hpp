@@ -3,6 +3,15 @@
 #pragma once
 #include <algorithm>
 #include <regex>
+#ifndef LIBBEAM_REGEX_LINES
+// ^ and $ at line breaks. MSVC's STL has no regex::multiline: its ^ and $
+// match there already.
+#if defined(_MSVC_STL_VERSION)
+#define LIBBEAM_REGEX_LINES std::regex::ECMAScript
+#else
+#define LIBBEAM_REGEX_LINES (std::regex::ECMAScript | std::regex::multiline)
+#endif
+#endif
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -32,7 +41,7 @@ inline AtomProjection project_atoms(std::string source, std::string header, cons
     for (auto offset = header.find(guard); offset != std::string::npos; offset = header.find(guard))
         header.replace(offset, guard.size(), "LIBBEAM_GENERATED_ATOMS_H");
 
-    const auto flags = std::regex::ECMAScript | std::regex::multiline;
+    const auto flags = LIBBEAM_REGEX_LINES;
     const auto names = matching_lines(source, std::regex("^  \".*\",$", flags));
     const std::regex atom_index("^#define am_\\w+ make_atom\\(([0-9]+)\\)$", flags);
     std::vector<std::size_t> indices;

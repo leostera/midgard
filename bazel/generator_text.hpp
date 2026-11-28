@@ -2,6 +2,15 @@
 // Copyright 2026 Leandro Ostera <leandro@ostera.io>
 #pragma once
 #include <regex>
+#ifndef LIBBEAM_REGEX_LINES
+// ^ and $ at line breaks. MSVC's STL has no regex::multiline: its ^ and $
+// match there already.
+#if defined(_MSVC_STL_VERSION)
+#define LIBBEAM_REGEX_LINES std::regex::ECMAScript
+#else
+#define LIBBEAM_REGEX_LINES (std::regex::ECMAScript | std::regex::multiline)
+#endif
+#endif
 #include <stdexcept>
 #include <string>
 
@@ -21,7 +30,7 @@ inline void replace_exactly_once(std::string& text, const std::string& before, c
         throw std::runtime_error("Changed generator boundary: " + before);
 }
 inline void regex_replace_all(std::string& text, const std::string& pattern, const std::string& replacement) {
-    text = std::regex_replace(text, std::regex(pattern, std::regex::ECMAScript | std::regex::multiline), replacement);
+    text = std::regex_replace(text, std::regex(pattern, LIBBEAM_REGEX_LINES), replacement);
 }
 inline std::string whole_function(const std::string& text, const std::string& declaration) {
     const auto begin = text.find(declaration);

@@ -1,7 +1,7 @@
 # RFD0003 - A platform layer for Linux and Windows
 
 - Feature Name: `platform-layer`
-- Status: Draft
+- Status: Implemented
 - Author: Leandro Ostera
 - Start Date: 2026-11-28
 - Updated: 2026-11-28
@@ -180,6 +180,47 @@ instead of signalling a condition variable or triggering a kqueue.
 **Hosts.** Erlang/OTP 29 and Elixir ≥ 1.21 on every platform. Elixir 1.20's
 `Enum` and `URI` still import the removed `Dict` module, which the fixture
 closure loads; `host_tools` refuses older Elixir with that reason.
+
+## Implementation notes
+
+Bringing the suite up on Linux and Windows found bugs that macOS hid:
+
+- **Lambda names.** `code.c` read a lambda's name atom after the direct load
+  path had already rebound the field, so `erlang:fun_info(F, name)` returned
+  garbage, and Linux crashed on it. The name is now bound once, after decode,
+  on both paths.
+- **Timekeeper race.** `engine->timekeeper` was written under the idle mutex
+  and read without it. TSan on macOS found it; it's now an atomic store.
+- **TSan and fences.** GCC refuses `atomic_thread_fence` under
+  `-fsanitize=thread`. TSan builds use a sequentially consistent RMW on one
+  shared word instead, which TSan models.
+- **`process.h`.** The core header shadowed the UCRT's `<process.h>`, which
+  `<thread>` includes. It is now `beam_process.h`.
+- **`re` options.** Elixir 1.21's `Regex` passes `report_errors`, which the
+  `re` BIFs now accept.
+- **x86-64 JIT.** OTP's JIT compiles unary plus as `X + 0`, which turns
+  `-0.0` into `+0.0`; the interpreter, and libbeam, return `-0.0`. The oracle
+  test accepts the JIT's answer on x86-64 only.
+- **Dispatch asserts.** OTP's instructions assert that a jump target holds a
+  valid opcode, reading it before anything checked the PC. On malformed
+  guest code that's an out-of-bounds read in debug builds; macOS happened to
+  find a small word there, Windows didn't. Dispatch already checks every PC
+  and opcode before running it, so the asserts now only type-check.
+- **Replaced `operator new`.** Two tests inject allocation failures by
+  replacing `operator new`. In a shared test library that copy loses to GCC's
+  `libtsan.so`, so those tests link statically.
+- **MSVC's debug STL** allocates an iterator proxy inside `noexcept`
+  constructors, so an injected failure there terminates. Windows builds use
+  `_ITERATOR_DEBUG_LEVEL=0` everywhere.
+- **Text output.** The CRT's text mode writes `\n` as `\r\n`. The test harness
+  reads children's output as text; the process fixture, which checks exact
+  bytes, writes in binary mode.
+- **Host OTP time units.** On Windows OTP counts `native` and `perf_counter`
+  in 100 ns ticks. libbeam pins both to nanoseconds everywhere, and the OTP
+  oracle checks that pin only on hosts that share it.
+- **Tests** sleep with `beam_sleep_ns`, identify the host thread with a
+  `_Thread_local` flag instead of `pthread_self`, and make temporary
+  directories with `std::filesystem`. `runfile` finds a binary's `.exe`.
 
 ## Testing
 

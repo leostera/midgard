@@ -3,7 +3,7 @@
  */
 #ifndef LIBBEAM_CORE_LINK_H
 #define LIBBEAM_CORE_LINK_H
-#include "process.h"
+#include "beam_process.h"
 typedef struct BeamLink BeamLink;
 typedef struct BeamLinkHalf BeamLinkHalf;
 /* Caller establishes absence of this pair before preparation (a fresh spawned

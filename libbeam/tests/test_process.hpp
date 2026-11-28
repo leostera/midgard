@@ -5,17 +5,30 @@
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
-#include <poll.h>
-#include <spawn.h>
 #include <stdexcept>
+#include <filesystem>
 #include <string>
-#include <sys/wait.h>
-#include <unistd.h>
 #include <utility>
 #include <variant>
 #include <vector>
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <fstream>
+#include <thread>
+#include <windows.h>
+#else
+#include <poll.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 extern char** environ;
+#endif
 
 namespace libbeam_test {
 struct Exited { int code; };
@@ -36,9 +49,17 @@ inline std::string runfile(const std::string& relative) {
     const char* directory = std::getenv("TEST_SRCDIR");
     const char* workspace = std::getenv("TEST_WORKSPACE");
     if (!directory || !workspace) throw std::runtime_error("Bazel runfiles environment is missing");
-    return std::string(directory) + "/" + workspace + "/" + relative;
+    const std::string path = std::string(directory) + "/" + workspace + "/" + relative;
+#if defined(_WIN32)
+    // A cc_binary's runfile is its .exe.
+    std::error_code error;
+    if (!relative.empty() && !std::filesystem::exists(path, error) && std::filesystem::exists(path + ".exe", error))
+        return path + ".exe";
+#endif
+    return path;
 }
 
+#if !defined(_WIN32)
 namespace detail {
 inline void checked(int error) {
     if (error) throw std::runtime_error(std::strerror(error));
@@ -129,4 +150,119 @@ inline ProcessResult run(const std::string& executable, std::vector<std::string>
     else throw std::runtime_error("Child did not terminate");
     return result;
 }
+#else
+namespace detail {
+[[noreturn]] inline void fail(const char* what) {
+    throw std::runtime_error(std::string(what) + " failed: " + std::to_string(GetLastError()));
+}
+inline std::wstring widen(const std::string& text) {
+    if (text.empty()) return {};
+    const int size = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    if (size <= 0) fail("MultiByteToWideChar");
+    std::wstring wide(static_cast<std::size_t>(size), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), wide.data(), size);
+    return wide;
+}
+// The MSVC runtime's argv rules: backslashes double only before a quote.
+inline void append_argument(std::wstring& line, const std::wstring& argument) {
+    if (!line.empty()) line += L' ';
+    if (!argument.empty() && argument.find_first_of(L" \t\n\v\"") == std::wstring::npos) { line += argument; return; }
+    line += L'"';
+    for (auto it = argument.begin();; ++it) {
+        std::size_t slashes = 0;
+        while (it != argument.end() && *it == L'\\') { ++it; ++slashes; }
+        if (it == argument.end()) { line.append(slashes * 2, L'\\'); break; }
+        if (*it == L'"') { line.append(slashes * 2 + 1, L'\\'); line += L'"'; }
+        else { line.append(slashes, L'\\'); line += *it; }
+    }
+    line += L'"';
+}
+// Tools from @libbeam_host are bash launchers on Windows (bazel/host_tools.bzl).
+inline bool is_native_executable(const std::string& path) {
+    std::ifstream file(path, std::ios::binary);
+    char magic[2] = {0, 0};
+    file.read(magic, 2);
+    return file.gcount() == 2 && magic[0] == 'M' && magic[1] == 'Z';
+}
+struct Handle {
+    HANDLE value = nullptr;
+    Handle() = default;
+    Handle(const Handle&) = delete;
+    Handle& operator=(const Handle&) = delete;
+    ~Handle() { close(); }
+    void close() { if (value && value != INVALID_HANDLE_VALUE) CloseHandle(value); value = nullptr; }
+};
+inline void make_pipe(Handle& read_end, Handle& write_end) {
+    SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+    if (!CreatePipe(&read_end.value, &write_end.value, &inherit, 0)) fail("CreatePipe");
+    if (!SetHandleInformation(read_end.value, HANDLE_FLAG_INHERIT, 0)) fail("SetHandleInformation");
+}
+// The CRT's text mode writes "\n" as "\r\n"; OTP and POSIX write "\n".
+// Children's output is compared as text, so it is read back the same way.
+inline std::string text(std::string bytes) {
+    std::string lines;
+    lines.reserve(bytes.size());
+    for (size_t i = 0; i < bytes.size(); ++i)
+        if (!(bytes[i] == '\r' && i + 1 < bytes.size() && bytes[i + 1] == '\n')) lines += bytes[i];
+    return lines;
+}
+inline std::string drain(HANDLE pipe) {
+    std::string text;
+    char buffer[4096];
+    DWORD count = 0;
+    while (ReadFile(pipe, buffer, sizeof(buffer), &count, nullptr) && count) text.append(buffer, count);
+    return text;
+}
+}  // namespace detail
+
+// Spawn only the actual program under test. Bazel owns the overall timeout.
+// Both pipes drain concurrently, as on POSIX.
+inline ProcessResult run(const std::string& executable, std::vector<std::string> arguments = {}) {
+    std::string program = executable;
+    std::error_code missing;
+    if (!std::filesystem::is_regular_file(executable, missing))  // as posix_spawn's ENOENT
+        throw std::runtime_error("cannot execute " + executable + ": no such file");
+    if (!detail::is_native_executable(executable)) {
+        const char* shell = std::getenv("BAZEL_SH");
+        program = shell ? shell : "C:/Program Files/Git/usr/bin/bash.exe";
+        arguments.insert(arguments.begin(), executable);
+    }
+    std::wstring line;
+    detail::append_argument(line, detail::widen(program));
+    for (const auto& argument : arguments) detail::append_argument(line, detail::widen(argument));
+    detail::Handle out_read, out_write, err_read, err_write, input;
+    detail::make_pipe(out_read, out_write);
+    detail::make_pipe(err_read, err_write);
+    SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+    input.value = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING, 0, nullptr);
+    if (input.value == INVALID_HANDLE_VALUE) detail::fail("CreateFileW(NUL)");
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = input.value;
+    startup.hStdOutput = out_write.value;
+    startup.hStdError = err_write.value;
+    PROCESS_INFORMATION process{};
+    const auto application = detail::widen(program);
+    if (!CreateProcessW(application.c_str(), line.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup, &process))
+        detail::fail("CreateProcessW");
+    detail::Handle child, thread;
+    child.value = process.hProcess;
+    thread.value = process.hThread;
+    out_write.close();
+    err_write.close();
+    input.close();
+    std::string error_text;
+    std::thread error_reader([&] { error_text = detail::drain(err_read.value); });
+    std::string output_text = detail::drain(out_read.value);
+    error_reader.join();
+    if (WaitForSingleObject(child.value, INFINITE) != WAIT_OBJECT_0) detail::fail("WaitForSingleObject");
+    DWORD code = 0;
+    if (!GetExitCodeProcess(child.value, &code)) detail::fail("GetExitCodeProcess");
+    ProcessResult result{Exited{static_cast<int>(code)}, detail::text(std::move(output_text)),
+                         detail::text(std::move(error_text)), {}};
+    result.output = result.standard_output + result.standard_error;
+    return result;
+}
+#endif
 }  // namespace libbeam_test

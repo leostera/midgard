@@ -3,7 +3,7 @@
  */
 #ifndef LIBBEAM_CORE_WRITABLE_H
 #define LIBBEAM_CORE_WRITABLE_H
-#include "process.h"
+#include "beam_process.h"
 #include "bit_writer.h"
 typedef enum {
     BEAM_WRITABLE_OK, BEAM_WRITABLE_INVALID, BEAM_WRITABLE_TYPE, BEAM_WRITABLE_UNIT,

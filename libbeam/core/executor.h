@@ -3,7 +3,7 @@
  */
 #ifndef LIBBEAM_CORE_EXECUTOR_H
 #define LIBBEAM_CORE_EXECUTOR_H
-#include "process.h"
+#include "beam_process.h"
 typedef struct BeamTask BeamTask;
 typedef enum {
     BEAM_TASK_PENDING, BEAM_TASK_DONE, BEAM_TASK_EXCEPTION, BEAM_TASK_NO_MEMORY,

@@ -3,12 +3,22 @@
 #pragma once
 #include "generator_text.hpp"
 #include <functional>
+#include <regex>
+#ifndef LIBBEAM_REGEX_LINES
+// ^ and $ at line breaks. MSVC's STL has no regex::multiline: its ^ and $
+// match there already.
+#if defined(_MSVC_STL_VERSION)
+#define LIBBEAM_REGEX_LINES std::regex::ECMAScript
+#else
+#define LIBBEAM_REGEX_LINES (std::regex::ECMAScript | std::regex::multiline)
+#endif
+#endif
 
 namespace libbeam_build {
 inline std::string regex_adapt(const std::string& text, const std::string& pattern,
                               const std::function<std::string(const std::smatch&)>& replacement,
                               std::size_t expected) {
-    const std::regex expression(pattern, std::regex::ECMAScript | std::regex::multiline);
+    const std::regex expression(pattern, LIBBEAM_REGEX_LINES);
     std::string output;
     std::size_t offset = 0, count = 0;
     for (std::sregex_iterator it(text.begin(), text.end(), expression), end; it != end; ++it) {

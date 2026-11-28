@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Copyright 2026 Leandro Ostera <leandro@ostera.io>
  */
-#include "process.h"
+#include "beam_process.h"
 #include "engine_internal.h"
 #include "md5.h"
 #include "opcodes.h"

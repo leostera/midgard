@@ -3,9 +3,18 @@
 #include <csignal>
 #include <cstdio>
 #include <string>
+#if defined(_WIN32)
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 int main(int argc, char** argv) {
     if (argc != 2) return 2;
+#if defined(_WIN32)
+    // Exact bytes: text mode would write "\n" as "\r\n".
+    _setmode(_fileno(stdout), _O_BINARY);
+    _setmode(_fileno(stderr), _O_BINARY);
+#endif
     const std::string mode = argv[1];
     if (mode == "exit-seven") return 7;
     if (mode == "signal") { std::raise(SIGTERM); return 99; }

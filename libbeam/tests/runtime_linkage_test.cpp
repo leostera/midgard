@@ -2,6 +2,7 @@
 // Copyright 2026 Leandro Ostera <leandro@ostera.io>
 #include "test_process.hpp"
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <nlohmann/json.hpp>
@@ -47,15 +48,38 @@ TEST(RuntimeLinkage, SymbolObserverDetectsBothDefinitionsAndCallers) {
 }
 const std::set<std::string> library_owners{
     "//libbeam:core", "//libbeam:libbeam", "rules_cc+//:empty_lib", "rules_cc+//:link_extra_lib",
+#if defined(_WIN32)
+    // Windows has no system zlib, and clang-cl doesn't link compiler-rt's
+    // 128-bit division helpers by itself.
+    "zlib+//:z", "+host_tools+libbeam_host//:compiler_rt_builtins",
+#endif
 };
+// Archives whose libraries the graph records; the rest must stay empty.
+bool records_archive(const std::string& key) {
+    return key == "//libbeam:core" || key == "//libbeam:libbeam" || key == "zlib+//:z" ||
+           key == "+host_tools+libbeam_host//:compiler_rt_builtins";
+}
 std::string owner(const nlohmann::json& item) {
     return item.at("repository").get<std::string>() + "//" + item.at("package").get<std::string>() + ":" + item.at("name").get<std::string>();
 }
 void check_flags(const nlohmann::json& item) {
+#if defined(_WIN32)
+    const auto expected = nlohmann::json::array();
+#else
     const auto expected = owner(item) == "//libbeam:core"
         ? nlohmann::json::array({"-lz", "-lm", "-pthread"}) : nlohmann::json::array();
+#endif
     EXPECT_EQ(item.at("flags"), expected);
+#if defined(_WIN32)
+    // Bazel generates an empty .def file per Windows library.
+    for (const auto& input : item.at("additional_inputs")) {
+        const auto path = input.get<std::string>();
+        const std::string suffix = ".gen.empty.def";
+        EXPECT_TRUE(path.size() > suffix.size() && path.compare(path.size() - suffix.size(), suffix.size(), suffix) == 0) << path;
+    }
+#else
     EXPECT_EQ(item.at("additional_inputs"), nlohmann::json::array());
+#endif
 }
 TEST(RuntimeLinkage, ActualProductionGraphContainsOnlyOwnedArchivesAndSystemFlags) {
     std::ifstream file(graph_path);
@@ -70,19 +94,31 @@ TEST(RuntimeLinkage, ActualProductionGraphContainsOnlyOwnedArchivesAndSystemFlag
         check_flags(input);
         const auto& libraries = input.at("libraries");
         if (key == "//libbeam:core" || key == "//libbeam:libbeam") {
+#if defined(_WIN32)
+            const std::vector<std::string> suffixes{".lib"};
+#else
+            const std::vector<std::string> suffixes{".a", ".pic.a"};
+#endif
             ASSERT_EQ(libraries.size(), 1u);
             const auto& library = libraries[0];
             EXPECT_TRUE(library.at("dynamic_library").is_null());
             EXPECT_TRUE(library.at("interface_library").is_null());
+#if defined(_WIN32)
+            const auto stem = "libbeam/" + input.at("name").get<std::string>();
+#else
             const auto stem = "libbeam/lib" + input.at("name").get<std::string>();
+#endif
             unsigned archives = 0;
             for (const char* field : {"static_library", "pic_static_library"}) {
                 if (library.at(field).is_null()) continue;
                 const auto path = library.at(field).get<std::string>();
-                EXPECT_TRUE(path == stem + ".a" || path == stem + ".pic.a") << path;
+                EXPECT_TRUE(std::find(suffixes.begin(), suffixes.end(), path.substr(std::min(path.size(), stem.size()))) != suffixes.end() &&
+                            path.compare(0, stem.size(), stem) == 0) << path;
                 ++archives;
             }
             EXPECT_GT(archives, 0u);
+        } else if (records_archive(key)) {
+            EXPECT_EQ(libraries.size(), 1u);
         } else {
             // rules_cc's default link-extra hooks must stay empty. A user-
             // supplied archive here is a real production dependency, not data.
@@ -99,7 +135,9 @@ TEST(RuntimeLinkage, ActualProductionGraphContainsOnlyOwnedArchivesAndSystemFlag
         SCOPED_TRACE(key);
         EXPECT_TRUE(seen.insert(key).second);
         check_flags(node);
-        EXPECT_EQ(node.at("kind"), key == "//libbeam:two_isolates" ? "cc_binary" : "cc_library");
+        const char* kind = key == "//libbeam:two_isolates" ? "cc_binary"
+                         : key == "+host_tools+libbeam_host//:compiler_rt_builtins" ? "cc_import" : "cc_library";
+        EXPECT_EQ(node.at("kind"), kind);
     }
     EXPECT_EQ(seen, expected_nodes);
 }
@@ -108,10 +146,34 @@ TEST(RuntimeLinkage, NoLegacyRuntimeAndOnlyOwnedExecutorThreadSurface) {
     ASSERT_TRUE(result.exited(0)) << result.output;
     EXPECT_EQ(result.standard_output.find("erts_"), std::string::npos) << result.standard_output;
     EXPECT_EQ(result.standard_output.find("ethr_"), std::string::npos) << result.standard_output;
-    const std::regex symbol(R"(\b_?(pthread_[A-Za-z0-9_]+)\b)");
+    // nm prints each member's undefined symbols under an "object:" line.
+#if defined(_WIN32)
+    const std::regex symbol(R"(^\s*U?\s*__imp_([A-Za-z]*(SRWLock|ConditionVariable|Thread|WaitFor|Event|WaitableTimer)[A-Za-z]*|Sleep)\s*$)");
+#else
+    const std::regex symbol(R"(^\s*U?\s*_?(pthread_[A-Za-z0-9_]+)\s*$)");
+#endif
     std::set<std::string> actual;
-    for (auto it = std::sregex_iterator(result.standard_output.begin(), result.standard_output.end(), symbol); it != std::sregex_iterator(); ++it)
-        actual.insert((*it)[1].str());
+    std::istringstream lines(result.standard_output);
+    std::string object;
+    for (std::string line; std::getline(lines, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!line.empty() && line.back() == ':') { object = line; continue; }
+        std::smatch match;
+        if (!std::regex_match(line, match, symbol)) continue;
+        actual.insert(match[1].str());
+        // Only the platform layer talks to the OS's threads.
+        EXPECT_NE(object.find("platform_"), std::string::npos) << match[1] << " in " << object;
+    }
+#if defined(_WIN32)
+    const std::set<std::string> expected{
+        "InitializeSRWLock", "AcquireSRWLockExclusive", "TryAcquireSRWLockExclusive", "ReleaseSRWLockExclusive",
+        "InitializeConditionVariable", "SleepConditionVariableSRW", "WakeConditionVariable", "WakeAllConditionVariable",
+        "CreateThread", "WaitForSingleObject", "SwitchToThread", "Sleep",
+        // A worker's waiter: an event for wakes and a high-resolution timer.
+        "CreateEventW", "SetEvent", "CreateWaitableTimerExW", "SetWaitableTimer", "CancelWaitableTimer",
+        "WaitForMultipleObjects",
+    };
+#else
     std::set<std::string> expected{
         "pthread_mutex_init", "pthread_mutex_destroy", "pthread_mutex_lock", "pthread_mutex_unlock",
         "pthread_mutex_trylock", // a sender delivers into an idle Isolate directly
@@ -125,6 +187,7 @@ TEST(RuntimeLinkage, NoLegacyRuntimeAndOnlyOwnedExecutorThreadSurface) {
 #else
     expected.insert({"pthread_cond_timedwait", "pthread_condattr_init", "pthread_condattr_setclock",
                      "pthread_condattr_destroy"});
+#endif
 #endif
     EXPECT_EQ(actual, expected);
 }

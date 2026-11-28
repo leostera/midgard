@@ -5,7 +5,7 @@
  */
 #ifndef LIBBEAM_CORE_REGISTRY_H
 #define LIBBEAM_CORE_REGISTRY_H
-#include "process.h"
+#include "beam_process.h"
 typedef struct BeamRegistry BeamRegistry;
 typedef struct BeamRegisteredProcess BeamRegisteredProcess;
 BeamProcess *beam_registry_lookup(BeamCodeSpace *,Eterm,Uint *cost);
