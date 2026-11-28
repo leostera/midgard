@@ -289,7 +289,7 @@ Eterm beam_process_exception_info(const BeamProcess *p) { return p && p->status=
 size_t beam_process_collections(const BeamProcess *p) { return p?p->collections:0; }
 static int pc_valid_work(BeamProcess *p,const BeamInstr *pc,size_t *validation_work)
 {
-    BeamCodeModule *m; Uint address=(Uint)pc; size_t i,j,work=0;
+    BeamCodeModule *m; Uint address=(Uint)pc; size_t j,work=0;
     if(validation_work) *validation_work=0;
     if(pc==beam_host_return) return 1;
     if(pc==p->entry_module->space->apply_export.dispatch.addresses[0] ||
@@ -315,13 +315,11 @@ static int pc_valid_work(BeamProcess *p,const BeamInstr *pc,size_t *validation_w
             }
         }
     }
-    for(i=0;i<BEAM_NATIVE_COUNT;++i) {
-        ++work;
-        if(pc==p->entry_module->space->natives[i].dispatch.addresses[0]) {
-            p->pc_native=pc;
-            if(validation_work) *validation_work=work;
-            return 1;
-        }
+    ++work;
+    if(beam_native_at(p->entry_module->space,pc)) {
+        p->pc_native=pc;
+        if(validation_work) *validation_work=work;
+        return 1;
     }
     if(validation_work) *validation_work=work;
     return 0;
@@ -346,10 +344,9 @@ static const BeamMFA *entry_mfa(BeamProcess *p,const BeamInstr *pc)
      * publication; only a code-range transition scans the namespace. */
     if(module && module->words && address>=(Uint)module->words &&
        address<(Uint)(module->words+module->word_count)) return module_entry_mfa(p,module,pc);
-    for(size_t i=0;i<BEAM_NATIVE_COUNT;++i) {
-        if(!beam_work_domain_charge(space->domain,1)) return NULL;
-        if(pc==space->natives[i].dispatch.addresses[0]) return &space->natives[i].info.mfa;
-    }
+    if(!beam_work_domain_charge(space->domain,1)) return NULL;
+    const Export *native=beam_native_at(space,pc);
+    if(native) return &native->info.mfa;
     for(module=space->modules;module;module=module->next) {
         if(!beam_work_domain_charge(space->domain,1)) return NULL;
         if(!module->words || address<(Uint)module->words || address>=(Uint)(module->words+module->word_count)) continue;

@@ -33,15 +33,13 @@ static int lookup(BeamCodeSpace *space,const BeamInstr *pc,BeamMFA *mfa)
 void beam_trace_callsite(BeamProcess *p,const BeamInstr *from,const BeamInstr *to)
 {
     BeamCodeSpace *space=p->entry_module->space;
-    if(!beam_work_domain_charge(space->domain,BEAM_NATIVE_COUNT)) return;
-    for(size_t i=0;i<BEAM_NATIVE_COUNT;++i) if(to==space->natives[i].dispatch.addresses[0]) {
-        BeamMFA mfa;
-        if(lookup(space,from,&mfa)) {
-            p->native_callsite=from;
-            p->native_trace_previous=from[0]==op_i_call_ext_e?from+2:
-                from[0]==op_i_move_call_ext_ce?from+3:NULL;
-        }
-        return;
+    if(!beam_work_domain_charge(space->domain,1)) return;
+    if(!beam_native_at(space,to)) return;
+    BeamMFA mfa;
+    if(lookup(space,from,&mfa)) {
+        p->native_callsite=from;
+        p->native_trace_previous=from[0]==op_i_call_ext_e?from+2:
+            from[0]==op_i_move_call_ext_ce?from+3:NULL;
     }
 }
 static Eterm arglist(BeamProcess *p,Uint arity)

@@ -209,10 +209,12 @@ int main(int argc,char **argv)
     beam_engine_enter(engine); CHECK(birth->remaining==dormant); beam_work_budget_release(birth); beam_engine_leave(engine);
     consume(noise);
     /* Dedicated causal-transfer witness: leave enough for sender completion,
-     * but not the receiver's additional 32-KiB host copy. Native catalog growth
-     * changes PC-validation work; defaults and exact-threshold tests above stay
+     * but not the receiver's additional 32-KiB host copy. The interval moves
+     * with PC-validation work: since native lookup became a range check, about
+     * 2000 is too little to admit the sender and 5000 covers the copy, so this
+     * sits in the middle. Defaults and exact-threshold tests above stay
      * unchanged. The assertions below require this interval to remain real. */
-    BeamWorld *foreign=make(engine,beam,5000); BeamCall *receiver=invoke(foreign,"foreign_wait",1);
+    BeamWorld *foreign=make(engine,beam,3500); BeamCall *receiver=invoke(foreign,"foreign_wait",1);
     escaped=0;
     for(unsigned i=0;i<10000 && !escaped;++i) {
         beam_engine_enter(engine); escaped=receiver->budget->escaped; beam_engine_leave(engine); if(!escaped) tick();

@@ -87,6 +87,16 @@ struct BeamCodeSpace {
     uint64_t reference_counter;
     int loading,has_fun_literals;
 };
+/* The native export whose entry is `pc`, or NULL. Every native's entry is its
+ * own trampoline inside `natives`, so this is a range check and one division
+ * instead of a scan: it runs on every jump, call and return. */
+static inline const Export *beam_native_at(const BeamCodeSpace *space,const BeamInstr *pc)
+{
+    uintptr_t base=(uintptr_t)space->natives,at=(uintptr_t)pc;
+    if(at<base || at>=base+sizeof(space->natives)) return NULL;
+    const Export *native=&space->natives[(at-base)/sizeof(Export)];
+    return native->dispatch.addresses[0]==pc?native:NULL;
+}
 struct BeamFunEntry;
 typedef enum { BEAM_MODULE_ACTIVE, BEAM_MODULE_ON_LOAD_DENIED_NIF } BeamModuleActivation;
 struct BeamCodeModule {
