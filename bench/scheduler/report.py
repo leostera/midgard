@@ -27,6 +27,12 @@ for run in runs:
     if run["commit"][:8] not in commits:
         commits.append(run["commit"][:8])
 machine = runs[0]["machine"]
+# Sizes come from the runs; the CPU suite's default grew with --workers.
+config = runs[0]["config"]
+cpu_isolates = config["cpu_isolates"]
+echo_isolates = config["echo_isolates"]
+fixed_workers = config["workers"][-1]  # timers and ping run with the last worker count
+period = config["timer_period_ms"]
 counts = defaultdict(int)
 for run in runs:
     counts[(run["commit"][:8], run["config"]["host_wait"])] += 1
@@ -79,7 +85,7 @@ lines = [f"# Scheduler benchmark: {', '.join(commits)}", "", provenance, ""]
 
 # 1. CPU-bound Isolates.
 fig, ax = plt.subplots(figsize=(6, 4))
-lines += ["## CPU-bound (24 Isolates)", "", "| workers | " + " | ".join(f"{c} calls/s" for c in commits) + " |",
+lines += [f"## CPU-bound ({cpu_isolates} Isolates)", "", "| workers | " + " | ".join(f"{c} calls/s" for c in commits) + " |",
           "|---:|" + "---:|" * len(commits)]
 table = {}
 for i, c in enumerate(commits):
@@ -94,12 +100,14 @@ for w in workers:
         one = table[c].get(workers[0])
         cells.append(f"{value:,.0f} ({value / one:.1f}×)" if value else "")
     lines.append(f"| {w} | " + " | ".join(cells) + " |")
-finish(fig, ax, "cpu-scaling.svg", "24 CPU-bound Isolates", "worker threads", "calls / s")
+finish(fig, ax, "cpu-scaling.svg", f"{cpu_isolates} CPU-bound Isolates", "worker threads", "calls / s")
 
 # 2. No-op calls: throughput against workers at each depth.
 fig, ax = plt.subplots(figsize=(7, 4.5))
-lines += ["", "## No-op calls (64 Isolates), calls/s (p99)", ""]
+lines += ["", f"## No-op calls ({echo_isolates} Isolates), calls/s (p99)", ""]
 for wait in ("block", "spin"):
+    if not any(counts[(c, wait)] for c in commits):
+        continue
     lines += [f"Host {wait}s:", "", "| in flight | commit | " + " | ".join(f"{w} w" for w in workers) + " |",
               "|---:|---|" + "---:|" * len(workers)]
     for depth in keys("echo", "in_flight"):
@@ -115,10 +123,10 @@ for wait in ("block", "spin"):
             lines.append(f"| {depth} | {c} | " + " | ".join(cells) + " |")
     lines.append("")
 ax.set_yscale("log")
-finish(fig, ax, "echo-throughput.svg", "No-op calls over 64 Isolates, host blocks", "worker threads", "calls / s (log)")
+finish(fig, ax, "echo-throughput.svg", f"No-op calls over {echo_isolates} Isolates, host blocks", "worker threads", "calls / s (log)")
 
 # 3. Timers.
-lines += ["## Timers (12 workers, 10 ms period)", "",
+lines += [f"## Timers ({fixed_workers} workers, {period} ms period)", "",
           "| Isolates | commit | mean late | max late | ticks lost | cores busy |", "|---:|---|---:|---:|---:|---:|"]
 fig, (left, right) = plt.subplots(1, 2, figsize=(8, 3.6))
 isolates = keys("timers", "isolates")
@@ -143,7 +151,7 @@ for axis, label in ((left, "mean wakeup lateness (ms)"), (right, "cores busy whi
     axis.set_ylabel(label)
     axis.grid(alpha=0.3, axis="y")
     axis.legend(fontsize=7)
-fig.suptitle("Timer wakeups, 12 workers", fontsize=11)
+fig.suptitle(f"Timer wakeups, {fixed_workers} workers", fontsize=11)
 fig.text(0.99, 0.01, provenance + " · median", ha="right", fontsize=6, color="gray")
 fig.tight_layout(rect=(0, 0.03, 1, 1))
 fig.savefig(out_dir / "timers.svg")
@@ -151,7 +159,7 @@ plt.close(fig)
 
 # 4. Ping-pong.
 fig, ax = plt.subplots(figsize=(6, 4))
-lines += ["", "## Cross-Isolate ping-pong (12 workers), round trips/s (cores busy)", "",
+lines += ["", f"## Cross-Isolate ping-pong ({fixed_workers} workers), round trips/s (cores busy)", "",
           "| pairs | " + " | ".join(commits) + " |", "|---:|" + "---:|" * len(commits)]
 table = {}
 for i, c in enumerate(commits):
@@ -161,7 +169,7 @@ for i, c in enumerate(commits):
     table[c] = {n: (r, k) for n, r, k in zip(data[0], data[1], cores[1])}
 for n in keys("ping", "pairs"):
     lines.append(f"| {n} | " + " | ".join(f"{table[c][n][0]:,.0f} ({table[c][n][1]:.1f})" for c in commits) + " |")
-finish(fig, ax, "ping-scaling.svg", "Cross-Isolate ping-pong, 12 workers", "Isolate pairs", "round trips / s")
+finish(fig, ax, "ping-scaling.svg", f"Cross-Isolate ping-pong, {fixed_workers} workers", "Isolate pairs", "round trips / s")
 
 (out_dir / "SUMMARY.md").write_text("\n".join(lines) + "\n")
 print("\n".join(lines))
