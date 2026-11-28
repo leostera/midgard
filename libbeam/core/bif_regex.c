@@ -52,6 +52,9 @@ static int supported_options(Eterm options)
         Eterm item=CAR(list_val(current));
         current=CDR(list_val(current));
         if(is_atom(item) && item==am_unicode) continue;
+        /* Elixir 1.21's Regex asks for match-limit errors as {error,_}; this
+         * bounded recognizer never reaches a PCRE limit, so none is reported. */
+        if(is_atom(item) && item==am_report_errors) continue;
         if(!is_tuple(item) || arityval(*tuple_val(item))!=2) return 0;
         Eterm *fields=tuple_val(item);
         if(fields[1]!=am_capture || fields[2]!=am_none) return 0;
