@@ -14,7 +14,7 @@ typedef enum { BEAM_WORLD_LOADING, BEAM_WORLD_RUNNING, BEAM_WORLD_STOPPING, BEAM
  * `registered` counts processes under that name, kept by the registry. */
 typedef struct BeamWorldExport { struct BeamWorldExport *next; Eterm name; size_t registered; } BeamWorldExport;
 /* A message to an exposed name, encoded by the sender and decoded by the
- * receiver. Engine-domain bytes outside both worlds' accounting. */
+ * receiver. Bytes in its inbox's own scope, outside both worlds' accounting. */
 typedef struct BeamInboxMessage { struct BeamInboxMessage *next; Eterm exposed; size_t size; unsigned char bytes[]; } BeamInboxMessage;
 /* How other worlds reach this one. Senders on other workers hold only the
  * inbox mutex, never this world's lock. It outlives the world while bindings
@@ -26,6 +26,9 @@ typedef struct BeamWorldInbox {
     BeamWorldExport *exports; /* added before start, Engine-domain records */
     BeamInboxMessage *head, *tail;
     size_t bytes;
+    /* Where messages live, under `mutex`: a scope of the Engine domain, so
+     * sending and receiving never take the Engine mutex. */
+    BeamAllocDomain messages;
     size_t references; /* the world and each binding to it; Engine mutex */
 } BeamWorldInbox;
 /* `local` (this world's atom) names `exposed` (target's atom) in target. */

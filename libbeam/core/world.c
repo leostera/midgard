@@ -94,19 +94,38 @@ static void settle(BeamWorld *world)
 int beam_world_host_borrowed(const BeamWorld *world)
 { return world->control_borrow || world->engine->control_borrow; }
 /* --- Inboxes: how other worlds reach this one (see world_internal.h). */
-static void free_messages(BeamEngine *engine,BeamInboxMessage *message)
+static void inbox_lock(BeamWorldInbox *inbox) { if(pthread_mutex_lock(&inbox->mutex)) abort(); }
+static void inbox_unlock(BeamWorldInbox *inbox) { if(pthread_mutex_unlock(&inbox->mutex)) abort(); }
+/* Inbox mutex held, or the inbox has no other user. */
+static void free_messages_locked(BeamWorldInbox *inbox,BeamInboxMessage *message)
 {
-    if(!message) return;
-    BeamEngineLock lock=beam_engine_lock(engine);
-    while(message) { BeamInboxMessage *next=message->next; beam_release(engine->domain,message); message=next; }
-    beam_engine_unlock(engine,lock);
+    while(message) {
+        BeamInboxMessage *next=message->next;
+        if(beam_alloc_domain_release_owned(&inbox->messages,message)!=BEAM_ALLOC_OK) abort();
+        message=next;
+    }
+}
+static void free_messages(BeamWorldInbox *inbox,BeamInboxMessage *messages)
+{
+    if(!messages) return;
+    inbox_lock(inbox); free_messages_locked(inbox,messages); inbox_unlock(inbox);
 }
 static BeamWorldInbox *inbox_create(BeamEngine *engine,BeamWorld *world)
 {
     void *memory;
-    if(!engine_allocate(engine,sizeof(BeamWorldInbox),&memory)) return NULL;
+    BeamEngineLock lock=beam_engine_lock(engine);
+    if(beam_alloc_domain_allocate(engine->domain,sizeof(BeamWorldInbox),&memory)!=BEAM_ALLOC_OK) {
+        beam_engine_unlock(engine,lock); return NULL;
+    }
     BeamWorldInbox *inbox=memory; memset(inbox,0,sizeof(*inbox));
-    if(pthread_mutex_init(&inbox->mutex,NULL)) { engine_release(engine,inbox); return NULL; }
+    if(beam_alloc_scope_init(engine->domain,&inbox->messages,SIZE_MAX)!=BEAM_ALLOC_OK) {
+        beam_release(engine->domain,inbox); beam_engine_unlock(engine,lock); return NULL;
+    }
+    if(pthread_mutex_init(&inbox->mutex,NULL)) {
+        if(beam_alloc_domain_destroy(&inbox->messages)!=BEAM_ALLOC_OK) abort();
+        beam_release(engine->domain,inbox); beam_engine_unlock(engine,lock); return NULL;
+    }
+    beam_engine_unlock(engine,lock);
     inbox->world=world; inbox->references=1; return inbox;
 }
 /* Engine mutex held. */
@@ -114,13 +133,12 @@ static void inbox_release_locked(BeamEngine *engine,BeamWorldInbox *inbox)
 {
     if(!inbox->references) abort();
     if(--inbox->references) return;
-    while(inbox->head) { BeamInboxMessage *next=inbox->head->next; beam_release(engine->domain,inbox->head); inbox->head=next; }
+    free_messages_locked(inbox,inbox->head); inbox->head=inbox->tail=NULL;
+    if(beam_alloc_domain_destroy(&inbox->messages)!=BEAM_ALLOC_OK) abort();
     while(inbox->exports) { BeamWorldExport *next=inbox->exports->next; beam_release(engine->domain,inbox->exports); inbox->exports=next; }
     if(pthread_mutex_destroy(&inbox->mutex)) abort();
     beam_release(engine->domain,inbox);
 }
-static void inbox_lock(BeamWorldInbox *inbox) { if(pthread_mutex_lock(&inbox->mutex)) abort(); }
-static void inbox_unlock(BeamWorldInbox *inbox) { if(pthread_mutex_unlock(&inbox->mutex)) abort(); }
 /* Stopping refuses new messages and drops queued ones; senders now see an
  * unregistered name, and never touch this world again. The world lets go of
  * its inbox, so a stopped world keeps only its control record; bindings to it
@@ -129,10 +147,9 @@ static void inbox_close(BeamWorld *world)
 {
     BeamWorldInbox *inbox=world->inbox;
     inbox_lock(inbox);
-    BeamInboxMessage *messages=inbox->head;
+    free_messages_locked(inbox,inbox->head);
     inbox->world=NULL; inbox->head=inbox->tail=NULL; inbox->bytes=0;
     inbox_unlock(inbox);
-    free_messages(world->engine,messages);
     BeamEngineLock lock=beam_engine_lock(world->engine);
     inbox_release_locked(world->engine,inbox);
     beam_engine_unlock(world->engine,lock);
@@ -167,7 +184,7 @@ static void deliver_all(BeamWorld *world,BeamInboxMessage *messages)
 {
     for(BeamInboxMessage *message=messages;message;message=message->next)
         beam_message_deliver_bound(world,message->exposed,message->bytes,message->size);
-    free_messages(world->engine,messages);
+    free_messages(world->inbox,messages);
 }
 static BeamInboxMessage *take_messages(BeamWorldInbox *inbox)
 {
@@ -201,7 +218,9 @@ void beam_world_inbox_post(BeamWorldInbox *inbox,Eterm exposed,const unsigned ch
     inbox_lock(inbox);
     BeamWorld *target=inbox->world; void *memory;
     if(!target || size>BEAM_CALL_QUEUE_LIMIT-inbox->bytes ||
-       !engine_allocate(target->engine,sizeof(BeamInboxMessage)+size,&memory)) { inbox_unlock(inbox); return; }
+       beam_alloc_domain_allocate(&inbox->messages,sizeof(BeamInboxMessage)+size,&memory)!=BEAM_ALLOC_OK) {
+        inbox_unlock(inbox); return;
+    }
     BeamInboxMessage *message=memory;
     message->next=NULL; message->exposed=exposed; message->size=size;
     if(size) memcpy(message->bytes,bytes,size);
