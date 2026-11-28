@@ -207,15 +207,22 @@ static void worker_retirement(BeamEngine *engine,Memory *m,BeamBytesView image)
 {
     BeamWorld *a,*b; BeamCall *slow,*peer; BeamReclamation *reclamation; BeamBytesView empty={NULL,0};
     size_t i; int pending=0; const struct timespec pause={0,1000000};
-    CHECK(beam_world_create(engine,&a)==BEAM_WORLD_OK && beam_world_create(engine,&b)==BEAM_WORLD_OK);
+    /* slow/1 runs until stopped: with the default budget it would end at the
+     * work limit, and whether the host saw it in between would be a race. */
+    BeamResourceOverrides unbounded={.has_work=1,.invocation_work=UINT64_MAX};
+    CHECK(beam_world_create_with_overrides(engine,&unbounded,&a)==BEAM_WORLD_OK && beam_world_create(engine,&b)==BEAM_WORLD_OK);
     CHECK(beam_world_load(a,image)==BEAM_WORLD_OK && beam_world_load(b,image)==BEAM_WORLD_OK);
     CHECK(beam_world_start(b,name("decimal_slice"),name("small"),empty,&peer)==BEAM_WORLD_OK); wait_call(peer,BEAM_WORLD_OK);
     CHECK(beam_world_start(a,name("decimal_slice"),name("slow"),empty,&slow)==BEAM_WORLD_OK);
+    uintptr_t seen_base=0; int seen_released=0; BeamWorldStatus seen_status=BEAM_WORLD_PENDING;
     for(i=0;i<5000 && !pending;++i) {
         beam_engine_enter(engine);
-        pending=m->worker_large_base && !m->worker_large_released && slow->status==BEAM_WORLD_PENDING;
+        seen_base=m->worker_large_base; seen_released=m->worker_large_released; seen_status=slow->status;
+        pending=seen_base && !seen_released && seen_status==BEAM_WORLD_PENDING;
         beam_engine_leave(engine); if(!pending) nanosleep(&pause,NULL);
     }
+    if(!pending) fprintf(stderr,"slow call never seen mid-allocation: large=%d released=%d status=%d polls=%zu\n",
+                         seen_base!=0,seen_released,(int)seen_status,i);
     CHECK(pending);
     CHECK(beam_world_call(b,name("decimal_slice"),name("large"),empty,&peer)==BEAM_WORLD_OK); wait_call(peer,BEAM_WORLD_OK);
     CHECK(beam_world_stop(a,&reclamation)==BEAM_WORLD_OK); wait_call(slow,BEAM_WORLD_CANCELLED);
