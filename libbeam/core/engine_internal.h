@@ -101,8 +101,8 @@ struct BeamEngine {
     size_t active;
     unsigned next_home; /* atomic: round-robin queue for a world with no home */
     /* The one parked worker sleeping until the earliest deadline over every
-     * worker's heap, plus slack, and that time; under `idle_lock`, read
-     * atomically. UINT64_MAX: no timekeeper. */
+     * worker's heap, plus slack, and that time. Written atomically under
+     * `idle_lock`, so parkers can read both without it. UINT64_MAX: none. */
     BeamWorker *timekeeper;
     uint64_t timekeeper_until;
     size_t freezes;  /* atomic, changed under this mutex: workers take no new world */

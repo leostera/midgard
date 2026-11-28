@@ -472,7 +472,7 @@ static void signal_worker(BeamEngine *engine,BeamWorker *worker)
 static void unpark_locked(BeamEngine *engine,BeamWorker *worker)
 {
     if(engine->timekeeper==worker) {
-        engine->timekeeper=NULL; __atomic_store_n(&engine->timekeeper_until,UINT64_MAX,__ATOMIC_SEQ_CST);
+        __atomic_store_n(&engine->timekeeper,NULL,__ATOMIC_SEQ_CST); __atomic_store_n(&engine->timekeeper_until,UINT64_MAX,__ATOMIC_SEQ_CST);
     } else {
         BeamWorker **link=&engine->idle;
         while(*link!=worker) link=&(*link)->idle_next;
@@ -1057,7 +1057,7 @@ static void park(BeamEngine *engine,BeamWorker *self,unsigned hint)
 #endif
     if(sleep) {
         __atomic_store_n(&self->parked,1,__ATOMIC_SEQ_CST); self->in_kevent=on_queue;
-        if(keeper) { engine->timekeeper=self; __atomic_store_n(&engine->timekeeper_until,until,__ATOMIC_SEQ_CST); }
+        if(keeper) { __atomic_store_n(&engine->timekeeper,self,__ATOMIC_SEQ_CST); __atomic_store_n(&engine->timekeeper_until,until,__ATOMIC_SEQ_CST); }
         else { self->idle_next=engine->idle; engine->idle=self; }
         __atomic_add_fetch(&engine->idle_count,1,__ATOMIC_SEQ_CST);
     }
