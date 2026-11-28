@@ -23,17 +23,41 @@ typedef struct { Uint low,high; int exhausted; } BeamUniqueSequence;
 /* Short critical sections on Engine state. Reentrant per thread: a thread that
  * already holds the mutex (a host freeze, a serial worker, a raw task) passes. */
 typedef struct { BeamEngine *previous; int locked; } BeamEngineLock;
-/* One worker thread. It sleeps on its own condition variable, so whoever has
- * work wakes exactly one worker. Guarded by the Engine mutex. */
+/* One worker thread and its run queue (RFD0002 phase 2). `lock` guards the
+ * queue: a FIFO of ready worlds and the handoff slot. The parking fields are
+ * under the Engine's idle mutex. */
 typedef struct BeamWorker {
     BeamEngine *engine;
     pthread_t thread;
+    unsigned index;
+    pthread_mutex_t lock;
+    BeamWorld *ready, *ready_tail; /* worlds to run here, oldest first */
+    size_t ready_len;  /* atomic: stealers and parkers read it without `lock` */
+    BeamWorld *next;   /* handoff slot: a world this worker woke, run before its FIFO */
+    unsigned streak;   /* handoffs taken in a row while the FIFO waited */
+    /* Worlds this worker gave back to wait on a real deadline: a min-heap by
+     * wake_at, under `lock`. Its capacity covers every world (reserved at
+     * creation), so scheduling never allocates. `next_deadline` (atomic) is
+     * its earliest wake_at, for the timekeeper and for parkers. */
+    BeamWorld **timed;
+    size_t timed_count, timed_capacity;
+    uint64_t next_deadline;
+    int busy;          /* atomic: taking or running a world; a freeze waits for it */
+    int spinning;      /* this thread counts in engine->spinning */
+    /* Under the idle mutex. */
     pthread_cond_t wake;
     struct BeamWorker *idle_next; /* on the idle stack while parked */
-    BeamWorld *next;   /* handoff slot: a world this worker woke, run before the shared queue */
-    unsigned streak;   /* handoffs taken in a row while the shared queue waited */
-    int parked;        /* on the idle stack, waiting without a deadline */
-    int signalled;     /* woken by wake_one: clears engine->waking when it resumes */
+    int parked;    /* asleep: on the idle stack, or as the timekeeper */
+    int in_kevent; /* the Darwin timekeeper, asleep on its timer queue */
+    /* Darwin: this worker's kqueue, for sleeping as the timekeeper. A
+     * NOTE_CRITICAL timer fires within tens of microseconds, where every other
+     * wait there gets milliseconds of coalescing slack. An EVFILT_USER event
+     * wakes it early and stays pending until taken, so none is lost. One per
+     * worker: a timekeeper just woken may still be in kevent when the next
+     * one sleeps. -1: sleep on `wake`. */
+    int timer_queue;
+    int woken;     /* unparked by a waker: it now counts as spinning */
+    int kicked;    /* told to look again (an earlier deadline, shutdown) */
 } BeamWorker;
 struct BeamEngine {
     BeamAllocDomain *domain;
@@ -48,8 +72,9 @@ struct BeamEngine {
      * Guarded by the Engine mutex. */
     BeamUniqueSequence unique_sequences[2];
     int owner_live, closed;
-    /* The Engine mutex guards the world list, the ready and timed queues, the
-     * Engine allocation domain, raw component tasks and worker lifecycle. Each
+    /* The Engine mutex guards the world list, the virtual FIFO, the Engine
+     * allocation domain, raw component tasks and worker lifecycle. Run queues
+     * and deadline heaps are per worker (BeamWorker). Each
      * world has its own lock for everything inside it; see world_internal.h.
      * With one worker (serial) every world lock is this mutex, so the Engine
      * runs exactly one thing at a time, as it always used to. */
@@ -59,38 +84,36 @@ struct BeamEngine {
     BeamWorker *workers;
     unsigned worker_count, workers_started;
     int sync_ready, worker_started, worker_stop, control_borrow, serial;
-    /* Parked workers, most recently parked first, and whether one of them has
-     * been woken and not yet looked for work: then nobody wakes another. */
+    /* Parked workers, under `idle_lock`: a LIFO stack, so the warmest wakes
+     * first, and the timekeeper while it sleeps. `idle_count` counts both and
+     * is read without the lock, so queueing work costs one load when nobody
+     * sleeps. `spinning` counts workers looking for work: while one does,
+     * nobody wakes another (RFD0002 phase 2, after Go's scheduler). */
+    pthread_mutex_t idle_lock;
     BeamWorker *idle;
-    int waking;
-    /* Workers spinning for work before they park, like OTP's schedulers:
-     * while one spins, nobody pays a wakeup. A spinner watches two atomics,
-     * bumped and set under this mutex: work_hint changes whenever work is
-     * queued, and next_deadline is the deadline heap's earliest wake_at. */
-    unsigned spinning;
+    unsigned idle_count, spinning;
+    /* Atomic: bumped by the rare events that bring work outside any run queue
+     * (raw tasks, a freeze ending, virtual time, shutdown) for spinners to see. */
     unsigned work_hint;
-    uint64_t next_deadline;
-    /* The one worker sleeping until the earliest deadline, and that deadline.
-     * On Darwin it sleeps in kevent on `timer_queue`: a NOTE_CRITICAL timer
-     * fires within tens of microseconds, where every other wait there gets
-     * milliseconds of coalescing slack. An EVFILT_USER event wakes it early. */
+    /* Atomic: worlds queued or running. Virtual time moves only at zero (or
+     * one, the world asking). It changes when a world starts or stops needing
+     * a worker, never when one moves between queues. */
+    size_t active;
+    unsigned next_home; /* atomic: round-robin queue for a world with no home */
+    /* The one parked worker sleeping until the earliest deadline over every
+     * worker's heap, plus slack, and that time; under `idle_lock`, read
+     * atomically. UINT64_MAX: no timekeeper. */
     BeamWorker *timekeeper;
     uint64_t timekeeper_until;
-    int timer_queue;
-    size_t running;  /* worlds a worker has taken and not yet given back */
-    size_t slotted;  /* worlds waiting in a worker's handoff slot */
-    size_t freezes;  /* pending beam_engine_enter: workers take no new world */
+    size_t freezes;  /* atomic, changed under this mutex: workers take no new world */
     BeamEngineLock freeze; /* the host's hold during beam_engine_enter */
     BeamTask *tasks, *cursor; /* raw component tasks that belong to no world */
     BeamWorld *worlds;
-    BeamWorld *ready, *ready_tail; /* FIFO of worlds with runnable work */
-    /* Worlds waiting only on a real deadline: a min-heap by wake_at. Its
-     * capacity covers every world (reserved at creation), so scheduling never
-     * allocates. */
-    BeamWorld **timed;
-    size_t timed_count, timed_capacity, timed_reserved;
-    /* Auto-advance virtual worlds waiting for the Engine to go idle, FIFO. */
+    size_t timed_reserved; /* worlds each worker's deadline heap has room for */
+    /* Auto-advance virtual worlds waiting for the Engine to go idle, FIFO.
+     * `virtual_count` (atomic) counts its entries. */
     BeamWorld *virtual_head, *virtual_tail;
+    size_t virtual_count;
 };
 /* Engine mutex held. Reserve or return one world's place in the deadline heap. */
 int beam_engine_reserve_world_locked(BeamEngine *);

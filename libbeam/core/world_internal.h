@@ -9,6 +9,14 @@
 #include "alloc_internal.h"
 #include "work_budget.h"
 typedef struct BeamTimer BeamTimer;
+/* A world's `sched` word. At most one of QUEUED (in a worker's slot or FIFO),
+ * RUNNING, TIMED (a worker's deadline heap) and VIRTUAL (the virtual FIFO); none is
+ * idle. WOKEN: scheduled while running, its worker requeues it. UNLINKED: gone
+ * from the Engine; a worker that still holds it frees it. */
+enum {
+    BEAM_SCHED_QUEUED=1, BEAM_SCHED_RUNNING=2, BEAM_SCHED_WOKEN=4,
+    BEAM_SCHED_TIMED=8, BEAM_SCHED_VIRTUAL=16, BEAM_SCHED_UNLINKED=32
+};
 typedef enum { BEAM_WORLD_LOADING, BEAM_WORLD_RUNNING, BEAM_WORLD_STOPPING, BEAM_WORLD_RECLAIMED } BeamWorldPhase;
 /* A registered name other worlds may bind to; the atom belongs to this world.
  * `registered` counts processes under that name, kept by the registry. */
@@ -64,17 +72,19 @@ struct BeamWorld {
      * the world lock, until a call settles or the world is reclaimed. */
     pthread_cond_t settled;
     size_t host_sleepers;
-    /* Scheduler state, guarded by the Engine mutex. `queued` is where the
-     * world waits: nowhere, the shared ready queue, or a worker's handoff
-     * slot (`slot`). A timed world sits in the deadline heap at `timed_index`
-     * until `wake_at`; an auto-advance one in the virtual FIFO. */
+    /* Where the scheduler has the world: one atomic word of BEAM_SCHED_*
+     * bits (RFD0002 phase 2). `ready_next` links it in a worker's FIFO, under
+     * that worker's queue lock. `home` is the worker that last ran it, where
+     * host-made work for it goes. While TIMED it sits in `timed_on`'s deadline
+     * heap at `timed_index` until `wake_at`, under that worker's queue lock; in
+     * the virtual FIFO, under the Engine mutex. */
+    int sched;
+    struct BeamWorker *home, *timed_on; /* atomic */
     BeamWorld *ready_next, *virtual_next;
-    struct BeamWorker *slot;
     uint64_t wake_at;
     size_t timed_index;
-    int queued, in_timed, in_virtual, running, woken;
+    int in_virtual; /* in the virtual FIFO, maybe stale: `sched` decides */
     int unlinked; /* the last reference is gone: removed from the Engine */
-    int orphan;   /* freed by the worker that took it before it was unlinked */
     int dead;     /* final reference dropped under the world lock; freed on leave */
 };
 struct BeamCall {

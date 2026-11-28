@@ -1,10 +1,10 @@
 # RFD0002 - Event-driven scheduling
 
 - Feature Name: `event-driven-scheduling`
-- Status: Phase 1 implemented
+- Status: Phase 1 implemented, phase 2 in progress
 - Author: Leandro Ostera
 - Start Date: 2026-11-27
-- Updated: 2026-11-27
+- Updated: 2026-11-28
 
 ## Summary
 
@@ -166,22 +166,138 @@ in a row while the shared queue is non-empty. Unlinking a world clears any
 
 ### Phase 2: per-worker run queues
 
-Phase 1 keeps one Engine mutex for all scheduling state, and phase 2 is gated
-on phase 1's measurements. If the Engine mutex is still the bottleneck, each
-worker gets its own queue under its own mutex, like OTP's run queues:
+Phase 1 met three of the six goals. Two fixes outside the scheduler followed:
 
-- Host-made work goes to the queue of the world's last worker, or round-robin.
-- An idle worker steals half of the longest queue it finds, and parks only
-  after a steal attempt over every queue fails.
-- `running` and `freezes` become atomics. A worker checks `freezes` before
-  taking any world, and a freeze waits for `running` to drain as before.
+- `cbe6d114` finds a native entry with a range check instead of a scan.
+- `9bbd4a81` gives each inbox its own allocation scope.
+
+After them, ping-pong is still the failing goal: eight pairs do 322k round
+trips a second and one pair does 449k. The profile of eight pairs on twelve
+workers is 80% mutex wait and drop. All of it is on the Engine mutex, which
+each world takes three times per turn:
+
+- to schedule the world it sends to,
+- to give itself back,
+- to take the next world.
+
+CPU-bound calls also fall short, at 7.4× on twelve workers, since each call
+became six times cheaper. Phase 2 takes the Engine mutex off the path of a
+running world. It is modelled on OTP's run queues (`erl_process.c`) and Go's
+scheduler (`runtime/proc.go`).
+
+**Run queues.** Each worker owns a FIFO of ready worlds and its `next` slot,
+under its own mutex. A worker takes its slot first and then its FIFO, as it
+took the slot and then the shared queue in phase 1, `HANDOFF_STREAK` included.
+
+**Where work goes:**
+
+- A world a running world wakes goes into its worker's slot, as in phase 1.
+- A world that used its quantum goes to the back of its worker's FIFO.
+- A host-made world goes to the FIFO of the worker that last ran it, its
+  `home`. A new world has no home, so it takes the next worker in round-robin.
+- Worlds released by the timekeeper or the virtual FIFO go to the releasing
+  worker's FIFO.
+
+**World state is one atomic word.** As in OTP, where a process's state is one
+atomic word, a world's `sched` word says where it is:
+
+- `QUEUED`: in some worker's slot or FIFO.
+- `RUNNING`: a worker has it.
+- `TIMED`: in the deadline heap.
+- `VIRTUAL`: in the virtual FIFO.
+- None of these: idle.
+- `WOKEN` marks a running world that was scheduled meanwhile; its worker
+  requeues it.
+- `UNLINKED` marks a world that is gone: whoever holds it frees it.
+
+Scheduling an idle world is one compare-and-swap from idle to `QUEUED`, plus
+a push under one worker's mutex. Only `TIMED` and `VIRTUAL` take the Engine
+mutex, because the deadline heap and the virtual FIFO stay under it. The
+worker that holds a world owns its transitions out of `RUNNING`.
+
+**Unlinking is lazy.** Unlinking a queued or running world only sets
+`UNLINKED`. The worker that pops or finishes it frees it, under the world lock
+and then the Engine mutex, as it frees a running orphan today. So no queue
+needs searching. Shutdown, which joins every worker, frees any orphan still
+queued.
+
+**Stealing.** A worker with no work of its own takes half of another
+worker's FIFO, oldest first, as OTP's `try_steal_task` takes half of the
+victim's queue. Only an idle worker steals. It reads each FIFO's length
+without a lock and locks only a FIFO with work in it. Slots aren't stolen:
+a slot waits at most one quantum.
+
+**Waking, as Go does.** `spinning` counts the workers that are looking for
+work: a spinner, and a worker just woken that hasn't found work yet. It
+replaces `waking`.
+
+- Whoever queues work for another worker wakes a parked worker only when none
+  is spinning. That's one atomic load on the hot path.
+- If the target's home worker is parked, that worker is the one woken.
+- A spinner that finds work stops spinning. If it was the last spinner and
+  work is still queued, it wakes another worker. So a burst still ramps up
+  one worker at a time.
+- The idle stack and the parked flags move under a small `idle` mutex. It is
+  taken only to park and to wake.
+- A worker about to park registers on the idle stack, then looks at every
+  FIFO once more. A spinner about to stop does the same after it stops. A
+  pusher queues the world and then reads the idle and spinning counts.
+  A sequentially consistent fence on both sides means at least one of them
+  sees the other, so no wakeup is lost.
+
+**Counting without the Engine mutex:**
+
+- Virtual time still moves only while the whole Engine is idle. One atomic
+  counter, `active`, counts the worlds queued or running, and changes only
+  when a world starts or stops needing a worker. Requeueing and stealing
+  don't change it. So "alone" is `active == 1`, and "idle" is `active == 0`.
+- A host freeze waits for each worker's own `busy` flag to clear. A worker
+  sets the flag before it takes a world and checks `freezes` after setting
+  it. This is the same fence pairing as for waking.
+
+**Deadline heaps are per worker too.** The ping fixture waits with
+`receive ... after 5000`, as `gen_server:call` does by default. So every
+round trip put its world in the deadline heap and took it out again, under
+the Engine mutex. With run queues alone, 8 pairs did only as many round trips
+as one pair.
+
+- A world that waits on a real deadline goes into the heap of the worker that
+  ran it, under that worker's queue lock, as OTP keeps a timer wheel per
+  scheduler. `timed_on` names that heap, and is published before `TIMED`.
+  Whoever wakes the world early finds it there, and so does unlinking.
+- Each heap publishes its earliest deadline atomically.
+- One parked worker, the timekeeper, sleeps until the earliest deadline over
+  all heaps, plus the slack. When it wakes, it moves every due world to its
+  owner's FIFO. A busy worker releases its own due worlds between quanta.
+- A worker that publishes a deadline earlier than the timekeeper's wakes the
+  timekeeper. If there is no timekeeper, it wakes a parked worker to become
+  one. The timekeeper registers and then reads the deadlines again, the same
+  fence pairing as for waking.
+- The timekeeper role moves under the idle mutex.
+- On Darwin each worker has its own kqueue. A timekeeper that has just been
+  woken may still be inside `kevent` when the next timekeeper goes to sleep.
+  On one shared queue, the second consumed the first one's wakeup and re-armed
+  its timer, so the first never woke.
+
+**What stays under the Engine mutex:** the world list, the virtual FIFO, raw
+component tasks, freezes and the Engine allocation domain. A running world
+never takes it to be scheduled or to wait; a worker takes it only on its idle
+path. The lock order becomes: world, inbox, Engine, a worker's queue, idle.
+
+**Not in phase 2:**
+
+- Periodic rebalancing, in the style of OTP's `check_balance`.
+- Stealing slots.
+- Lock-free queues.
+
+Each waits for a measurement that needs it.
 
 ### Compatibility
 
 The public API is unchanged. Serial mode (one worker) behaves as before: the
 Engine mutex is every world lock, `settled` pairs with it, and the handoff
 slot is the only worker's own. Lock order stays world, then inbox, then
-Engine.
+Engine; phase 2 adds a worker's queue, then idle, below it.
 
 ## Testing
 
@@ -201,6 +317,9 @@ Engine.
    They landed together, because the timekeeper sleeps on its worker's
    condition variable.
 3. Measure. Phase 2 only if the Engine mutex still limits the goals.
+4. Phase 2: per-worker run queues and deadline heaps, the `sched` word,
+   stealing and Go-style waking, as one change, since each relies on the
+   others.
 
 Each step is its own commit, with its benchmark numbers in the message.
 
@@ -222,7 +341,11 @@ Each step is its own commit, with its benchmark numbers in the message.
   is the basis for `waking`.
 - **OTP** gives each scheduler its own run queue, plus work stealing and
   periodic balancing (`erl_process.c`: `try_steal_task`, `check_balance`).
-  That's the model for phase 2.
+  That's the model for phase 2, together with its one-word process state
+  (`ERTS_PSFLG_*`).
+- **Go**'s `wakep`/`resetspinning` wake a parked thread only when none is
+  spinning, and the last spinner to find work wakes the next. Its spinners
+  steal half of another `P`'s run queue.
 
 ## Drawbacks
 

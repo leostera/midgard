@@ -250,7 +250,7 @@ static void world_unref(BeamWorld *world)
 void beam_world_destroy_locked(BeamWorld *world)
 {
     BeamEngine *engine=world->engine;
-    if(!world->unlinked || world->running) abort();
+    if(!world->unlinked || (__atomic_load_n(&world->sched,__ATOMIC_ACQUIRE)&(BEAM_SCHED_QUEUED|BEAM_SCHED_RUNNING))) abort();
     /* Bindings hold their target's inbox, not the target, so cycles cannot
      * keep worlds alive and a sender can always tell a target has gone. */
     while(world->bindings) {

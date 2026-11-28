@@ -89,7 +89,8 @@ static void native_failure(void)
         CHECK(beam_engine_create(&cb,&engine)==BEAM_ENGINE_NO_MEMORY && !engine);
         CHECK(!m.live && !m.bytes && !mutexes && !conditions && !workers);
         fail_native=0; CHECK(beam_engine_create(&cb,&engine)==BEAM_ENGINE_OK);
-        CHECK(mutexes==1 && conditions==2 && !workers);
+        /* The Engine mutex, the idle mutex and the one worker's run queue. */
+        CHECK(mutexes==3 && conditions==2 && !workers);
         CHECK(beam_engine_shutdown(engine)==BEAM_ENGINE_OK && !mutexes && !conditions);
         beam_engine_release(engine); CHECK(!m.live && !m.bytes);
     }
@@ -189,7 +190,7 @@ static void execute(const char *path,int retain_cancelled)
     /* The control borrow defers final Engine destruction until after unlock. */
     beam_engine_leave(engine);
     if(retain_cancelled) {
-        CHECK(workers==1 && mutexes==1 && conditions==3); /* wake, quiet and the worker's own */
+        CHECK(workers==1 && mutexes==3 && conditions==3); /* Engine, idle, run queue; wake, quiet, the worker's own */
         CHECK(beam_task_status(busy)==BEAM_TASK_CANCELLED); beam_task_release(busy);
     }
     CHECK(!m.live && !m.bytes && !mutexes && !conditions && !workers);
