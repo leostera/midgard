@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <list>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iterator>
@@ -157,8 +158,10 @@ std::string shell(const std::string& command) {
         while (fgets(buffer, sizeof buffer, pipe)) result += buffer;
         pclose(pipe);
     }
-    while (!result.empty() && (result.back() == '\n' || result.back() == ' ')) result.pop_back();
-    return result;
+    // Trim, as `cmd /c ver` starts with a blank line.
+    const auto first = result.find_first_not_of(" \r\n");
+    const auto last = result.find_last_not_of(" \r\n");
+    return first == std::string::npos ? "" : result.substr(first, last - first + 1);
 }
 std::string first_line(const std::string& path, const std::string& prefix = "") {
     std::ifstream file(path);
@@ -247,8 +250,11 @@ struct Results {
         for (size_t i = 0; i < points.size(); ++i) body += (i ? ",\n" : "\n") + points[i];
         body += "\n]}\n";
         const auto temporary = path + ".tmp";
-        std::ofstream(temporary) << body;
-        std::rename(temporary.c_str(), path.c_str());
+        std::ofstream(temporary, std::ios::binary) << body;
+        // Replaces the last save; std::rename fails on Windows if it exists.
+        std::error_code error;
+        std::filesystem::rename(temporary, path, error);
+        if (error) std::fprintf(stderr, "cannot save %s: %s\n", path.c_str(), error.message().c_str());
     }
 };
 
