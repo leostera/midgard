@@ -16,10 +16,10 @@ run() ->
         <<Actual:64>> = <<(negate_slice:negate(Value)):64/float>>,
         Expected = Bits bxor 16#8000000000000000,
         Expected = Actual,
-        <<Bits:64>> = <<(negate_slice:positive(Value)):64/float>>,
+        ok = compiled_plus(Bits, negate_slice:positive(Value)),
         <<Bits:64>> = <<(negate_slice:positive_dynamic('+',Value)):64/float>>,
-        <<Bits:64>> = <<(positive_guard_slice:positive(Value)):64/float>>,
-        <<Bits:64>> = <<(negate_slice:positive_guarded(Value)):64/float>>,
+        ok = compiled_plus(Bits, positive_guard_slice:positive(Value)),
+        ok = compiled_plus(Bits, negate_slice:positive_guarded(Value)),
         <<Bits:64>> = <<(negate_slice:positive_kept(Value)):64/float>>
     end, [0,16#8000000000000000,16#3ff8000000000000,16#bff8000000000000,
           1,16#8000000000000001,16#7fefffffffffffff,16#ffefffffffffffff]),
@@ -41,3 +41,23 @@ run() ->
     Payload = negate_slice:copy(Payload),
     Payload = negate_slice:positive_copy(Payload),
     io:format("OTP_NEGATE_REFERENCE_OK integers=true float_bits=true signed_zero=true badarith=true guard=true~n").
+
+%% Unary + returns its operand, -0.0 included, as erlang:'+'/1 does. OTP's
+%% x86-64 JIT compiles it as Src + 0 (erts/emulator/beam/jit/x86/ops.tab,
+%% `gc_bif1 ... splus/1 => gen_plus ... Src i`), which turns -0.0 into +0.0,
+%% and a guard on it then fails. The interpreter and the arm64 JIT keep the
+%% sign, and so does libbeam; only that installed deviation is accepted.
+compiled_plus(Bits, Result) when is_float(Result) ->
+    case <<Result:64/float>> of
+        <<Bits:64>> -> ok;
+        <<0:64>> when Bits =:= 16#8000000000000000 -> x86_jit_plus();
+        Other -> {mismatch, Bits, Other}
+    end;
+compiled_plus(16#8000000000000000, no) -> x86_jit_plus();
+compiled_plus(Bits, Other) -> {mismatch, Bits, Other}.
+
+x86_jit_plus() ->
+    case {erlang:system_info(emu_flavor), erlang:system_info(system_architecture)} of
+        {jit, "x86_64" ++ _} -> ok;
+        Installed -> {unexpected_signed_zero_loss, Installed}
+    end.
