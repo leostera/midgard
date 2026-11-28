@@ -1753,7 +1753,7 @@ OpCase(i_generic_breakpoint): {
        I>=c_p->pc_module->words+c_p->pc_module->word_count) goto malformed_code;
     const BeamCodeInfo *info=(const BeamCodeInfo *)(I-5);
     const BeamGenericBreakpoint *bp=info->breakpoint;
-    if(info->op!=op_i_func_info_IaaI || !bp || !VALID_INSTR(bp->orig_instr) ||
+    if(info->op!=op_i_func_info_IaaI || !bp || !VALID_OPCODE(bp->orig_instr) ||
        bp->orig_instr==op_i_generic_breakpoint) goto malformed_code;
     Goto(bp->orig_instr);
 }

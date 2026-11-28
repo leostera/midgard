@@ -404,7 +404,12 @@ static int32_t beam_packed_label(const BeamInstr *table,size_t index)
 #define make_blank(slot) ((slot)=NIL)
 #define ADD_BYTE_OFFSET(pointer,offset) ((Eterm *)((unsigned char *)(pointer)+(offset)))
 #define SET_I(pc) do { const BeamInstr *next_pc=(pc); beam_trace_callsite(c_p,I,next_pc); I=next_pc; } while(0)
-#define VALID_INSTR(op) ((op)<NUM_SPECIFIC_OPS)
+#define VALID_OPCODE(op) ((op)<NUM_SPECIFIC_OPS)
+/* OTP's instructions assert that a jump lands on an instruction, reading the
+ * target before anything has checked it. Guest code isn't trusted, so dispatch
+ * checks every PC and opcode before running it, and a debug build must not
+ * read out of bounds first: the asserts only type-check their operand. */
+#define VALID_INSTR(op) ((void)sizeof(op),1)
 #define CHECK_TERM(term) ASSERT(!is_non_value(term))
 #define CHECK_ARGS(pc) ASSERT(pc_valid(c_p,(pc)))
 #define HEAP_SPACE_VERIFIED(n) do { if((Uint)(E-HTOP)<(Uint)(n)+S_RESERVED) goto malformed_code; c_p->heap_reserved=(n); } while(0)
@@ -470,7 +475,7 @@ dispatch:
     size_t validation_work=0;
     if(!pc_valid_work(c_p,I,&validation_work)) goto malformed_code;
     if(validation_work && !beam_work_domain_charge(c_p->entry_module->space->domain,validation_work)) goto work_failure;
-    if(!VALID_INSTR(next_op) || (c_p->decimal && next_op!=op_call_bif_W)) goto malformed_code;
+    if(!VALID_OPCODE(next_op) || (c_p->decimal && next_op!=op_call_bif_W)) goto malformed_code;
     {
         Uint cost; BeamAllocStatus held=beam_fun_prepare_instruction(c_p,I,&cost);
         FCALLS-=(Sint)cost;
