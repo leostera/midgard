@@ -17,11 +17,13 @@ load and configuration.
 bazel run --config=release //bench:scheduler_bench                    # all suites, host blocks
 bazel run --config=release //bench:scheduler_bench -- --host-wait=spin
 bazel run --config=release //bench:scheduler_bench -- --suites=echo --workers=1,12 --in-flight=64
+bazel run --config=release //bench:scheduler_bench -- --workers=1,2,4,8,16,32  # a 32-core host
 uv run --with matplotlib bench/scheduler/report.py OUT_DIR before-*.json after-*.json
 ```
 
 Results go to `bench/results/scheduler-<UTC time>.json` unless you pass
-`--out`. `report.py` groups runs by commit, and writes `SUMMARY.md` and the
+`--out`. Each file records the commit, CPU, OS, load average and power mode, on
+macOS, Linux and Windows. `report.py` groups runs by commit, and writes `SUMMARY.md` and the
 charts to `OUT_DIR`.
 
 ## What it measures
@@ -33,7 +35,7 @@ how a host such as midgard drives libbeam.
 
 | suite | workload | reports |
 |---|---|---|
-| `cpu` | 24 Isolates; each call spins 2,500 allocation-free iterations (about 2 ms) | calls/s, latency, cores busy |
+| `cpu` | twice the most workers in Isolates (24 by default, `--cpu-isolates`); each call spins 2,500 allocation-free iterations (about 2 ms) | calls/s, latency, cores busy |
 | `echo` | 64 Isolates; no-op calls with 1–256 in flight | calls/s, p50/p99, host CPU |
 | `timers` | 100 or 1000 idle Isolates, each with a process waking every 10 ms | wakeup lateness, ticks lost, cores busy |
 | `ping` | 1–8 pairs of bound Isolates; each call does 1000 round trips | round trips/s, cores busy |

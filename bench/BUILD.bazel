@@ -1,4 +1,5 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("//bazel:copts.bzl", "CXX17")
 
 # Benchmarks. Run with an optimized build, for example:
 #   bazel run --config=release //bench:scheduler_bench -- --suites=cpu,echo
@@ -14,7 +15,7 @@ genrule(
 cc_binary(
     name = "scheduler_bench",
     srcs = ["scheduler/scheduler_bench.cpp"],
-    copts = ["-std=c++17"],
+    copts = CXX17,
     data = ["scheduler/sched_work.beam"],
     args = ["--fixture=$(rootpath scheduler/sched_work.beam)"],
     deps = ["//libbeam"],

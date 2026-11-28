@@ -21,9 +21,24 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <sys/resource.h>
-#include <sys/sysctl.h>
+#include <thread>
 #include <vector>
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#pragma comment(lib, "advapi32.lib") // RegGetValueA, for the CPU's name
+#define popen _popen
+#define pclose _pclose
+#else
+#include <sys/resource.h>
+#include <sys/utsname.h>
+#endif
+#if defined(__APPLE__)
+#include <sys/sysctl.h>
+#endif
 
 namespace {
 using namespace libbeam;
@@ -36,7 +51,7 @@ struct Config {
     std::vector<unsigned> in_flight{1, 16, 64, 256};
     std::vector<unsigned> timer_isolates{100, 1000};
     std::vector<unsigned> ping_pairs{1, 2, 4, 8};
-    unsigned cpu_isolates = 24;      // twice the cores: there is always work to take
+    unsigned cpu_isolates = 0;       // 0: twice the most workers, so there is always work to take
     unsigned echo_isolates = 64;
     unsigned timer_period_ms = 10;
     unsigned ping_rounds = 1000;     // round trips per call
@@ -73,6 +88,21 @@ ByteView view(const Bytes& b) { return {b.data(), b.size()}; }
 Deadline later(std::chrono::milliseconds d = std::chrono::seconds(60)) { return Clock::now() + d; }
 double ms(Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); }
 
+#if defined(_WIN32)
+double filetime_seconds(const FILETIME& time) {
+    return double((std::uint64_t(time.dwHighDateTime) << 32) | time.dwLowDateTime) / 1e7;
+}
+double process_cpu_seconds() {
+    FILETIME created, exited, kernel, user;
+    if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) return 0;
+    return filetime_seconds(kernel) + filetime_seconds(user);
+}
+double thread_cpu_seconds() {
+    FILETIME created, exited, kernel, user;
+    if (!GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user)) return 0;
+    return filetime_seconds(kernel) + filetime_seconds(user);
+}
+#else
 double process_cpu_seconds() {
     rusage usage{};
     getrusage(RUSAGE_SELF, &usage);
@@ -84,6 +114,7 @@ double thread_cpu_seconds() {
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
     return double(now.tv_sec) + double(now.tv_nsec) / 1e9;
 }
+#endif
 
 struct Latencies {
     std::vector<double> samples; // milliseconds
@@ -129,6 +160,18 @@ std::string shell(const std::string& command) {
     while (!result.empty() && (result.back() == '\n' || result.back() == ' ')) result.pop_back();
     return result;
 }
+std::string first_line(const std::string& path, const std::string& prefix = "") {
+    std::ifstream file(path);
+    for (std::string line; std::getline(file, line);)
+        if (line.compare(0, prefix.size(), prefix) == 0) return line.substr(prefix.size());
+    return "";
+}
+// What the run ran on, so stored results carry their provenance.
+struct Host {
+    std::string machine, os, load, power_mode;
+    unsigned cpus = 0, performance_cores = 0, efficiency_cores = 0;
+};
+#if defined(__APPLE__)
 std::string sysctl_string(const char* name) {
     char buffer[256]; size_t size = sizeof buffer;
     return sysctlbyname(name, buffer, &size, nullptr, 0) == 0 ? std::string(buffer) : "";
@@ -136,6 +179,64 @@ std::string sysctl_string(const char* name) {
 unsigned sysctl_unsigned(const char* name) {
     int value = 0; size_t size = sizeof value;
     return sysctlbyname(name, &value, &size, nullptr, 0) == 0 ? unsigned(value) : 0;
+}
+Host describe_host() {
+    Host host;
+    host.machine = sysctl_string("machdep.cpu.brand_string");
+    host.cpus = sysctl_unsigned("hw.ncpu");
+    host.performance_cores = sysctl_unsigned("hw.perflevel0.physicalcpu");
+    host.efficiency_cores = sysctl_unsigned("hw.perflevel1.physicalcpu");
+    host.os = "macOS " + shell("sw_vers -productVersion");
+    host.load = shell("sysctl -n vm.loadavg");
+    // Low Power Mode (powermode 1) coalesces timers more aggressively.
+    host.power_mode = shell("pmset -g 2>/dev/null | awk '/powermode|lowpowermode/ {print $2}'");
+    return host;
+}
+#elif defined(_WIN32)
+Host describe_host() {
+    Host host;
+    char name[256]; DWORD size = sizeof name;
+    if (RegGetValueA(HKEY_LOCAL_MACHINE, "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",
+                     "ProcessorNameString", RRF_RT_REG_SZ, nullptr, name, &size) == ERROR_SUCCESS)
+        host.machine = name;
+    host.cpus = unsigned(GetActiveProcessorCount(ALL_PROCESSOR_GROUPS));
+    host.os = shell("cmd /c ver");
+    host.power_mode = shell("powercfg /getactivescheme"); // no load average on Windows
+    return host;
+}
+#else
+Host describe_host() {
+    Host host;
+    host.machine = first_line("/proc/cpuinfo", "model name\t: ");
+    host.cpus = std::thread::hardware_concurrency();
+    utsname name{};
+    std::string pretty = first_line("/etc/os-release", "PRETTY_NAME=");
+    if (pretty.size() >= 2 && pretty.front() == '"' && pretty.back() == '"') pretty = pretty.substr(1, pretty.size() - 2);
+    host.os = (pretty.empty() ? "Linux" : pretty) + (uname(&name) ? "" : std::string(" ") + name.release);
+    host.load = first_line("/proc/loadavg");
+    host.power_mode = first_line("/sys/firmware/acpi/platform_profile");
+    if (host.power_mode.empty()) host.power_mode = first_line("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor");
+    return host;
+}
+#endif
+std::string utc_now() {
+    const std::time_t now = std::time(nullptr);
+    std::tm utc{};
+#if defined(_WIN32)
+    gmtime_s(&utc, &now);
+#else
+    gmtime_r(&now, &utc);
+#endif
+    char text[32];
+    std::strftime(text, sizeof text, "%Y-%m-%dT%H:%M:%SZ", &utc);
+    return text;
+}
+// Tracked changes other than Bazel's lockfile churn.
+bool dirty(const std::string& git) {
+    std::istringstream status(shell(git + "status --porcelain --untracked-files=no"));
+    for (std::string line; std::getline(status, line);)
+        if (!line.empty() && line.find("MODULE.bazel.lock") == std::string::npos) return true;
+    return false;
 }
 
 struct Results {
@@ -359,13 +460,12 @@ void timers_suite(Config& config, Results& results) {
             return all;
         };
         // Idle except for the timers: the host sleeps through the window.
-        timespec warm{0, long(config.warmup_ms) * 1'000'000};
-        nanosleep(&warm, nullptr);
+        std::this_thread::sleep_for(std::chrono::milliseconds(config.warmup_ms));
         const auto before = read_all();
         const auto began = Clock::now();
         const double cpu0 = process_cpu_seconds();
-        const timespec window{long(config.measure_ms / 1000), long(config.measure_ms % 1000) * 1'000'000};
-        nanosleep(&window, nullptr); // not a correctness wait: the idle window under test
+        // Not a correctness wait: the idle window under test.
+        std::this_thread::sleep_for(std::chrono::milliseconds(config.measure_ms));
         const double seconds = ms(Clock::now() - began) / 1000.0;
         const double cores = (process_cpu_seconds() - cpu0) / seconds;
         const auto after = read_all();
@@ -437,6 +537,7 @@ int main(int argc, char** argv) {
         else if (auto v = value("in-flight")) config.in_flight = parse_list(*v);
         else if (auto v = value("timer-isolates")) config.timer_isolates = parse_list(*v);
         else if (auto v = value("ping-pairs")) config.ping_pairs = parse_list(*v);
+        else if (auto v = value("cpu-isolates")) config.cpu_isolates = unsigned(std::stoul(*v));
         else if (auto v = value("measure-ms")) config.measure_ms = unsigned(std::stoul(*v));
         else if (auto v = value("warmup-ms")) config.warmup_ms = unsigned(std::stoul(*v));
         else if (auto v = value("spin-iterations")) config.spin_iterations = unsigned(std::stoul(*v));
@@ -450,31 +551,33 @@ int main(int argc, char** argv) {
     }
     const char* workspace = std::getenv("BUILD_WORKSPACE_DIRECTORY");
     if (config.out.empty()) {
-        const auto stamp = shell("date -u +%Y%m%dT%H%M%SZ");
+        auto stamp = utc_now(); // basic ISO 8601: 20261128T150000Z
+        stamp.erase(std::remove_if(stamp.begin(), stamp.end(), [](char c) { return c == '-' || c == ':'; }), stamp.end());
         config.out = std::string(workspace ? workspace : ".") + "/bench/results/scheduler-" + stamp + ".json";
     }
+    if (!config.cpu_isolates) config.cpu_isolates = 2 * *std::max_element(config.workers.begin(), config.workers.end());
     spin_wait = config.spin_wait;
     std::ifstream input(config.fixture, std::ios::binary);
     if (!input) { std::fprintf(stderr, "cannot open fixture %s\n", config.fixture.c_str()); return 2; }
     fixture_bytes.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
 
-    const std::string git = workspace ? "git -C '" + std::string(workspace) + "' " : "git ";
+    const std::string git = workspace ? "git -C \"" + std::string(workspace) + "\" " : "git ";
+    const Host host = describe_host();
     Results results;
     results.path = config.out;
     const unsigned iterations = config.spin_iterations;
     Json header;
     header.num("schemaVersion", 1)
-        .str("generatedAt", shell("date -u +%Y-%m-%dT%H:%M:%SZ"))
+        .str("generatedAt", utc_now())
         .str("commit", shell(git + "rev-parse HEAD"))
-        .raw("dirty", shell(git + "status --porcelain --untracked-files=no | grep -v MODULE.bazel.lock | head -1").empty() ? "false" : "true")
-        .str("machine", sysctl_string("machdep.cpu.brand_string"))
-        .num("cpus", sysctl_unsigned("hw.ncpu"))
-        .num("performance_cores", sysctl_unsigned("hw.perflevel0.physicalcpu"))
-        .num("efficiency_cores", sysctl_unsigned("hw.perflevel1.physicalcpu"))
-        .str("os", shell("sw_vers -productVersion"))
-        .str("load_average_at_start", shell("sysctl -n vm.loadavg"))
-        // Low Power Mode (powermode 1) coalesces timers more aggressively.
-        .str("power_mode", shell("pmset -g 2>/dev/null | awk '/powermode|lowpowermode/ {print $2}'"))
+        .raw("dirty", dirty(git) ? "true" : "false")
+        .str("machine", host.machine)
+        .num("cpus", host.cpus)
+        .num("performance_cores", host.performance_cores)
+        .num("efficiency_cores", host.efficiency_cores)
+        .str("os", host.os)
+        .str("load_average_at_start", host.load)
+        .str("power_mode", host.power_mode)
         .raw("config", Json()
             .raw("suites", words(config.suites)).raw("workers", list(config.workers))
             .raw("in_flight", list(config.in_flight)).raw("timer_isolates", list(config.timer_isolates))
