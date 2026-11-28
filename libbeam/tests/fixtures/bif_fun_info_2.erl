@@ -9,4 +9,6 @@ identity(Input) -> Input.
 invoke(_F,direct,[A0,A1]) -> erlang:'fun_info'(A0,A1);
 invoke(F,_DynamicMode,Args) -> erlang:apply(erlang,F,Args).
 check(F,Mode,V) ->
-    invoke(F, Mode, [fun ?MODULE:identity/1,arity]) =:= {arity,1}.
+    invoke(F, Mode, [fun ?MODULE:identity/1,arity]) =:= {arity,1} andalso
+    %% A local fun is named for its generated function, as on OTP.
+    invoke(F, Mode, [fun(X) -> X end,name]) =:= {name,'-check/3-fun-0-'}.

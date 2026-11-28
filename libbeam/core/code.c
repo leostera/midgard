@@ -194,7 +194,7 @@ static BeamCodeStatus setup(LoaderState *st)
             BeamBeamLambda *lambda=&p->lambdas[i]; BeamFunEntry *entry=&module->funs[i];
             if(indices[lambda->index]) return BEAM_CODE_FORMAT;
             indices[lambda->index]=1;
-            entry->module=module->name; entry->function=p->file_atoms[lambda->function];
+            entry->module=module->name; /* function: bound with the code, at compile */
             entry->arity=(int)(lambda->arity-lambda->num_free);
             entry->index=(int)lambda->index; entry->old_index=(int)i;
             _Static_assert(sizeof(entry->old_uniq)==sizeof(lambda->old_uniq),"native fun uniq width");
@@ -397,6 +397,9 @@ BeamCodeStatus beam_code_compile_prepared(LoaderState *prepared)
         size_t address=st->labels[lambda->label].value;
         if(!address || address>=st->ci || (!lambda->num_free && st->lambda_literals[i]==INTPTR_MAX)) return BEAM_CODE_FORMAT;
         entry->dispatch.addresses[0]=st->codev+address;
+        /* Decode has bound the name to an atom on both load paths by now; the
+         * staged path decodes after setup, the direct one before. */
+        entry->function=lambda->function;
         memcpy(entry->uniq,module->md5,sizeof(entry->uniq));
     }
     beam_program_discard_ops(st->program,0);
