@@ -91,7 +91,7 @@ constexpr bool sanitized = false;
 
 TEST(ParallelEngine, IsolatesRunOnSeveralCoresAtOnce) {
     constexpr unsigned count = 4;
-    if (std::thread::hardware_concurrency() < count) GTEST_SKIP() << "needs " << count << " cores";
+    if (std::thread::hardware_concurrency() < count) { GTEST_SKIP() << "needs " << count << " cores"; }
     if (sanitized) { // still races the workers, but timing means nothing
         spin_together(count, count, "20000");
         return;
@@ -192,7 +192,7 @@ TEST(ParallelEngine, HostControlIsNotStarvedByABusyIsolate) {
 // no-op call settles in microseconds, so 200 of them take far less than the
 // 200 ms that one poll a millisecond would cost.
 TEST(ParallelEngine, BlockingWaitWakesOnCompletion) {
-    if (sanitized) GTEST_SKIP() << "timing under a sanitizer is meaningless";
+    if (sanitized) { GTEST_SKIP() << "timing under a sanitizer is meaningless"; }
     for (unsigned workers : {1u, 4u}) {
         auto engine = engine_with(workers);
         {
@@ -212,7 +212,7 @@ TEST(ParallelEngine, BlockingWaitWakesOnCompletion) {
 // deadline instead of polling, and on Darwin the timekeeper's timer opts out
 // of coalescing, which otherwise adds milliseconds to a 20 ms sleep.
 TEST(ParallelEngine, TimersFireOnTime) {
-    if (sanitized) GTEST_SKIP() << "timing under a sanitizer is meaningless";
+    if (sanitized) { GTEST_SKIP() << "timing under a sanitizer is meaningless"; }
     for (unsigned workers : {1u, 4u}) {
         auto engine = engine_with(workers);
         {

@@ -138,7 +138,7 @@ protected:
         auto result = call.wait_until(deadline());
         const auto consumed = call.wait_until(deadline());
         EXPECT_TRUE(std::holds_alternative<Error>(consumed));
-        if (const auto* error = std::get_if<Error>(&consumed)) EXPECT_EQ(error->code, ErrorCode::closed);
+        if (const auto* error = std::get_if<Error>(&consumed)) { EXPECT_EQ(error->code, ErrorCode::closed); }
         return result;
     }
     void success(std::string_view function, std::string_view expected, std::string_view bytes = {}) {
@@ -167,7 +167,7 @@ protected:
     void TearDown() override {
         if (peer) { reclaim(*peer); peer.reset(); }
         if (isolate) { reclaim(*isolate); isolate.reset(); }
-        if (engine) EXPECT_FALSE(engine->shutdown(deadline()));
+        if (engine) { EXPECT_FALSE(engine->shutdown(deadline())); }
     }
     std::optional<Engine> engine;
     std::optional<Isolate> isolate, peer;

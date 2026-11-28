@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Leandro Ostera <leandro@ostera.io>
 #include <libbeam/engine.hpp>
+#include <string>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -24,7 +25,9 @@ static void failure(Call& call,ErrorCode code,const char* message) {
 }
 int main(int argc,char** argv) {
     CHECK(argc==3); auto code=image(argv[1]),control=image(argv[2]); auto engine=take(Engine::create());
-    Bytes input(65,0x59),expected={'o','w','n','e','d',':'}; expected.insert(expected.end(),input.begin(),input.end()); expected.push_back('!'); Bytes kept;
+    Bytes input(65,0x59); Bytes kept;
+    const std::string decorated="owned:"+std::string(input.begin(),input.end())+"!";
+    const Bytes expected(decorated.begin(),decorated.end());
     {
         auto a=take(engine.create_isolate()),b=take(engine.create_isolate());
         CHECK(!a.load_module(view(control)) && !b.load_module(view(control)) && !b.load_module(view(code)));

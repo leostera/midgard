@@ -82,7 +82,7 @@ fmt_small_le(byte *buf, Eterm arg, Uint num_bits)
     val = signed_val(arg);
     num_bytes--;
     while (num_bytes--) { *buf++ = val; val >>= 8; }
-    *buf = bit_offset ? ((Uint)val << (8-bit_offset)) : val;
+    *buf = bit_offset ? ((Uint)val << (8-bit_offset)) : (Uint)val;
 }
 
 

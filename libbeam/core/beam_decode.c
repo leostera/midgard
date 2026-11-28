@@ -147,7 +147,7 @@ int beam_pdecode(BeamBeamProgram *p)
 {
     const BeamBeamImageInfo *info=beam_beam_image_info(p->image);
     BeamBeamReader r={info->code.data,info->code.size,0};
-    BeamBeamOp *op, **tail=&p->ops, **cursor, *current=NULL;
+    BeamBeamOp *op=NULL, **tail=&p->ops, **cursor, *current=NULL;
     BeamBeamOp **labels, **entries;
     size_t functions=0,i;
     p->error.stage="operands";

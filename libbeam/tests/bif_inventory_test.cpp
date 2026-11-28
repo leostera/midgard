@@ -186,8 +186,8 @@ TEST(InventorySources, PinnedInventory) {
         // must not upgrade a declaration into a claim of runtime support.
         EXPECT_EQ(row["policy_status"], "unreviewed");
         EXPECT_EQ(row["implementation_evidence"], Json::array());
-        if (!row["native_declaration"].is_null()) EXPECT_FALSE(row["native_source_candidates"].empty());
-        else EXPECT_FALSE(row["preloaded_head_candidate_lines"].empty());
+        if (!row["native_declaration"].is_null()) { EXPECT_FALSE(row["native_source_candidates"].empty()); }
+        else { EXPECT_FALSE(row["preloaded_head_candidate_lines"].empty()); }
     }
     EXPECT_TRUE(result["source_hashes"].contains("beam/erts/emulator/beam/bif.tab"));
     EXPECT_TRUE(result["source_hashes"].contains("beam/erts/preloaded/src/erlang.erl"));

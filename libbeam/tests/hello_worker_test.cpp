@@ -197,13 +197,14 @@ TEST(HelloArtifact, ExactApplicationIdentityAndCompleteStaticClosure) {
 class HelloWorker : public testing::Test {
 protected:
     void SetUp() override {
-        if (shared_load_error) GTEST_SKIP() << shared_load_error->message;
+        if (shared_load_error) { GTEST_SKIP() << shared_load_error->message; }
         if (!shared_engine) shared_engine.emplace(take(libbeam::Engine::create()));
         if (!shared_isolate) {
             // Keep closure admission diagnostics separate from the public
             // default-budget gate; this explicit finite override changes no defaults.
-            shared_isolate.emplace(take(shared_engine->create_isolate(libbeam::ResourceOverrides{
-                .memory_limit_bytes = 512u * 1024u * 1024u})));
+            libbeam::ResourceOverrides overrides;
+            overrides.memory_limit_bytes = 512u * 1024u * 1024u;
+            shared_isolate.emplace(take(shared_engine->create_isolate(overrides)));
         }
         if (!shared_loaded) {
             const auto loaded = load(*shared_isolate);
@@ -235,8 +236,9 @@ protected:
         const auto result = take(call.wait_until(deadline()));
         const auto consumed = call.wait_until(deadline());
         EXPECT_TRUE(std::holds_alternative<libbeam::Error>(consumed));
-        if (const auto* error = std::get_if<libbeam::Error>(&consumed))
+        if (const auto* error = std::get_if<libbeam::Error>(&consumed)) {
             EXPECT_EQ(error->code, libbeam::ErrorCode::closed);
+        }
         return {result.begin(), result.end()};
     }
     static void reclaim(libbeam::Isolate& target,uint64_t expected_memory=512u*1024u*1024u) {

@@ -11,6 +11,11 @@
 #include <utility>
 using namespace libbeam;
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr,"CHECK %s:%d: %s\n",__FILE__,__LINE__,#x); std::exit(1); } } while (0)
+#if defined(__GNUC__) && !defined(__clang__)
+// The replaced operator new allocates with malloc, which the replaced
+// operator delete frees; GCC's inliner can't see that they pair.
+#pragma GCC diagnostic ignored "-Wmismatched-new-delete"
+#endif
 static std::atomic<bool> fail_next_new{false};
 void* operator new(std::size_t size) {
     if (fail_next_new.exchange(false)) throw std::bad_alloc();

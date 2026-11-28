@@ -490,7 +490,9 @@ cc_test(
   args = [],
   data = [],
   deps = ["api_engine_test_main"],
-  linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
+  # The replaced operator new must be in the executable: a shared library's
+  # copy loses to an earlier one, such as GCC's libtsan.so.
+  linkstatic = True,
 )
 
 cc_library(
@@ -564,7 +566,9 @@ cc_test(
   args = ["$(rootpath :async_slice_fixture)", "$(rootpath :code_large_fixture)", "$(rootpath :local_slice_fixture)", "$(rootpath :compare_slice_fixture)", "$(rootpath :shape_slice_fixture)", "$(rootpath :add_slice_fixture)", "$(rootpath :decimal_slice_fixture)", "$(rootpath :pid_slice_fixture)", "$(rootpath :fun_slice_fixture)"],
   data = ["async_slice_fixture", "code_large_fixture", "local_slice_fixture", "compare_slice_fixture", "shape_slice_fixture", "add_slice_fixture", "decimal_slice_fixture", "pid_slice_fixture", "fun_slice_fixture"],
   deps = ["api_world_test_main"],
-  linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
+  # The replaced operator new must be in the executable: a shared library's
+  # copy loses to an earlier one, such as GCC's libtsan.so.
+  linkstatic = True,
 )
 
 cc_library(

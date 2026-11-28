@@ -94,7 +94,8 @@ BeamAllocStatus beam_alloc_domain_destroy(BeamAllocDomain *domain)
     if(domain->blocks || domain->block_count || domain->children || domain->work || domain->failed_work) return BEAM_ALLOC_BUSY;
     if(domain->current) abort();
     if(domain->parent) {
-        if(!domain->parent->children) abort(); --domain->parent->children;
+        if(!domain->parent->children) abort();
+        --domain->parent->children;
         memset(domain,0,sizeof(*domain)); return BEAM_ALLOC_OK;
     }
     system=domain->system; system.release(system.context,domain); return BEAM_ALLOC_OK;

@@ -1,7 +1,11 @@
 # Incremental local development. Bazel keeps separate caches for each config.
 build --compilation_mode=dbg
+common --enable_platform_specific_config
 # Enforce project warnings without imposing them on third-party internals.
-build --per_file_copt=libbeam/.*@-Wall,-Wextra,-Werror
+build:macos --per_file_copt=libbeam/.*@-Wall,-Wextra,-Werror
+# GCC's misleading-indentation heuristic fires on the generated one-line
+# dispatch macros (`if(c) goto x; Goto(*I);`); Clang's doesn't.
+build:linux --per_file_copt=libbeam/.*@-Wall,-Wextra,-Werror,-Wno-misleading-indentation
 build --verbose_failures
 test --test_output=errors
 build:release --compilation_mode=opt
