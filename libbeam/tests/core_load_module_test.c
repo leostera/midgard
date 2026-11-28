@@ -135,7 +135,7 @@ static void host_calls(BeamWorld *w)
         BeamWorldStatus status=BEAM_WORLD_PENDING;
         for(unsigned wait=0;wait<5000 && status==BEAM_WORLD_PENDING;++wait) {
             status=beam_call_poll(call,&output);
-            if(status==BEAM_WORLD_PENDING) { struct timespec tick={0,1000000}; nanosleep(&tick,NULL); }
+            if(status==BEAM_WORLD_PENDING) beam_sleep_ns(1000000);
         }
         if(i==1) {
             CHECK(status==BEAM_WORLD_CAPABILITY_DENIED);
@@ -149,7 +149,7 @@ static void close_world(BeamWorld *w)
 {
     BeamReclamation *r; CHECK(beam_world_stop(w,&r)==BEAM_WORLD_OK);
     for(unsigned wait=0;wait<5000 && beam_reclamation_poll(r)==BEAM_WORLD_PENDING;++wait) {
-        struct timespec tick={0,1000000}; nanosleep(&tick,NULL);
+        beam_sleep_ns(1000000);
     }
     CHECK(beam_reclamation_consume(r)==BEAM_WORLD_OK); beam_reclamation_release(r);
     BeamWorldResourceUsage usage; CHECK(beam_world_resource_usage(w,&usage)==BEAM_WORLD_OK && usage.closed && !usage.current);

@@ -29,7 +29,7 @@ typedef struct BeamInboxMessage { struct BeamInboxMessage *next; Eterm exposed; 
  * name it, so a sender can always tell a stopped target from a live one.
  * Lock order: a world lock, then an inbox mutex, then the Engine mutex. */
 typedef struct BeamWorldInbox {
-    pthread_mutex_t mutex;
+    BeamMutex mutex;
     BeamWorld *world; /* NULL once the world stops: nothing more is accepted */
     BeamWorldExport *exports; /* added before start, Engine-domain records */
     BeamInboxMessage *head, *tail;
@@ -50,7 +50,7 @@ typedef struct BeamWorldBinding {
  * that lock, and host control takes it for every operation on the world. */
 struct BeamWorld {
     BeamEngine *engine;
-    pthread_mutex_t mutex;
+    BeamMutex mutex;
     BeamAllocDomain domain;
     BeamResourceLimits limits;
     BeamCodeSpace *space;
@@ -70,7 +70,7 @@ struct BeamWorld {
     int host_waiting;   /* atomic: host control wants the lock; the worker yields */
     /* A host blocked in beam_call_wait/beam_reclamation_wait sleeps here, on
      * the world lock, until a call settles or the world is reclaimed. */
-    pthread_cond_t settled;
+    BeamCond settled;
     size_t host_sleepers;
     /* Where the scheduler has the world: one atomic word of BEAM_SCHED_*
      * bits (RFD0002 phase 2). `ready_next` links it in a worker's FIFO, under

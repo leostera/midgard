@@ -25,7 +25,7 @@ static void release(void *context,void *pointer)
     memset(pointer,0xa5,h->size); free(h);
 }
 static BeamBytesView text(const char *s) { return (BeamBytesView){(const unsigned char *)s,strlen(s)}; }
-static void tick(void) { struct timespec delay={0,1000000}; nanosleep(&delay,NULL); }
+static void tick(void) {beam_sleep_ns(1000000); }
 typedef Eterm (*IntegerFormatter)(BeamProcess *,Eterm *,const BeamInstr *);
 static BeamProcess *integer_input(BeamCodeEntry *entry,int collect)
 {

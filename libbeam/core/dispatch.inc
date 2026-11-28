@@ -613,14 +613,10 @@ OpCase(fstore_ld):
   BeamInstr next=I[2]; I+=2; GotoPF(next);
 }
 OpCase(i_perf_counter): {
-  struct timespec sample;
-  if(clock_gettime(CLOCK_MONOTONIC,&sample)!=0 || sample.tv_sec<0 || sample.tv_nsec<0 || sample.tv_nsec>=1000000000L) {
+  uint64_t counter=beam_monotonic_ns();
+  if(counter==UINT64_MAX) {
     c_p->freason=BEAM_EXC_SYSTEM_LIMIT; goto find_func_info;
   }
-  if((uint64_t)sample.tv_sec>UINT64_MAX/UINT64_C(1000000000)) {
-    c_p->freason=BEAM_EXC_SYSTEM_LIMIT; goto find_func_info;
-  }
-  uint64_t counter=(uint64_t)sample.tv_sec*UINT64_C(1000000000)+(uint64_t)sample.tv_nsec;
   if(counter<=(uint64_t)MAX_SMALL) x(0)=make_small((Sint)counter);
   else {
     Uint digit_bits=sizeof(Uint)*CHAR_BIT;

@@ -618,7 +618,7 @@ static Eterm binary_float_view(BeamProcess *p,BeamBitstringView view)
 {
     BeamAllocDomain *domain=p->entry_module->space->domain;
     size_t bytes,buffer_size,work; char *buffer,*end;
-    void *memory=NULL; BeamAllocStatus status; fenv_t previous; locale_t previous_locale;
+    void *memory=NULL; BeamAllocStatus status; fenv_t previous; BeamNumericLocaleScope previous_locale;
     double value; int parse_errno;
     Eterm words[2];
     if((view.bit_size&7) || !view.bit_size) return fail(p,BEAM_EXC_BADARG);
@@ -651,12 +651,11 @@ static Eterm binary_float_view(BeamProcess *p,BeamBitstringView view)
         if(i==exponent) goto badarg;
     }
     if(i!=bytes) goto badarg;
-    if(!p->entry_module->space->engine->numeric_locale || fegetenv(&previous)) goto infrastructure_error;
+    if(!p->entry_module->space->engine->numeric_locale.locale || fegetenv(&previous)) goto infrastructure_error;
     if(fesetenv(FE_DFL_ENV)) { (void)fesetenv(&previous); goto infrastructure_error; }
-    previous_locale=uselocale((locale_t)p->entry_module->space->engine->numeric_locale);
-    if(previous_locale==(locale_t)0) { (void)fesetenv(&previous); goto infrastructure_error; }
+    if(beam_numeric_locale_enter(&p->entry_module->space->engine->numeric_locale,&previous_locale)) { (void)fesetenv(&previous); goto infrastructure_error; }
     errno=0; value=strtod(buffer,&end); parse_errno=errno;
-    if(uselocale(previous_locale)==(locale_t)0) { (void)fesetenv(&previous); goto infrastructure_error; }
+    if(beam_numeric_locale_leave(&previous_locale)) { (void)fesetenv(&previous); goto infrastructure_error; }
     if(fesetenv(&previous)) goto infrastructure_error;
     if(end!=buffer+bytes || !isfinite(value) ||
        (parse_errno==ERANGE && (value==HUGE_VAL || value==-HUGE_VAL))) goto badarg;
@@ -932,7 +931,7 @@ Eterm beam_bif_float_to_binary_2(BeamProcess *p,Eterm *args,const BeamInstr *pc)
     BeamAllocDomain *domain=p->entry_module->space->domain;
     char output[256]; size_t options=0,output_size,bits,words,need;
     Eterm opts=args[1]; int mode=0,compact=0,decimals=20; double value; fenv_t previous;
-    void *locale_saved; (void)pc; p->last_native_cost=0;
+    BeamNumericLocaleScope locale_saved; (void)pc; p->last_native_cost=0;
     if(!is_float_term(args[0])) return fail(p,BEAM_EXC_BADARG);
     memcpy(&value,boxed_val(args[0])+1,sizeof(value));
     while(is_list(opts)) {
@@ -958,8 +957,7 @@ Eterm beam_bif_float_to_binary_2(BeamProcess *p,Eterm *args,const BeamInstr *pc)
     p->last_native_cost+=1+options+((mode==1)?17*256:256);
     if(fegetenv(&previous)) goto float_infrastructure_error;
     if(fesetenv(FE_DFL_ENV)) { (void)fesetenv(&previous); goto float_infrastructure_error; }
-    locale_saved=uselocale((locale_t)p->entry_module->space->engine->numeric_locale);
-    if(locale_saved==(void *)0) { (void)fesetenv(&previous); goto float_infrastructure_error; }
+    if(beam_numeric_locale_enter(&p->entry_module->space->engine->numeric_locale,&locale_saved)) { (void)fesetenv(&previous); goto float_infrastructure_error; }
     if(mode==1) { int length=float_short_text(value,output,sizeof(output)); output_size=length>0?(size_t)length:0; }
     else {
         int n;
@@ -978,7 +976,7 @@ Eterm beam_bif_float_to_binary_2(BeamProcess *p,Eterm *args,const BeamInstr *pc)
             }
         }
     }
-    if(uselocale((locale_t)locale_saved)==(locale_t)0) { (void)fesetenv(&previous); goto float_infrastructure_error; }
+    if(beam_numeric_locale_leave(&locale_saved)) { (void)fesetenv(&previous); goto float_infrastructure_error; }
     if(fesetenv(&previous)) goto float_infrastructure_error;
     if(!output_size) return fail(p,BEAM_EXC_BADARG);
     if(!beam_size_mul(output_size,8,&bits) || !(words=beam_bitstring_heap_words(bits)) ||
@@ -997,7 +995,7 @@ static Eterm float_to_list(BeamProcess *p,Eterm number,Eterm opts)
     BeamAllocDomain *domain=p->entry_module->space->domain;
     char output[512]; size_t option_count=0,output_size,heap_words,need,work;
     int mode=0,compact=0,decimals=20; double value; fenv_t previous;
-    void *locale_saved; p->last_native_cost=0;
+    BeamNumericLocaleScope locale_saved; p->last_native_cost=0;
     if(!is_float_term(number)) return fail(p,BEAM_EXC_BADARG);
     memcpy(&value,boxed_val(number)+1,sizeof(value));
     while(is_list(opts)) {
@@ -1022,8 +1020,7 @@ static Eterm float_to_list(BeamProcess *p,Eterm number,Eterm opts)
     p->last_native_cost+=1+option_count+512;
     if(fegetenv(&previous)) goto float_list_environment_error;
     if(fesetenv(FE_DFL_ENV)) { (void)fesetenv(&previous); goto float_list_environment_error; }
-    locale_saved=uselocale((locale_t)p->entry_module->space->engine->numeric_locale);
-    if(locale_saved==(void *)0) { (void)fesetenv(&previous); goto float_list_environment_error; }
+    if(beam_numeric_locale_enter(&p->entry_module->space->engine->numeric_locale,&locale_saved)) { (void)fesetenv(&previous); goto float_list_environment_error; }
     if(mode==1) {
         int length=float_short_text(value,output,sizeof(output)); output_size=length>0?(size_t)length:0;
     } else {
@@ -1037,7 +1034,7 @@ static Eterm float_to_list(BeamProcess *p,Eterm number,Eterm opts)
             output[output_size]='\0';
         }
     }
-    if(uselocale((locale_t)locale_saved)==(locale_t)0) { (void)fesetenv(&previous); goto float_list_environment_error; }
+    if(beam_numeric_locale_leave(&locale_saved)) { (void)fesetenv(&previous); goto float_list_environment_error; }
     if(fesetenv(&previous)) goto float_list_environment_error;
     if(!output_size) return fail(p,BEAM_EXC_BADARG);
     if(!beam_size_mul(output_size,2,&heap_words) || !beam_size_add(heap_words,p->heap_reserved,&need) ||

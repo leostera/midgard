@@ -116,9 +116,8 @@ static BeamCodeEntry *entry(BeamCodeSpace *space,BeamCodeModule *module,const ch
 static void finish(BeamTask *task,BeamTaskStatus expected)
 {
     size_t i;
-    const struct timespec delay={0,1000000};
     /* Polling never executes BEAM. The worker must make independent progress. */
-    for(i=0;i<5000 && beam_task_status(task)==BEAM_TASK_PENDING;++i) nanosleep(&delay,NULL);
+    for(i=0;i<5000 && beam_task_status(task)==BEAM_TASK_PENDING;++i) beam_sleep_ns(1000000);
     CHECK(beam_task_status(task)==expected);
 }
 static void execute(const char *path,int retain_cancelled)
@@ -190,7 +189,13 @@ static void execute(const char *path,int retain_cancelled)
     /* The control borrow defers final Engine destruction until after unlock. */
     beam_engine_leave(engine);
     if(retain_cancelled) {
-        CHECK(workers==1 && mutexes==3 && conditions==3); /* Engine, idle, run queue; wake, quiet, the worker's own */
+        /* Engine, idle, run queue; wake, quiet. A worker's waiter is a kqueue on
+         * Darwin, and a mutex and condition elsewhere. */
+#if defined(__APPLE__)
+        CHECK(workers==1 && mutexes==3 && conditions==2);
+#else
+        CHECK(workers==1 && mutexes==4 && conditions==3);
+#endif
         CHECK(beam_task_status(busy)==BEAM_TASK_CANCELLED); beam_task_release(busy);
     }
     CHECK(!m.live && !m.bytes && !mutexes && !conditions && !workers);

@@ -18,7 +18,7 @@ static size_t blocks; static int deny_allocations;
 static void *allocate(void *ctx,size_t size) { (void)ctx; if(deny_allocations) return NULL; void *p=malloc(size); if(p) ++blocks; return p; }
 static void release(void *ctx,void *p) { (void)ctx; CHECK(p && blocks); --blocks; free(p); }
 static BeamBytesView text(const char *s) { return (BeamBytesView){(const unsigned char *)s,strlen(s)}; }
-static void tick(void) { struct timespec t={0,1000000}; nanosleep(&t,NULL); }
+static void tick(void) {beam_sleep_ns(1000000); }
 static BeamWorldStatus poll(BeamCall *call)
 {
     BeamBytesView bytes;

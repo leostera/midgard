@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Copyright 2026 Leandro Ostera <leandro@ostera.io>
- * Owned system-clock boundary; POSIX clock access is isolated at this layer.
+ * Owned system-clock boundary; OS clock access is in platform.h.
  */
-#define _POSIX_C_SOURCE 200809L
 #include "process_internal.h"
 #include "code_internal.h"
 #include "big.h"
 #include "time_unit.h"
 #include "runtime_clock.h"
+#include "platform.h"
 #include <time.h>
 #include <limits.h>
 
@@ -70,12 +70,12 @@ static Eterm localtime_to_universaltime(BeamProcess *p,Eterm datetime,Eterm is_d
     local.tm_hour=(int)hour; local.tm_min=(int)minute; local.tm_sec=(int)second;
     local.tm_isdst=is_dst==am_undefined?-1:is_dst==am_true?1:0;
     time_t epoch=mktime(&local);
-    if(!localtime_r(&epoch,&verified) || verified.tm_year!=local.tm_year || verified.tm_mon!=local.tm_mon ||
+    if(!beam_localtime(&epoch,&verified) || verified.tm_year!=local.tm_year || verified.tm_mon!=local.tm_mon ||
        verified.tm_mday!=local.tm_mday || verified.tm_hour!=local.tm_hour || verified.tm_min!=local.tm_min ||
        verified.tm_sec!=local.tm_sec || (is_dst!=am_undefined && verified.tm_isdst!=local.tm_isdst)) {
         p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
     }
-    if(!gmtime_r(&epoch,&universal)) { p->status=BEAM_PROCESS_ENVIRONMENT; return THE_NON_VALUE; }
+    if(!beam_gmtime(&epoch,&universal)) { p->status=BEAM_PROCESS_ENVIRONMENT; return THE_NON_VALUE; }
     if(!beam_work_domain_charge(domain,11)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     p->last_native_cost+=11; size_t need,collections=p->collections;
     if(!beam_size_add(11,p->heap_reserved,&need)) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
@@ -128,13 +128,13 @@ Eterm beam_bif_universaltime_to_localtime_1(BeamProcess *p,Eterm *args,const Bea
     int64_t days=days_from_civil(year,(unsigned)month,(unsigned)day);
     int64_t seconds=days*86400+(int64_t)hour*3600+(int64_t)minute*60+second;
     time_t epoch=(time_t)seconds;
-    if((int64_t)epoch!=seconds || !gmtime_r(&epoch,&verified) ||
+    if((int64_t)epoch!=seconds || !beam_gmtime(&epoch,&verified) ||
        verified.tm_year!=(int)(year-1900) || verified.tm_mon!=(int)month-1 ||
        verified.tm_mday!=(int)day || verified.tm_hour!=(int)hour ||
        verified.tm_min!=(int)minute || verified.tm_sec!=(int)second) {
         p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
     }
-    if(!localtime_r(&epoch,&local)) { p->status=BEAM_PROCESS_ENVIRONMENT; return THE_NON_VALUE; }
+    if(!beam_localtime(&epoch,&local)) { p->status=BEAM_PROCESS_ENVIRONMENT; return THE_NON_VALUE; }
     if(!beam_work_domain_charge(domain,11)) { p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE; }
     p->last_native_cost+=11; size_t need,collections=p->collections;
     if(!beam_size_add(11,p->heap_reserved,&need)) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
@@ -166,7 +166,7 @@ Eterm beam_bif_posixtime_to_universaltime_1(BeamProcess *p,Eterm *args,const Bea
     int64_t seconds;
     if(!term_to_int64(args[0],&seconds)) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
     time_t epoch=(time_t)seconds; struct tm universal;
-    if((int64_t)epoch!=seconds || !gmtime_r(&epoch,&universal) ||
+    if((int64_t)epoch!=seconds || !beam_gmtime(&epoch,&universal) ||
        (int64_t)universal.tm_year+1900<0 || (int64_t)universal.tm_year+1900>MAX_SMALL) {
         p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
     }
@@ -189,7 +189,7 @@ Eterm beam_bif_localtime_0(BeamProcess *p,Eterm *args,const BeamInstr *instructi
     }
     uint64_t seconds=now_ns/BEAM_NATIVE_TIME_UNITS_PER_SECOND;
     time_t now=(time_t)seconds; struct tm local;
-    if(now<0 || (uint64_t)now!=seconds || !localtime_r(&now,&local)) {
+    if(now<0 || (uint64_t)now!=seconds || !beam_localtime(&now,&local)) {
         p->status=BEAM_PROCESS_ENVIRONMENT; return THE_NON_VALUE;
     }
     size_t need=11;
@@ -213,7 +213,7 @@ Eterm beam_bif_universaltime_0(BeamProcess *p,Eterm *args,const BeamInstr *instr
     }
     uint64_t seconds=now_ns/BEAM_NATIVE_TIME_UNITS_PER_SECOND;
     time_t now=(time_t)seconds; struct tm utc;
-    if(now<0 || (uint64_t)now!=seconds || !gmtime_r(&now,&utc)) {
+    if(now<0 || (uint64_t)now!=seconds || !beam_gmtime(&now,&utc)) {
         p->status=BEAM_PROCESS_ENVIRONMENT; return THE_NON_VALUE;
     }
     size_t need,collections=p->collections;

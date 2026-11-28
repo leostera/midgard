@@ -7,10 +7,12 @@
 #include "world_internal.h"
 #include <stdio.h>
 #include <time.h>
+/* Allocations on the host thread, as opposed to an Engine worker. */
+static _Thread_local int on_host_thread;
 #define CHECK(x) do { if(!(x)) { fprintf(stderr,"CHECK %s:%d: %s\n",__FILE__,__LINE__,#x); exit(1); } } while(0)
 typedef struct {
     size_t calls,fail,live,bytes;
-    pthread_t host; uintptr_t worker_large_base; int worker_large_released;
+    uintptr_t worker_large_base; int worker_large_released;
 } Memory;
 typedef union { max_align_t alignment; size_t size; } Header;
 static void *allocate(void *context,size_t size)
@@ -18,7 +20,7 @@ static void *allocate(void *context,size_t size)
     Memory *m=context; Header *h;
     if(++m->calls==m->fail) return NULL;
     h=malloc(sizeof(*h)+size); CHECK(h); h->size=size; ++m->live; m->bytes+=size;
-    if(!pthread_equal(m->host,pthread_self()) && size>1024*1024 && !m->worker_large_base) m->worker_large_base=(uintptr_t)(h+1);
+    if(!on_host_thread && size>1024*1024 && !m->worker_large_base) m->worker_large_base=(uintptr_t)(h+1);
     return h+1;
 }
 static void release(void *context,void *pointer)
@@ -198,15 +200,15 @@ static void load_failures(BeamEngine *engine,Memory *m,BeamBytesView image)
 static BeamBytesView name(const char *s) { return (BeamBytesView){(const unsigned char *)s,strlen(s)}; }
 static void wait_call(BeamCall *call,BeamWorldStatus expected)
 {
-    size_t i; BeamBytesView view; BeamWorldStatus status=BEAM_WORLD_PENDING; const struct timespec pause={0,1000000};
-    for(i=0;i<5000 && status==BEAM_WORLD_PENDING;++i) { status=beam_call_poll(call,&view); if(status==BEAM_WORLD_PENDING) nanosleep(&pause,NULL); }
+    size_t i; BeamBytesView view; BeamWorldStatus status=BEAM_WORLD_PENDING;
+    for(i=0;i<5000 && status==BEAM_WORLD_PENDING;++i) { status=beam_call_poll(call,&view); if(status==BEAM_WORLD_PENDING) beam_sleep_ns(1000000); }
     if(status!=expected) fprintf(stderr,"decimal worker status=%d expected=%d polls=%zu\n",status,expected,i);
     CHECK(status==expected && beam_call_consume(call)==BEAM_WORLD_OK); beam_call_release(call);
 }
 static void worker_retirement(BeamEngine *engine,Memory *m,BeamBytesView image)
 {
     BeamWorld *a,*b; BeamCall *slow,*peer; BeamReclamation *reclamation; BeamBytesView empty={NULL,0};
-    size_t i; int pending=0; const struct timespec pause={0,1000000};
+    size_t i; int pending=0;
     /* slow/1 runs until stopped: with the default budget it would end at the
      * work limit, and whether the host saw it in between would be a race. */
     BeamResourceOverrides unbounded={.has_work=1,.invocation_work=UINT64_MAX};
@@ -219,14 +221,14 @@ static void worker_retirement(BeamEngine *engine,Memory *m,BeamBytesView image)
         beam_engine_enter(engine);
         seen_base=m->worker_large_base; seen_released=m->worker_large_released; seen_status=slow->status;
         pending=seen_base && !seen_released && seen_status==BEAM_WORLD_PENDING;
-        beam_engine_leave(engine); if(!pending) nanosleep(&pause,NULL);
+        beam_engine_leave(engine); if(!pending) beam_sleep_ns(1000000);
     }
     if(!pending) fprintf(stderr,"slow call never seen mid-allocation: large=%d released=%d status=%d polls=%zu\n",
                          seen_base!=0,seen_released,(int)seen_status,i);
     CHECK(pending);
     CHECK(beam_world_call(b,name("decimal_slice"),name("large"),empty,&peer)==BEAM_WORLD_OK); wait_call(peer,BEAM_WORLD_OK);
     CHECK(beam_world_stop(a,&reclamation)==BEAM_WORLD_OK); wait_call(slow,BEAM_WORLD_CANCELLED);
-    for(i=0;i<5000 && beam_reclamation_poll(reclamation)==BEAM_WORLD_PENDING;++i) nanosleep(&pause,NULL);
+    for(i=0;i<5000 && beam_reclamation_poll(reclamation)==BEAM_WORLD_PENDING;++i) beam_sleep_ns(1000000);
     CHECK(beam_reclamation_poll(reclamation)==BEAM_WORLD_OK);
     beam_engine_enter(engine); CHECK(m->worker_large_released && !a->space && b->space); beam_engine_leave(engine);
     beam_reclamation_release(reclamation); beam_world_release(a);
@@ -261,7 +263,7 @@ static void execution(const char *path,Memory *m,BeamSystemAllocator *allocator)
 int main(int argc,char **argv)
 {
     Memory memory={0}; BeamSystemAllocator allocator={&memory,allocate,release}; BeamAllocDomain *domain;
-    memory.host=pthread_self();
+    on_host_thread=1;
     CHECK(beam_alloc_domain_create(&allocator,&domain)==BEAM_ALLOC_OK); components(domain,&memory);
     CHECK(beam_alloc_domain_destroy(domain)==BEAM_ALLOC_OK && !memory.live && !memory.bytes);
     CHECK(argc==1 || argc==2); if(argc==2) execution(argv[1],&memory,&allocator);

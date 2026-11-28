@@ -7,7 +7,7 @@
 #define LIBBEAM_CORE_ENGINE_INTERNAL_H
 #include "engine.h"
 #include "term.h"
-#include <pthread.h>
+#include "platform.h"
 typedef struct BeamTask BeamTask;
 typedef struct BeamWorld BeamWorld;
 
@@ -28,9 +28,9 @@ typedef struct { BeamEngine *previous; int locked; } BeamEngineLock;
  * under the Engine's idle mutex. */
 typedef struct BeamWorker {
     BeamEngine *engine;
-    pthread_t thread;
+    BeamThread thread;
     unsigned index;
-    pthread_mutex_t lock;
+    BeamMutex lock;
     BeamWorld *ready, *ready_tail; /* worlds to run here, oldest first */
     size_t ready_len;  /* atomic: stealers and parkers read it without `lock` */
     BeamWorld *next;   /* handoff slot: a world this worker woke, run before its FIFO */
@@ -45,17 +45,9 @@ typedef struct BeamWorker {
     int busy;          /* atomic: taking or running a world; a freeze waits for it */
     int spinning;      /* this thread counts in engine->spinning */
     /* Under the idle mutex. */
-    pthread_cond_t wake;
+    BeamWaiter waiter; /* where it sleeps: precise deadlines, no lost wake (RFD0003) */
     struct BeamWorker *idle_next; /* on the idle stack while parked */
     int parked;    /* asleep: on the idle stack, or as the timekeeper */
-    int in_kevent; /* the Darwin timekeeper, asleep on its timer queue */
-    /* Darwin: this worker's kqueue, for sleeping as the timekeeper. A
-     * NOTE_CRITICAL timer fires within tens of microseconds, where every other
-     * wait there gets milliseconds of coalescing slack. An EVFILT_USER event
-     * wakes it early and stays pending until taken, so none is lost. One per
-     * worker: a timekeeper just woken may still be in kevent when the next
-     * one sleeps. -1: sleep on `wake`. */
-    int timer_queue;
     int woken;     /* unparked by a waker: it now counts as spinning */
     int kicked;    /* told to look again (an earlier deadline, shutdown) */
 } BeamWorker;
@@ -64,7 +56,7 @@ struct BeamEngine {
     BeamResourceLimits limits;
     Eterm empty_tuple[2]; /* immutable after construction; native read-ahead word */
     const BifEntry *bifs; /* immutable catalog, owned until shutdown */
-    void *numeric_locale; /* Engine-owned C numeric locale for exact text parsing */
+    BeamNumericLocale numeric_locale; /* Engine-owned C numeric locale for exact text parsing */
     unsigned native_ids[BEAM_NATIVE_COUNT];
     size_t spaces; /* atomic: code spaces are created and destroyed under world locks */
     /* Like references, uniqueness spans the shared runtime Engine. Separate
@@ -78,9 +70,9 @@ struct BeamEngine {
      * world has its own lock for everything inside it; see world_internal.h.
      * With one worker (serial) every world lock is this mutex, so the Engine
      * runs exactly one thing at a time, as it always used to. */
-    pthread_mutex_t mutex;
-    pthread_cond_t wake;  /* workers wait here while a host freeze lasts */
-    pthread_cond_t quiet; /* a host freeze waits here for running worlds to stop */
+    BeamMutex mutex;
+    BeamCond wake;  /* workers wait here while a host freeze lasts */
+    BeamCond quiet; /* a host freeze waits here for running worlds to stop */
     BeamWorker *workers;
     unsigned worker_count, workers_started;
     int sync_ready, worker_started, worker_stop, control_borrow, serial;
@@ -89,7 +81,7 @@ struct BeamEngine {
      * is read without the lock, so queueing work costs one load when nobody
      * sleeps. `spinning` counts workers looking for work: while one does,
      * nobody wakes another (RFD0002 phase 2, after Go's scheduler). */
-    pthread_mutex_t idle_lock;
+    BeamMutex idle_lock;
     BeamWorker *idle;
     unsigned idle_count, spinning;
     /* Atomic: bumped by the rare events that bring work outside any run queue
@@ -129,16 +121,6 @@ void beam_engine_release_detached(BeamEngine *);
  * destruction, never logical stop. Caller obeys serialized/no-reentry contract. */
 void beam_engine_space_published(BeamEngine *);
 void beam_engine_space_released(BeamEngine *);
-/* Condition variables whose timed waits run on CLOCK_MONOTONIC, the clock of
- * every world deadline. */
-int beam_cond_init_monotonic(pthread_cond_t *);
-/* Waits until deadline_ns on CLOCK_MONOTONIC, or forever at UINT64_MAX.
- * Returns 0 when signalled (or spuriously woken) and ETIMEDOUT at the deadline. */
-int beam_cond_wait_until(pthread_cond_t *,pthread_mutex_t *,uint64_t deadline_ns);
-/* CLOCK_MONOTONIC in nanoseconds; UINT64_MAX if the clock fails. */
-uint64_t beam_monotonic_ns(void);
-/* Saturating now + timeout_ns. */
-uint64_t beam_deadline_after(uint64_t timeout_ns);
 BeamEngineLock beam_engine_lock(BeamEngine *);
 void beam_engine_unlock(BeamEngine *,BeamEngineLock);
 int beam_engine_held(const BeamEngine *);

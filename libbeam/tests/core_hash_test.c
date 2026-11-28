@@ -17,7 +17,7 @@ static void *allocate(void *context,size_t bytes)
 static void release(void *context,void *p)
 { Memory *m=context; CHECK(m->live); --m->live; free(p); }
 static BeamBytesView text(const char *s) { return (BeamBytesView){(const unsigned char *)s,strlen(s)}; }
-static void tick(void) { struct timespec delay={0,1000000}; nanosleep(&delay,NULL); }
+static void tick(void) {beam_sleep_ns(1000000); }
 static void unaligned(BeamCodeEntry *entry,Memory *memory)
 {
     const size_t sizes[]={0,1,3,4,7,8,11,12,13,23,24,25,63,64,65,257};

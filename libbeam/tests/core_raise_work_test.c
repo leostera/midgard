@@ -9,7 +9,7 @@
 #include <time.h>
 #define CHECK(x) do { if(!(x)) { fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#x); exit(1); } } while(0)
 static BeamBytesView text(const char *s) { return (BeamBytesView){(const unsigned char *)s,strlen(s)}; }
-static void tick(void) { struct timespec delay={0,1000000}; nanosleep(&delay,NULL); }
+static void tick(void) {beam_sleep_ns(1000000); }
 static BeamWorld *make(BeamEngine *engine,BeamBytesView beam,uint64_t credit)
 {
     BeamWorld *world; BeamResourceOverrides limits={.has_work=1,.invocation_work=credit};

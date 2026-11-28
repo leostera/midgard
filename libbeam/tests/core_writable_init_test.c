@@ -4,16 +4,17 @@
 #include "process_internal.h"
 #include "executor.h"
 #include "writable.h"
-#include <pthread.h>
 #include <stdio.h>
 #include <time.h>
+/* Allocations on the host thread, as opposed to an Engine worker. */
+static _Thread_local int on_host_thread;
 #define CHECK(x) do { if(!(x)) { fprintf(stderr,"CHECK %s:%d: %s\n",__FILE__,__LINE__,#x); exit(1); } } while(0)
-typedef struct { size_t calls,fail,live,bytes; pthread_t host; _Atomic size_t worker_allocations; _Atomic int fail_worker; } Memory;
+typedef struct { size_t calls,fail,live,bytes; _Atomic size_t worker_allocations; _Atomic int fail_worker; } Memory;
 typedef union { max_align_t alignment; size_t size; } Header;
 static void *allocate(void *context,size_t bytes)
 {
     Memory *m=context;
-    if(!pthread_equal(pthread_self(),m->host)) {
+    if(!on_host_thread) {
         atomic_fetch_add(&m->worker_allocations,1);
         if(atomic_exchange(&m->fail_worker,0)) return NULL;
     }
@@ -116,8 +117,7 @@ static void limit(const BeamCodeEntry *init,Memory *m)
 }
 static BeamTaskStatus wait_task(BeamTask *task)
 {
-    struct timespec delay={0,1000000};
-    for(size_t i=0;i<5000;++i) { BeamTaskStatus s=beam_task_status(task); if(s!=BEAM_TASK_PENDING) return s; nanosleep(&delay,NULL); }
+    for(size_t i=0;i<5000;++i) { BeamTaskStatus s=beam_task_status(task); if(s!=BEAM_TASK_PENDING) return s; beam_sleep_ns(1000000); }
     CHECK(0); return BEAM_TASK_PENDING;
 }
 static void worker(BeamEngine *engine,BeamCodeSpace *space,BeamCodeModule *module,Memory *m)
@@ -164,7 +164,7 @@ int main(int argc,char **argv)
     int reference=argc==3 && !strcmp(argv[1],"--reference"); CHECK(argc==2 || reference);
     FILE *f=fopen(argv[argc-1],"rb"); CHECK(f && !fseek(f,0,SEEK_END)); long size=ftell(f); CHECK(size>0 && !fseek(f,0,SEEK_SET));
     unsigned char *data=malloc((size_t)size); CHECK(data && fread(data,1,(size_t)size,f)==(size_t)size && !fclose(f));
-    Memory m={.host=pthread_self()}; BeamSystemAllocator callbacks={&m,allocate,release}; BeamEngine *engine; BeamCodeSpace *space; BeamCodeModule *module; BeamBeamError error;
+    on_host_thread=1; Memory m={0}; BeamSystemAllocator callbacks={&m,allocate,release}; BeamEngine *engine; BeamCodeSpace *space; BeamCodeModule *module; BeamBeamError error;
     CHECK(beam_engine_create(&callbacks,&engine)==BEAM_ENGINE_OK && beam_code_space_create(engine,&space)==BEAM_CODE_OK);
     CHECK(beam_code_load(space,data,(size_t)size,&module,&error)==BEAM_CODE_OK); free(data);
     BeamCodeEntry *init=entry(space,module,"init"),*large=entry(space,module,"large"),*saved=entry(space,module,"saved");

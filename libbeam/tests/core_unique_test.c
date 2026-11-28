@@ -196,14 +196,14 @@ static void ordering(BeamEngine *engine,BeamWorld *w,Memory *m)
 static void retire(BeamWorld *w)
 {
     BeamReclamation *r; CHECK(beam_world_stop(w,&r)==BEAM_WORLD_OK);
-    for(unsigned i=0;i<10000 && beam_reclamation_poll(r)==BEAM_WORLD_PENDING;++i) { struct timespec t={0,1000000}; nanosleep(&t,NULL); }
+    for(unsigned i=0;i<10000 && beam_reclamation_poll(r)==BEAM_WORLD_PENDING;++i) beam_sleep_ns(1000000);
     CHECK(beam_reclamation_consume(r)==BEAM_WORLD_OK); beam_reclamation_release(r); beam_world_release(w);
 }
 static void invoke(BeamWorld *w,const char *function,char *output,size_t capacity,int start)
 {
     BeamCall *call; BeamBytesView result; CHECK((start?beam_world_start:beam_world_call)(w,text("unique_slice"),text(function),text("unique"),&call)==BEAM_WORLD_OK);
     BeamWorldStatus status=BEAM_WORLD_PENDING;
-    for(unsigned i=0;i<10000 && (status=beam_call_poll(call,&result))==BEAM_WORLD_PENDING;++i) { struct timespec t={0,1000000}; nanosleep(&t,NULL); }
+    for(unsigned i=0;i<10000 && (status=beam_call_poll(call,&result))==BEAM_WORLD_PENDING;++i) beam_sleep_ns(1000000);
     CHECK(status==BEAM_WORLD_OK && result.size<capacity); memcpy(output,result.data,result.size); output[result.size]=0;
     CHECK(beam_call_consume(call)==BEAM_WORLD_OK); beam_call_release(call);
 }

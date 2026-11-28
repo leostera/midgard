@@ -5796,6 +5796,15 @@ cc_test(
   linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
 
+cc_test(
+  name = "platform_test",
+  size = "small",
+  srcs = ["tests/platform_test.c"],
+  copts = ["-std=c11"],
+  deps = ["core"],
+  linkstatic = True,
+)
+
 cc_library(
   name = "core_executor_test_main",
   testonly = True,

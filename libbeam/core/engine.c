@@ -11,16 +11,14 @@
 #include "code_internal.h"
 #include "executor.h"
 #include "fun.h"
-#include <locale.h>
-#include <unistd.h>
 
 static void release_catalog(BeamEngine *engine)
 {
     beam_executor_shutdown(engine);
     beam_release(engine->domain,(void *)engine->bifs);
     engine->bifs=NULL;
-    if(engine->numeric_locale) freelocale((locale_t)engine->numeric_locale);
-    engine->numeric_locale=NULL; engine->closed=1;
+    beam_numeric_locale_destroy(&engine->numeric_locale);
+    engine->closed=1;
 }
 static void release_control(BeamEngine *engine)
 {
@@ -34,8 +32,8 @@ static unsigned default_workers(const BeamSystemAllocator *allocator)
 {
     /* A custom allocator need not be thread-safe, so it gets one worker. */
     if(allocator) return 1;
-    long online=sysconf(_SC_NPROCESSORS_ONLN);
-    return online<1?1:online>256?256:(unsigned)online;
+    unsigned online=beam_cpu_count();
+    return online>256?256:online;
 }
 BeamEngineStatus beam_engine_create_with_limits(const BeamSystemAllocator *allocator,const BeamResourceLimits *limits,BeamEngine **out)
 { return beam_engine_create_with_options(allocator,limits,NULL,out); }
@@ -314,8 +312,7 @@ BeamEngineStatus beam_engine_create_with_options(const BeamSystemAllocator *allo
     engine=memory; memset(engine,0,sizeof(*engine)); engine->domain=domain; engine->limits=selected;
     engine->empty_tuple[0]=_make_header(0,_TAG_HEADER_ARITYVAL);
     engine->empty_tuple[1]=THE_NON_VALUE;
-    engine->numeric_locale=(void *)newlocale(LC_NUMERIC_MASK,"C",(locale_t)0);
-    if(!engine->numeric_locale) { beam_release(domain,engine); if(beam_alloc_domain_destroy(domain)!=BEAM_ALLOC_OK) abort(); return BEAM_ENGINE_NO_MEMORY; }
+    if(beam_numeric_locale_init(&engine->numeric_locale)) { beam_release(domain,engine); if(beam_alloc_domain_destroy(domain)!=BEAM_ALLOC_OK) abort(); return BEAM_ENGINE_NO_MEMORY; }
     if(beam_alloc_domain_allocate(domain,(BIF_SIZE+BEAM_NATIVE_EXTENSION_COUNT)*sizeof(BifEntry),&memory)!=BEAM_ALLOC_OK) {
         release_control(engine); return BEAM_ENGINE_NO_MEMORY;
     }

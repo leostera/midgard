@@ -27,7 +27,7 @@ static void release(void *context,void *pointer)
     memset(pointer,0xa5,h->size); free(h);
 }
 static BeamBytesView text(const char *s) { return (BeamBytesView){(const unsigned char *)s,strlen(s)}; }
-static void tick(void) { const struct timespec delay={0,1000000}; nanosleep(&delay,NULL); }
+static void tick(void) {beam_sleep_ns(1000000); }
 static BeamBytesView await(BeamCall *call)
 {
     BeamBytesView result; BeamWorldStatus status=BEAM_WORLD_PENDING;

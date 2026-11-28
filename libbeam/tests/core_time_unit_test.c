@@ -190,13 +190,13 @@ int main(int argc,char **argv)
         char input[8]; snprintf(input,sizeof(input),"%u",index); BeamCall *call;
         CHECK((index==1?beam_world_start:beam_world_call)(w,text("time_unit_slice"),text("all"),text(input),&call)==BEAM_WORLD_OK);
         BeamWorldStatus status=BEAM_WORLD_PENDING; BeamBytesView result;
-        for(unsigned i=0;i<10000 && (status=beam_call_poll(call,&result))==BEAM_WORLD_PENDING;++i) { struct timespec delay={0,1000000}; nanosleep(&delay,NULL); }
+        for(unsigned i=0;i<10000 && (status=beam_call_poll(call,&result))==BEAM_WORLD_PENDING;++i) beam_sleep_ns(1000000);
         if(status!=BEAM_WORLD_OK) fprintf(stderr,"batch=%u status=%d\n",index,status);
         CHECK(status==BEAM_WORLD_OK); if(reference) CHECK(fwrite(result.data,1,result.size,stdout)==result.size);
         for(size_t i=0;i<result.size;++i) rows+=result.data[i]=='\n'; CHECK(beam_call_consume(call)==BEAM_WORLD_OK); beam_call_release(call);
     }
     CHECK(rows==2535); BeamReclamation *r; CHECK(beam_world_stop(w,&r)==BEAM_WORLD_OK);
-    for(unsigned i=0;i<10000 && beam_reclamation_poll(r)==BEAM_WORLD_PENDING;++i) { struct timespec delay={0,1000000}; nanosleep(&delay,NULL); }
+    for(unsigned i=0;i<10000 && beam_reclamation_poll(r)==BEAM_WORLD_PENDING;++i) beam_sleep_ns(1000000);
     CHECK(beam_reclamation_consume(r)==BEAM_WORLD_OK); beam_reclamation_release(r); beam_world_release(w); CHECK(beam_engine_shutdown(engine)==BEAM_ENGINE_OK); beam_engine_release(engine);
     CHECK(!memory.live && !memory.bytes); if(!reference) puts("TIME_UNIT_EXECUTION_OK rows=2535 direct_dynamic=true big_units=true negative_floor=true real_worker=true reclaimed=true"); return 0;
 }

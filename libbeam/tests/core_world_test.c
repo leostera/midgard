@@ -10,18 +10,19 @@
 #include <stdio.h>
 #include <stdatomic.h>
 #include <time.h>
+/* Allocations on the host thread, as opposed to an Engine worker. */
+static _Thread_local int on_host_thread;
 #define CHECK(x) do { if(!(x)) { fprintf(stderr,"CHECK %s:%d: %s\n",__FILE__,__LINE__,#x); exit(1); } } while(0)
 typedef struct {
     size_t live,bytes,host_calls,fail_host,capture_size;
     int capture_next;
     size_t worker_calls,fail_worker;
-    pthread_t host;
 } Memory;
 typedef union { max_align_t alignment; size_t size; } Header;
 static void *allocate(void *context,size_t size)
 {
     Memory *m=context; Header *h;
-    if(pthread_equal(pthread_self(),m->host)) {
+    if(on_host_thread) {
         if(m->capture_next) { m->capture_size=size; m->capture_next=0; }
         if(++m->host_calls==m->fail_host) return NULL;
     } else if(++m->worker_calls==m->fail_worker) return NULL;
@@ -39,21 +40,21 @@ static const BeamBytesView empty={NULL,0};
 static BeamEngine *create(Memory *m)
 {
     BeamSystemAllocator cb={m,allocate,release}; BeamEngine *engine;
-    m->host=pthread_self(); CHECK(beam_engine_create(&cb,&engine)==BEAM_ENGINE_OK); return engine;
+    on_host_thread=1; CHECK(beam_engine_create(&cb,&engine)==BEAM_ENGINE_OK); return engine;
 }
 static BeamWorldStatus await_call(BeamCall *call,BeamBytesView *view)
 {
-    BeamWorldStatus status; size_t i; const struct timespec delay={0,1000000};
+    BeamWorldStatus status; size_t i;
     for(i=0;i<5000;++i) {
         status=beam_call_poll(call,view); if(status!=BEAM_WORLD_PENDING) return status;
-        nanosleep(&delay,NULL);
+        beam_sleep_ns(1000000);
     }
     CHECK(0); return BEAM_WORLD_PENDING;
 }
 static void reclaimed(BeamReclamation *r)
 {
-    size_t i; const struct timespec delay={0,1000000};
-    for(i=0;i<5000 && beam_reclamation_poll(r)==BEAM_WORLD_PENDING;++i) nanosleep(&delay,NULL);
+    size_t i;
+    for(i=0;i<5000 && beam_reclamation_poll(r)==BEAM_WORLD_PENDING;++i) beam_sleep_ns(1000000);
     CHECK(beam_reclamation_poll(r)==BEAM_WORLD_OK && beam_reclamation_consume(r)==BEAM_WORLD_OK);
     CHECK(beam_reclamation_poll(r)==BEAM_WORLD_CLOSED && beam_reclamation_consume(r)==BEAM_WORLD_CLOSED);
 }
@@ -368,7 +369,6 @@ static void registry_queries(BeamBytesView code)
 typedef enum { QUEUED, RESUMED, WAITING } CancelState;
 static void await_parked(BeamCall *call,uint64_t initial_credit)
 {
-    const struct timespec delay={0,1000000};
     for(unsigned i=0;i<5000;++i) {
         BeamTaskObservation observation=beam_task_observe(call->task);
         beam_engine_enter(call->world->engine);
@@ -377,20 +377,19 @@ static void await_parked(BeamCall *call,uint64_t initial_credit)
         beam_engine_leave(call->world->engine);
         CHECK(observation.status==BEAM_TASK_PENDING);
         if(progressed && observation.waiting) return;
-        nanosleep(&delay,NULL);
+        beam_sleep_ns(1000000);
     }
     CHECK(0);
 }
 static void await_closed_world(BeamWorld *world)
 {
-    const struct timespec delay={0,1000000};
     for(unsigned i=0;i<5000;++i) {
         beam_engine_enter(world->engine);
         CHECK(world->phase==BEAM_WORLD_STOPPING || world->phase==BEAM_WORLD_RECLAIMED);
         int done=world->phase==BEAM_WORLD_RECLAIMED;
         beam_engine_leave(world->engine);
         if(done) return;
-        nanosleep(&delay,NULL);
+        beam_sleep_ns(1000000);
     }
     CHECK(0);
 }
@@ -539,10 +538,10 @@ static void spawned_children(BeamBytesView code)
         BeamBytesView result; BeamWorldStatus status=await_call(call,&result);
         beam_engine_enter(engine); m.fail_worker=0; beam_engine_leave(engine);
         CHECK(status==BEAM_WORLD_NO_MEMORY || status==BEAM_WORLD_OK); expect(call,status);
-        const struct timespec delay={0,1000000}; size_t spins;
+        size_t spins;
         for(spins=0;spins<5000;++spins) {
             beam_engine_enter(engine); size_t members=beam_pid_count(world->space->pids); beam_engine_leave(engine);
-            if(!members) break; nanosleep(&delay,NULL);
+            if(!members) break; beam_sleep_ns(1000000);
         }
         CHECK(spins<5000);
         if(status==BEAM_WORLD_OK) break;
@@ -631,8 +630,8 @@ static void spawned_children(BeamBytesView code)
         CHECK(beam_code_entry_acquire(world->space,module,function,1,&entry)==BEAM_CODE_OK);
         beam_engine_leave(engine);
         CHECK(beam_task_create_binary(engine,entry,"captured",8,&source)==BEAM_ENGINE_OK);
-        const struct timespec delay={0,1000000}; size_t spins=0;
-        while(beam_task_status(source)==BEAM_TASK_PENDING && ++spins<5000) nanosleep(&delay,NULL);
+        size_t spins=0;
+        while(beam_task_status(source)==BEAM_TASK_PENDING && ++spins<5000) beam_sleep_ns(1000000);
         CHECK(beam_task_status(source)==BEAM_TASK_DONE);
         beam_engine_enter(engine);
         size_t live=m.live,bytes=m.bytes,members=beam_pid_count(world->space->pids);
@@ -650,11 +649,11 @@ static void spawned_children(BeamBytesView code)
         if(kind<2) {
             for(spins=0;spins<5000;++spins) {
                 beam_engine_enter(engine); int exited=!beam_pid_lookup(world->space->pids,pid); beam_engine_leave(engine);
-                if(exited) break; nanosleep(&delay,NULL);
+                if(exited) break; beam_sleep_ns(1000000);
             }
             CHECK(spins<5000);
         } else {
-            nanosleep(&delay,NULL); beam_engine_enter(engine);
+            beam_sleep_ns(1000000); beam_engine_enter(engine);
             CHECK(beam_pid_lookup(world->space->pids,pid)); beam_engine_leave(engine);
             CHECK(beam_world_call(world,text("fun_slice"),text("nested"),text("peer"),&call)==BEAM_WORLD_OK);
             expect(call,BEAM_WORLD_OK); // persistent child does not prevent another runnable process

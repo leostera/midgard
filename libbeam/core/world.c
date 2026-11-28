@@ -48,7 +48,7 @@ static WorldGuard world_enter(BeamWorld *world)
     else {
         /* Like V8's RequestInterrupt: a running worker ends its quantum early. */
         __atomic_add_fetch(&world->host_waiting,1,__ATOMIC_ACQ_REL);
-        if(pthread_mutex_lock(&world->mutex)) abort();
+        beam_mutex_lock(&world->mutex);
         __atomic_sub_fetch(&world->host_waiting,1,__ATOMIC_ACQ_REL);
         guard.mutex=1;
     }
@@ -60,12 +60,12 @@ static void world_leave(BeamWorld *world,WorldGuard guard)
     BeamEngine *engine=world->engine;
     world->control_borrow=guard.borrow;
     if(!world->dead) {
-        if(guard.mutex && pthread_mutex_unlock(&world->mutex)) abort();
+        if(guard.mutex) beam_mutex_unlock(&world->mutex);
         beam_engine_unlock(engine,guard.engine); return;
     }
     BeamEngineLock lock=beam_engine_lock(engine);
     int destroy=beam_world_unlink_locked(world);
-    if(guard.mutex && pthread_mutex_unlock(&world->mutex)) abort();
+    if(guard.mutex) beam_mutex_unlock(&world->mutex);
     if(destroy) beam_world_destroy_locked(world);
     int detached=!engine->control_borrow && beam_engine_is_detached(engine);
     beam_engine_unlock(engine,lock); beam_engine_unlock(engine,guard.engine);
@@ -79,23 +79,23 @@ static void world_sleep_until(BeamWorld *world,WorldGuard guard,int (*done)(cons
                               const void *subject,uint64_t deadline_ns)
 {
     BeamEngine *engine=world->engine;
-    pthread_mutex_t *mutex=guard.mutex?&world->mutex:
+    BeamMutex *mutex=guard.mutex?&world->mutex:
         (engine->serial && guard.engine.locked && !engine->control_borrow)?&engine->mutex:NULL;
     if(!mutex) return;
     while(!done(subject)) {
         ++world->host_sleepers; world->control_borrow=guard.borrow;
         int status=beam_cond_wait_until(&world->settled,mutex,deadline_ns);
         world->control_borrow=1; --world->host_sleepers;
-        if(status==ETIMEDOUT) return;
+        if(status==BEAM_TIMED_OUT) return;
     }
 }
 static void settle(BeamWorld *world)
-{ if(world->host_sleepers && pthread_cond_broadcast(&world->settled)) abort(); }
+{ if(world->host_sleepers) beam_cond_broadcast(&world->settled); }
 int beam_world_host_borrowed(const BeamWorld *world)
 { return world->control_borrow || world->engine->control_borrow; }
 /* --- Inboxes: how other worlds reach this one (see world_internal.h). */
-static void inbox_lock(BeamWorldInbox *inbox) { if(pthread_mutex_lock(&inbox->mutex)) abort(); }
-static void inbox_unlock(BeamWorldInbox *inbox) { if(pthread_mutex_unlock(&inbox->mutex)) abort(); }
+static void inbox_lock(BeamWorldInbox *inbox) { beam_mutex_lock(&inbox->mutex); }
+static void inbox_unlock(BeamWorldInbox *inbox) { beam_mutex_unlock(&inbox->mutex); }
 /* Inbox mutex held, or the inbox has no other user. */
 static void free_messages_locked(BeamWorldInbox *inbox,BeamInboxMessage *message)
 {
@@ -121,7 +121,7 @@ static BeamWorldInbox *inbox_create(BeamEngine *engine,BeamWorld *world)
     if(beam_alloc_scope_init(engine->domain,&inbox->messages,SIZE_MAX)!=BEAM_ALLOC_OK) {
         beam_release(engine->domain,inbox); beam_engine_unlock(engine,lock); return NULL;
     }
-    if(pthread_mutex_init(&inbox->mutex,NULL)) {
+    if(beam_mutex_init(&inbox->mutex)) {
         if(beam_alloc_domain_destroy(&inbox->messages)!=BEAM_ALLOC_OK) abort();
         beam_release(engine->domain,inbox); beam_engine_unlock(engine,lock); return NULL;
     }
@@ -136,7 +136,7 @@ static void inbox_release_locked(BeamEngine *engine,BeamWorldInbox *inbox)
     free_messages_locked(inbox,inbox->head); inbox->head=inbox->tail=NULL;
     if(beam_alloc_domain_destroy(&inbox->messages)!=BEAM_ALLOC_OK) abort();
     while(inbox->exports) { BeamWorldExport *next=inbox->exports->next; beam_release(engine->domain,inbox->exports); inbox->exports=next; }
-    if(pthread_mutex_destroy(&inbox->mutex)) abort();
+    beam_mutex_destroy(&inbox->mutex);
     beam_release(engine->domain,inbox);
 }
 /* Stopping refuses new messages and drops queued ones; senders now see an
@@ -227,13 +227,13 @@ void beam_world_inbox_post(BeamWorldInbox *inbox,Eterm exposed,const unsigned ch
     if(inbox->tail) inbox->tail->next=message; else inbox->head=message;
     inbox->tail=message; inbox->bytes+=size;
     BeamEngine *engine=target->engine;
-    int held=engine->serial || !pthread_mutex_trylock(&target->mutex);
+    int held=engine->serial || beam_mutex_trylock(&target->mutex);
     if(!held) { beam_world_schedule(target); inbox_unlock(inbox); return; }
     BeamInboxMessage *messages=take_messages(inbox);
     inbox_unlock(inbox);
     deliver_all(target,messages);
     beam_world_schedule(target); /* its receiver is runnable now */
-    if(!engine->serial && pthread_mutex_unlock(&target->mutex)) abort();
+    if(!engine->serial) beam_mutex_unlock(&target->mutex);
 }
 /* Drops a reference under the world lock. The last one marks the world dead;
  * world_leave unlinks and frees it once the lock is released. Only host
@@ -260,8 +260,8 @@ void beam_world_destroy_locked(BeamWorld *world)
     }
     if(world->inbox) inbox_release_locked(engine,world->inbox); /* closing lets go of it first */
     if(beam_alloc_domain_destroy(&world->domain)!=BEAM_ALLOC_OK) abort();
-    if(pthread_cond_destroy(&world->settled)) abort();
-    if(pthread_mutex_destroy(&world->mutex)) abort();
+    beam_cond_destroy(&world->settled);
+    beam_mutex_destroy(&world->mutex);
     beam_release(engine->domain,world);
 }
 static BeamWorldStatus memory_status(BeamWorld *world,BeamWorldStatus status)
@@ -311,9 +311,9 @@ BeamWorldStatus beam_world_create_with_overrides(BeamEngine *engine,const BeamRe
         return BEAM_WORLD_RESOURCE_LIMIT;
     }
     beam_engine_unlock(engine,lock);
-    int mutex_ready=!pthread_mutex_init(&world->mutex,NULL);
-    if(mutex_ready && beam_cond_init_monotonic(&world->settled)) {
-        if(pthread_mutex_destroy(&world->mutex)) abort();
+    int mutex_ready=!beam_mutex_init(&world->mutex);
+    if(mutex_ready && beam_cond_init(&world->settled)) {
+        beam_mutex_destroy(&world->mutex);
         mutex_ready=0;
     }
     if(!mutex_ready) {
@@ -334,8 +334,8 @@ BeamWorldStatus beam_world_create_with_overrides(BeamEngine *engine,const BeamRe
         beam_engine_unreserve_world_locked(engine);
         if(world->inbox) inbox_release_locked(engine,world->inbox);
         if(beam_alloc_domain_destroy(&world->domain)!=BEAM_ALLOC_OK) abort();
-        if(pthread_cond_destroy(&world->settled)) abort();
-        if(pthread_mutex_destroy(&world->mutex)) abort();
+        beam_cond_destroy(&world->settled);
+        beam_mutex_destroy(&world->mutex);
         beam_release(engine->domain,world); beam_engine_unlock(engine,lock); beam_engine_unlock(engine,serial);
         return result;
     }
