@@ -478,19 +478,23 @@ static void unpark_locked(BeamEngine *engine,BeamWorker *worker)
         while(*link!=worker) link=&(*link)->idle_next;
         *link=worker->idle_next;
     }
-    worker->idle_next=NULL; worker->parked=0;
+    worker->idle_next=NULL; __atomic_store_n(&worker->parked,0,__ATOMIC_SEQ_CST);
     __atomic_sub_fetch(&engine->idle_count,1,__ATOMIC_SEQ_CST);
 }
-/* Wakes one parked worker, `home` if it is parked, unless a worker is already
- * looking for work: that one finds it. The woken worker counts as spinning
- * until it finds work, so a burst wakes workers one at a time, as Go's wakep. */
+/* Wakes a parked worker for work it can't otherwise see, unless a worker is
+ * already looking for work: that one finds it. The woken worker counts as
+ * spinning until it finds work, so a burst wakes workers one at a time, as
+ * Go's wakep. With `home`, the work sits on that worker's own queue: wake it
+ * if it is parked, and nobody if it isn't, since it takes the work as soon as
+ * its current world yields, as OTP wakes only a run queue's own scheduler. */
 static void wake_worker(BeamEngine *engine,BeamWorker *home)
 {
     full_fence();
     if(!__atomic_load_n(&engine->idle_count,__ATOMIC_SEQ_CST) || __atomic_load_n(&engine->spinning,__ATOMIC_SEQ_CST))
         return;
+    if(home && !__atomic_load_n(&home->parked,__ATOMIC_SEQ_CST)) return;
     idle_lock(engine);
-    BeamWorker *worker=home && home->parked?home:engine->idle?engine->idle:engine->timekeeper;
+    BeamWorker *worker=home?(home->parked?home:NULL):engine->idle?engine->idle:engine->timekeeper;
     if(worker) {
         unpark_locked(engine,worker);
         worker->woken=1; __atomic_add_fetch(&engine->spinning,1,__ATOMIC_SEQ_CST);
@@ -570,8 +574,9 @@ static void push_ready(BeamEngine *engine,BeamWorld *world)
         unsigned workers=started_workers(engine);
         home=&engine->workers[workers?__atomic_fetch_add(&engine->next_home,1,__ATOMIC_RELAXED)%workers:0];
     }
-    fifo_push(home,world);
-    wake_worker(engine,home);
+    /* Others already wait there: anyone may take some. */
+    if(fifo_push(home,world)) wake_worker(engine,NULL);
+    else wake_worker(engine,home);
 }
 static void heap_remove(BeamWorker *,BeamWorld *);
 /* A world waiting on a deadline (under its heap owner's queue lock) or on
@@ -975,10 +980,14 @@ static int raw_deadline(const BeamEngine *engine,uint64_t *out)
     return found;
 }
 /* Finding work outside the run queues: due deadlines in any worker's heap,
- * then, under the Engine mutex, virtual time and raw component tasks. */
+ * then, under the Engine mutex, virtual time and raw component tasks. That
+ * mutex is a serial Engine's world lock, which a host holds between calls, so
+ * an Engine with neither never takes it here. */
 static int idle_work(BeamEngine *engine,BeamWorker *self)
 {
     if(frozen(engine) || release_all_due(engine,self)) return 1;
+    if(!__atomic_load_n(&engine->virtual_count,__ATOMIC_SEQ_CST) && !__atomic_load_n(&engine->raw_tasks,__ATOMIC_SEQ_CST))
+        return 0;
     BeamEngineLock lock=beam_engine_lock(engine);
     int found=frozen(engine) || release_virtual(engine,self);
     if(!found && step_raw(engine)) {
@@ -1034,9 +1043,11 @@ static int spin(BeamEngine *engine,BeamWorker *self,unsigned hint)
 static void park(BeamEngine *engine,BeamWorker *self,unsigned hint)
 {
     uint64_t until=earliest_deadline(engine),raw=0;
-    BeamEngineLock lock=beam_engine_lock(engine);
-    if(raw_deadline(engine,&raw) && raw<until) until=raw;
-    beam_engine_unlock(engine,lock);
+    if(__atomic_load_n(&engine->raw_tasks,__ATOMIC_SEQ_CST)) {
+        BeamEngineLock lock=beam_engine_lock(engine);
+        if(raw_deadline(engine,&raw) && raw<until) until=raw;
+        beam_engine_unlock(engine,lock);
+    }
     if(until<UINT64_MAX-TIMER_SLACK_NS) until+=TIMER_SLACK_NS;
     idle_lock(engine);
     int sleep=!self->kicked && !stopping(engine);
@@ -1045,7 +1056,7 @@ static void park(BeamEngine *engine,BeamWorker *self,unsigned hint)
     on_queue=keeper && self->timer_queue>=0;
 #endif
     if(sleep) {
-        self->parked=1; self->in_kevent=on_queue;
+        __atomic_store_n(&self->parked,1,__ATOMIC_SEQ_CST); self->in_kevent=on_queue;
         if(keeper) { engine->timekeeper=self; __atomic_store_n(&engine->timekeeper_until,until,__ATOMIC_SEQ_CST); }
         else { self->idle_next=engine->idle; engine->idle=self; }
         __atomic_add_fetch(&engine->idle_count,1,__ATOMIC_SEQ_CST);
@@ -1183,6 +1194,7 @@ static BeamEngineStatus create_locked(BeamEngine *engine,const BeamCodeEntry *en
         beam_world_schedule(task->world);
     } else {
         task->next=engine->tasks; engine->tasks=task;
+        __atomic_add_fetch(&engine->raw_tasks,1,__ATOMIC_SEQ_CST);
         hint_work(engine); wake_worker(engine,NULL);
     }
     *out=task; return BEAM_ENGINE_OK;
@@ -1341,6 +1353,7 @@ void beam_task_release_locked(BeamTask *task)
     if(!*link) abort();
     *link=task->next;
     if(*cursor==task) *cursor=task->next?task->next:*tasks;
+    if(!task->world) __atomic_sub_fetch(&engine->raw_tasks,1,__ATOMIC_SEQ_CST);
     if(task->process) beam_process_destroy(task->process);
     beam_release(task->domain,task);
 }

@@ -108,6 +108,7 @@ struct BeamEngine {
     size_t freezes;  /* atomic, changed under this mutex: workers take no new world */
     BeamEngineLock freeze; /* the host's hold during beam_engine_enter */
     BeamTask *tasks, *cursor; /* raw component tasks that belong to no world */
+    size_t raw_tasks; /* atomic: how many, so an idle worker skips this mutex without any */
     BeamWorld *worlds;
     size_t timed_reserved; /* worlds each worker's deadline heap has room for */
     /* Auto-advance virtual worlds waiting for the Engine to go idle, FIFO.
