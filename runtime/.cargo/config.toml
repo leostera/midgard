@@ -1,0 +1,4 @@
+# Where libbeam-sys finds libbeam's //libbeam:dist directory. scripts/libbeam.sh
+# builds it there; set LIBBEAM_DIST to use another one.
+[env]
+LIBBEAM_DIST = { value = ".libbeam/dist", relative = true, force = false }
