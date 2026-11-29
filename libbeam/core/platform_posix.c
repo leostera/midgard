@@ -156,7 +156,14 @@ static int clock_ns(clockid_t clock,uint64_t *out)
 uint64_t beam_monotonic_ns(void)
 {
     uint64_t now;
+#if defined(__APPLE__)
+    /* Darwin's CLOCK_MONOTONIC ticks in microseconds, so two reads a GC
+     * apart can be equal. OTP reads CLOCK_UPTIME_RAW there, which ticks with
+     * the hardware counter (42 ns on Apple silicon). */
+    return clock_ns(CLOCK_UPTIME_RAW,&now)?now:UINT64_MAX;
+#else
     return clock_ns(CLOCK_MONOTONIC,&now)?now:UINT64_MAX;
+#endif
 }
 int beam_realtime_ns(uint64_t *out) { return clock_ns(CLOCK_REALTIME,out); }
 uint64_t beam_deadline_after(uint64_t timeout_ns)
