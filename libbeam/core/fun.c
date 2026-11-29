@@ -427,12 +427,17 @@ BeamAllocStatus beam_fun_prepare_instruction(BeamProcess *p,const BeamInstr *pc,
      * fun references. Module PCs were already established by pc_valid_work. */
     if(!module || !contains_code(module,(Uint)pc)) return BEAM_ALLOC_OK;
     size_t index=(size_t)(pc-module->words);
-    for(const BeamLiteralFunUse *use=module->literal_fun_uses;use;use=use->next) {
+    /* Uses are in pc order: find the first at this instruction, if any. */
+    const BeamLiteralFunUse *uses=module->literal_fun_uses; size_t low=0,high=module->literal_fun_use_count;
+    while(low<high) {
         if(!beam_work_domain_charge(module->space->domain,1)) return BEAM_ALLOC_WORK_LIMIT;
         ++*cost;
-        if(use->pc!=index) continue;
-        BeamAllocStatus status=use->entry ? beam_fun_retain(p,use->entry) :
-            beam_fun_retain_export(space,&p->fun_leases,use->external,cost);
+        size_t middle=low+(high-low)/2;
+        if(uses[middle].pc<index) low=middle+1; else high=middle;
+    }
+    for(;low<module->literal_fun_use_count && uses[low].pc==index;++low) {
+        BeamAllocStatus status=uses[low].entry ? beam_fun_retain(p,uses[low].entry) :
+            beam_fun_retain_export(space,&p->fun_leases,uses[low].external,cost);
         if(status!=BEAM_ALLOC_OK) return status;
     }
     return BEAM_ALLOC_OK;

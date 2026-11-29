@@ -501,7 +501,7 @@ static BeamCodeStatus load_code(BeamCodeSpace *space,const void *bytes,size_t si
     for(i=0;i<module->dependency_count;++i) if(module->dependencies[i]) ++module->dependencies[i]->importers;
     for(i=0;i<module->export_count;++i) { module->exports[i].next=space->exports; space->exports=&module->exports[i]; }
     module->next=space->modules; space->modules=module; module->published=1;
-    if(module->literal_fun_uses) space->has_fun_literals=1;
+    if(module->literal_fun_use_count) space->has_fun_literals=1;
     space->loading=0; *out=module;
     if(error) *error=(BeamBeamError){BEAM_BEAM_OK,0,"published native BEAM words"};
     return BEAM_CODE_OK;
@@ -744,7 +744,7 @@ BeamCodeStatus beam_code_load_batch_with_policy(BeamCodeSpace *space,const BeamC
             modules[i]->exports[j].next=space->exports; space->exports=&modules[i]->exports[j];
         }
         modules[i]->next=space->modules; space->modules=modules[i]; modules[i]->published=1;
-        if(modules[i]->literal_fun_uses) space->has_fun_literals=1;
+        if(modules[i]->literal_fun_use_count) space->has_fun_literals=1;
     }
     result=BEAM_CODE_OK;
     if(error) *error=(BeamBeamError){BEAM_BEAM_OK,0,"published eager BEAM module batch"};

@@ -8,6 +8,7 @@
 #include "code_internal.h"
 #include "binary_error.h"
 #include "fun.h"
+#include "flatmap.h"
 #define VERIFY(x) do { if(!(x)) return BEAM_CODE_FORMAT; } while(0)
 #define ALLOC(x) do { if(!(x)) return st->program->error.status==BEAM_BEAM_LIMIT?BEAM_CODE_LIMIT:BEAM_CODE_NO_MEMORY; } while(0)
 static int need(LoaderState *st,size_t n)
@@ -291,6 +292,72 @@ BeamCodeStatus beam_emit(LoaderState *st,BeamOp *op)
     }
     return BEAM_CODE_OK;
 }
+/* The walk over one module's literals reuses one stack. */
+typedef struct { Eterm local[64],*items; size_t capacity; BeamAllocDomain *domain; } LiteralStack;
+typedef struct FoundFun { BeamLiteralFunUse use; struct FoundFun *next; } FoundFun;
+/* Every fun in a literal, at any depth. Consolidated protocols (Elixir 1.21)
+ * keep their implementations as funs inside a literal map and call the one
+ * they look up, so the instruction that reads the map retains them all
+ * (beam_fun_prepare_instruction); its fun operands alone are not enough. */
+static BeamCodeStatus find_literal_funs(LoaderState *st,LiteralStack *stack,size_t pc,Eterm literal,
+                                        FoundFun **found,size_t *count)
+{
+    size_t pending=1; stack->items[0]=literal;
+    while(pending) {
+        Eterm value=stack->items[--pending]; const Eterm *children=NULL; size_t n=0;
+        if(is_list(value)) { children=list_val(value); n=2; }
+        else if(is_boxed(value)) {
+            const Eterm *pointer=boxed_val(value);
+            if(is_arity_value(*pointer)) { children=pointer+1; n=arityval(*pointer); }
+            else if((*pointer&_HEADER_SUBTAG_MASK)==MAP_SUBTAG) {
+                (void)beam_map_object_words(pointer);
+                children=pointer+beam_map_object_child_offset(pointer);
+                n=beam_map_object_child_count(pointer);
+            } else if((*pointer&_TAG_HEADER_MASK)==FUN_SUBTAG) {
+                const BeamFun *fun=beam_fun(value);
+                VERIFY(pc<st->ci && !beam_fun_free(fun));
+                FoundFun *entry=beam_palloc(st->program,1,sizeof(*entry)); ALLOC(entry);
+                if(beam_fun_is_external(fun)) {
+                    VERIFY(fun->entry.exp);
+                    entry->use=(BeamLiteralFunUse){pc,NULL,fun->entry.exp};
+                } else {
+                    VERIFY(fun->entry.fun->owner==st->module_code);
+                    entry->use=(BeamLiteralFunUse){pc,fun->entry.fun,NULL};
+                }
+                entry->next=*found; *found=entry; ++*count;
+            }
+        }
+        if(n>stack->capacity-pending) {
+            size_t next=stack->capacity; void *memory;
+            while(next-pending<n) {
+                if(next>SIZE_MAX/2/sizeof(Eterm)) return BEAM_CODE_NO_MEMORY;
+                next*=2;
+            }
+            if(beam_alloc_domain_allocate(stack->domain,next*sizeof(Eterm),&memory)!=BEAM_ALLOC_OK) return BEAM_CODE_NO_MEMORY;
+            memcpy(memory,stack->items,pending*sizeof(Eterm));
+            if(stack->items!=stack->local) beam_release(stack->domain,stack->items);
+            stack->items=memory; stack->capacity=next;
+        }
+        memcpy(stack->items+pending,children,n*sizeof(Eterm)); pending+=n;
+    }
+    return BEAM_CODE_OK;
+}
+/* Keeps the module's literal funs in pc order for beam_fun_prepare_instruction
+ * to search. Insertion sort: stable, so retention order is the same on every
+ * platform, and linear on the descending patch list's usual output. */
+static BeamCodeStatus keep_literal_funs(LoaderState *st,const FoundFun *found,size_t count)
+{
+    if(!count) return BEAM_CODE_OK;
+    BeamLiteralFunUse *uses=beam_palloc(st->program,count,sizeof(*uses)); ALLOC(uses);
+    size_t i=0;
+    for(;found;found=found->next) {
+        BeamLiteralFunUse use=found->use; size_t j=i++;
+        for(;j && uses[j-1].pc>use.pc;--j) uses[j]=uses[j-1];
+        uses[j]=use;
+    }
+    st->module_code->literal_fun_uses=uses; st->module_code->literal_fun_use_count=count;
+    return BEAM_CODE_OK;
+}
 BeamCodeStatus beam_finish_emit(LoaderState *st)
 {
     size_t i,j,functions=beam_beam_image_info(st->program->image)->function_count;
@@ -312,23 +379,20 @@ BeamCodeStatus beam_finish_emit(LoaderState *st)
             }
         }
     }
-    for(p=st->literal_patches;p;p=p->next) {
-        Eterm term;
-        VERIFY(p->pos<st->ci && beam_beam_program_literal(st->program,st->space->atoms,(Sint)st->codev[p->pos],&term)==BEAM_BEAM_OK);
-        st->codev[p->pos]=term;
-        const BeamFun *fun=beam_fun(term);
-        if(fun) {
-            VERIFY(p->pc<st->ci && !beam_fun_free(fun));
-            BeamLiteralFunUse *use=beam_palloc(st->program,1,sizeof(*use)); ALLOC(use);
-            if(beam_fun_is_external(fun)) {
-                VERIFY(fun->entry.exp);
-                *use=(BeamLiteralFunUse){p->pc,NULL,fun->entry.exp,st->module_code->literal_fun_uses};
-            } else {
-                VERIFY(fun->entry.fun->owner==st->module_code);
-                *use=(BeamLiteralFunUse){p->pc,fun->entry.fun,NULL,st->module_code->literal_fun_uses};
+    {
+        LiteralStack stack; stack.items=stack.local; stack.capacity=64; stack.domain=st->space->domain;
+        FoundFun *found=NULL; size_t count=0; BeamCodeStatus walked=BEAM_CODE_OK;
+        for(p=st->literal_patches;p && walked==BEAM_CODE_OK;p=p->next) {
+            Eterm term;
+            if(!(p->pos<st->ci && beam_beam_program_literal(st->program,st->space->atoms,(Sint)st->codev[p->pos],&term)==BEAM_BEAM_OK)) {
+                walked=BEAM_CODE_FORMAT; break;
             }
-            st->module_code->literal_fun_uses=use;
+            st->codev[p->pos]=term;
+            walked=find_literal_funs(st,&stack,p->pc,term,&found,&count);
         }
+        if(stack.items!=stack.local) beam_release(stack.domain,stack.items);
+        if(walked==BEAM_CODE_OK) walked=keep_literal_funs(st,found,count);
+        if(walked!=BEAM_CODE_OK) return walked;
     }
     VERIFY(beam_beam_image_chunk(st->program->image,BEAM_BEAM_ID('S','t','r','T'),&strings)==BEAM_BEAM_OK);
     for(sp=st->string_patches;sp;sp=sp->next) {

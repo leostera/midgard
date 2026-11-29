@@ -55,11 +55,11 @@ typedef struct { Eterm module, function; Uint arity; } BeamFile_ImportEntry;
 typedef struct { size_t pos; Sint offset; unsigned packed; } LabelPatch;
 typedef struct { size_t value, count, capacity; int looprec_targeted; LabelPatch *patches; } Label;
 typedef struct BeamPatch { size_t pos,pc; struct BeamPatch *next; } BeamPatch;
+/* A fun in a literal that the instruction at pc reads, at any depth. */
 typedef struct BeamLiteralFunUse {
     size_t pc;
     const struct BeamFunEntry *entry;
     const Export *external;
-    struct BeamLiteralFunUse *next;
 } BeamLiteralFunUse;
 typedef struct BeamStringPatch { size_t pos,bytes; struct BeamStringPatch *next; } BeamStringPatch;
 typedef struct BeamPidTable BeamPidTable;
@@ -114,7 +114,8 @@ struct BeamCodeModule {
     unsigned char md5[16];
     struct BeamFunEntry *funs;
     size_t fun_count;
-    BeamLiteralFunUse *literal_fun_uses;
+    const BeamLiteralFunUse *literal_fun_uses; /* In pc order. */
+    size_t literal_fun_use_count;
     Eterm attributes, compile;
     int published;
     BeamModuleActivation activation;

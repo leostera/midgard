@@ -7672,6 +7672,34 @@ cc_test(
 )
 
 cc_test(
+    name = "api_literal_funs_test",
+    size = "medium",
+    timeout = "moderate",
+    srcs = ["tests/api_literal_funs_test.cpp"],
+    args = ["$(rootpath :literal_dispatch_fixture)", "$(rootpath :literal_dispatch_impl_fixture)"],
+    data = [":literal_dispatch_fixture", ":literal_dispatch_impl_fixture"],
+    copts = CXX17,
+    deps = [":libbeam"],
+    linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
+)
+
+genrule(
+  name = "literal_dispatch_fixture",
+  srcs = ["tests/fixtures/literal_dispatch.erl"],
+  tools = ["@libbeam_host//:otp", "@libbeam_host//:otp/bin/erlc"],
+  outs = ["fixtures/literal_dispatch_fixture/literal_dispatch.beam"],
+  cmd = "ERL_FLAGS='+S 1:1 +SDcpu 1:1 +SDio 1 +A 0' $(location @libbeam_host//:otp/bin/erlc) +deterministic  -o $(@D) $(location tests/fixtures/literal_dispatch.erl)",
+)
+
+genrule(
+  name = "literal_dispatch_impl_fixture",
+  srcs = ["tests/fixtures/literal_dispatch_impl.erl"],
+  tools = ["@libbeam_host//:otp", "@libbeam_host//:otp/bin/erlc"],
+  outs = ["fixtures/literal_dispatch_impl_fixture/literal_dispatch_impl.beam"],
+  cmd = "ERL_FLAGS='+S 1:1 +SDcpu 1:1 +SDio 1 +A 0' $(location @libbeam_host//:otp/bin/erlc) +deterministic  -o $(@D) $(location tests/fixtures/literal_dispatch_impl.erl)",
+)
+
+cc_test(
   name = "list_integer_reference",
   size = "small",
   args = ["$(rootpath @libbeam_host//:otp/bin/erl)", "list_integer_reference", "run", "-", "$(rootpath :list_integer_slice_fixture)", "$(rootpath :list_integer_reference_fixture)"],
