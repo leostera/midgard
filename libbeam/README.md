@@ -127,7 +127,7 @@ embedding surface, not a security boundary for untrusted workloads.
 
 ## Embedding from C, Rust or anything else
 
-[`libbeam.h`](libbeam/include/libbeam/libbeam.h) is a C API with the C++ API's
+[`libbeam.h`](include/libbeam/libbeam.h) is a C API with the C++ API's
 semantics: opaque handles, and functions that return an owned error or `NULL`. A host
 with its own event loop passes a `settled` callback when it creates the Engine. A worker
 calls it, outside libbeam's locks, after calls settle, and the host polls its pending
@@ -147,14 +147,14 @@ Rust runtime links it this way. The design is in [RFD0004](docs/rfds/RFD0004-c-a
 
 ## Layout
 
-- [`beam/`](beam/): tracked OTP source/reference plus the prior subtractive experiment.
+- [`beam/`](../beam/): tracked OTP source/reference plus the prior subtractive experiment.
   This is modified source, not a pristine upstream checkout or a submodule.
-- [`libbeam/`](libbeam/): the new additive C core under `core/`, C++ embedding
+- [`libbeam/`](./): the new additive C core under `core/`, C++ embedding
   interface, unchanged acceptance examples and native Bazel tests.
 
-The experimental API is in [`engine.hpp`](libbeam/include/libbeam/engine.hpp), and its
-C twin in [`libbeam.h`](libbeam/include/libbeam/libbeam.h).
-Executable contracts and real compiler fixtures live in [`libbeam/tests/`](libbeam/tests/).
+The experimental API is in [`engine.hpp`](include/libbeam/engine.hpp), and its
+C twin in [`libbeam.h`](include/libbeam/libbeam.h).
+Executable contracts and real compiler fixtures live in [`libbeam/tests/`](tests/).
 Historical full-ERTS/Realm tooling is retired, not an alternate runtime backend.
 
 ## Build and test
@@ -196,8 +196,8 @@ not in a full OTP node lifecycle. This repository retains its own earlier snapsh
 history, without importing upstream Git history or maintaining a separate patch series.
 
 OTP licenses, attribution and bundled third-party notices remain under
-[`beam/LICENSE.txt`](beam/LICENSE.txt), [`beam/LICENSES/`](beam/LICENSES/) and the
-individual source files. See [`beam/README.md`](beam/README.md) for upstream project
+[`beam/LICENSE.txt`](../beam/LICENSE.txt), [`beam/LICENSES/`](../beam/LICENSES/) and the
+individual source files. See [`beam/README.md`](../beam/README.md) for upstream project
 information.
 
 Upstream-shipped bootstrap/preloaded BEAM files and intentional binary fixtures

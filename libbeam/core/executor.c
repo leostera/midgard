@@ -2,7 +2,7 @@
  * Copyright 2026 Leandro Ostera <leandro@ostera.io>
  * Joinable Engine workers driving the existing generated BEAM interpreter.
  * Each world runs on one worker at a time, under its lock; different worlds
- * run in parallel. See docs/rfds/RFD0001-multithreaded-engine.md.
+ * run in parallel. See libbeam/docs/rfds/RFD0001-multithreaded-engine.md.
  * No independent VM, tenant TLS, ambient native callbacks or process startup.
  */
 #include "executor.h"
