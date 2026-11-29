@@ -32,7 +32,7 @@ libbeam and midgard are one product in two repositories, and the split costs som
 
 ## Non-goals
 
-- Publishing to crates.io or Hex. That is a separate decision; distribution and tooling are RFD0009.
+- Publishing to crates.io or Hex. That is a separate decision; distribution and tooling are RFD0010.
 - Changing libbeam's design, API or test suite.
 - Moving the hosted platform off its current runtime image.
 - One build system for everything. libbeam keeps Bazel, the runtime Cargo, the Elixir apps Mix.
@@ -163,7 +163,7 @@ Every engine change keeps costing two merges and a hand-run test matrix, and rel
 
 - **Wasmtime and Cranelift.** Cranelift moved into the Wasmtime repository and its crates are still published from there: the engine and its main user share CI and releases.
 - **workerd and V8.** workerd keeps V8 outside and pulls it in with Bazel, because V8 is Google's and moves on its own schedule. libbeam is ours.
-- **rusty_v8.** Its crate downloads a prebuilt V8 static library for its version from GitHub releases, which is how a `libbeam-sys` crate can avoid building libbeam with Bazel (RFD0009).
+- **rusty_v8.** Its crate downloads a prebuilt V8 static library for its version from GitHub releases, because V8 is too large to build from a crate. libbeam isn't, so RFD0009 builds it with Cargo instead.
 
 ## Unresolved questions
 
@@ -178,7 +178,7 @@ Every engine change keeps costing two merges and a hand-run test matrix, and rel
 
 ### Out of scope
 
-- Distribution and tooling: crates, Hex packages and the Mix tasks that download the binary (RFD0009).
+- Distribution and tooling: crates, Hex packages and the Mix tasks that download the binary (RFD0010).
 - Moving the hosted platform to the binary.
 
 ## Future possibilities
