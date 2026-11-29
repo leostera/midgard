@@ -89,8 +89,14 @@ static void world_sleep_until(BeamWorld *world,WorldGuard guard,int (*done)(cons
         if(status==BEAM_TIMED_OUT) return;
     }
 }
+/* A worker announces what it settled once it lets go of the lock (RFD0004).
+ * What settles inside host control, such as a cancel that finishes a call or
+ * a stop that reclaims at once, isn't announced: the host polls after it. */
 static void settle(BeamWorld *world)
-{ if(world->host_sleepers) beam_cond_broadcast(&world->settled); }
+{
+    if(world->host_sleepers) beam_cond_broadcast(&world->settled);
+    if(!beam_world_host_borrowed(world)) beam_engine_mark_settled(world->engine);
+}
 int beam_world_host_borrowed(const BeamWorld *world)
 { return world->control_borrow || world->engine->control_borrow; }
 /* --- Inboxes: how other worlds reach this one (see world_internal.h). */

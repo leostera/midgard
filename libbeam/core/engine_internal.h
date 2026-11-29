@@ -107,7 +107,20 @@ struct BeamEngine {
      * `virtual_count` (atomic) counts its entries. */
     BeamWorld *virtual_head, *virtual_tail;
     size_t virtual_count;
+    /* RFD0004: the host's settled callback, fixed at creation, and an atomic
+     * flag. A worker sets it under the lock that publishes a settled call or
+     * reclamation, and clears it, calling the callback, once it lets go of
+     * that lock. Whichever worker clears it calls the callback. */
+    void (*settled)(void *);
+    void *settled_context;
+    int settled_pending;
 };
+/* On a worker, under the lock that published it: a call settled or a world
+ * was reclaimed. */
+void beam_engine_mark_settled(BeamEngine *);
+/* On a worker holding no libbeam lock: call the host's settled callback if
+ * anything has settled since it last ran. */
+void beam_engine_notify_settled(BeamEngine *);
 /* Engine mutex held. Reserve or return one world's place in the deadline heap. */
 int beam_engine_reserve_world_locked(BeamEngine *);
 void beam_engine_unreserve_world_locked(BeamEngine *);

@@ -26,7 +26,19 @@ BeamEngineStatus beam_engine_create(const BeamSystemAllocator *,BeamEngine **);
  * worker, Isolates run in parallel and a custom allocator is called from
  * several threads at once, so it must be thread-safe. One worker runs one
  * thing at a time, as earlier versions did. */
-typedef struct { unsigned worker_threads; } BeamEngineOptions;
+/* settled, when set, is called with settled_context after one or more calls
+ * settle or an Isolate's reclamation completes on a worker. It runs on that
+ * worker, outside every libbeam lock. Calls may be coalesced or spurious, and
+ * none is lost: the host polls what it waits on after each one. What settles
+ * inside host control (a cancel that finishes a call, a stop that reclaims at
+ * once) isn't announced; the host polls after it. The callback must not call
+ * libbeam or block, only wake the host. It and its context stay valid until
+ * shutdown succeeds (RFD0004). */
+typedef struct {
+    unsigned worker_threads;
+    void (*settled)(void *context);
+    void *settled_context;
+} BeamEngineOptions;
 BeamEngineStatus beam_engine_create_with_options(const BeamSystemAllocator *,const BeamResourceLimits *,
                                              const BeamEngineOptions *,BeamEngine **);
 /* Busy refusal is nonmutating. Success releases execution resources; a finite

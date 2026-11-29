@@ -889,6 +889,7 @@ static void run(BeamEngine *engine,BeamWorker *self,BeamWorld *world)
     WorldState state=sched_load(world)&BEAM_SCHED_UNLINKED?WORLD_IDLE:run_world(engine,world,&wake_at);
     if(engine->serial) beam_engine_unlock(engine,held);
     else beam_mutex_unlock(&world->mutex);
+    beam_engine_notify_settled(engine); /* RFD0004: after the world lock, never under it */
     give_back(engine,self,world,state,wake_at);
 }
 /* Shutdown, after every worker has stopped: worlds unlinked while queued that

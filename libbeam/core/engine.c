@@ -303,6 +303,7 @@ BeamEngineStatus beam_engine_create_with_options(const BeamSystemAllocator *allo
     if(!beam_resource_limits_valid(selected)) return BEAM_ENGINE_INVALID;
     if(options && options->worker_threads>256) return BEAM_ENGINE_INVALID;
     unsigned workers=options && options->worker_threads?options->worker_threads:default_workers(allocator);
+    if(options && !options->settled && options->settled_context) return BEAM_ENGINE_INVALID;
     status=beam_alloc_domain_create(allocator,&domain);
     if(status!=BEAM_ALLOC_OK) return status==BEAM_ALLOC_INVALID?BEAM_ENGINE_INVALID:BEAM_ENGINE_NO_MEMORY;
     if(beam_alloc_domain_allocate(domain,sizeof(*engine),&memory)!=BEAM_ALLOC_OK) {
@@ -310,6 +311,7 @@ BeamEngineStatus beam_engine_create_with_options(const BeamSystemAllocator *allo
         return BEAM_ENGINE_NO_MEMORY;
     }
     engine=memory; memset(engine,0,sizeof(*engine)); engine->domain=domain; engine->limits=selected;
+    if(options) { engine->settled=options->settled; engine->settled_context=options->settled_context; }
     engine->empty_tuple[0]=_make_header(0,_TAG_HEADER_ARITYVAL);
     engine->empty_tuple[1]=THE_NON_VALUE;
     if(beam_numeric_locale_init(&engine->numeric_locale)) { beam_release(domain,engine); if(beam_alloc_domain_destroy(domain)!=BEAM_ALLOC_OK) abort(); return BEAM_ENGINE_NO_MEMORY; }
@@ -328,6 +330,17 @@ BeamEngineStatus beam_engine_create_with_options(const BeamSystemAllocator *allo
         release_control(engine); return BEAM_ENGINE_NO_MEMORY;
     }
     engine->owner_live=1; *out=engine; return BEAM_ENGINE_OK;
+}
+void beam_engine_mark_settled(BeamEngine *engine)
+{
+    if(engine->settled) __atomic_store_n(&engine->settled_pending,1,__ATOMIC_RELEASE);
+}
+void beam_engine_notify_settled(BeamEngine *engine)
+{
+    /* Load first: the common case, nothing settled, writes nothing. */
+    if(engine->settled && __atomic_load_n(&engine->settled_pending,__ATOMIC_ACQUIRE) &&
+       __atomic_exchange_n(&engine->settled_pending,0,__ATOMIC_ACQ_REL))
+        engine->settled(engine->settled_context);
 }
 int beam_engine_is_open(const BeamEngine *engine)
 {

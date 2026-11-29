@@ -48,6 +48,16 @@ struct EngineOptions {
     // time; different Isolates run in parallel. Zero means one per online CPU.
     // One runs a single thing at a time, as earlier versions did.
     unsigned worker_threads = 0;
+    // Called with settled_context after one or more calls settle or an
+    // Isolate's reclamation completes on a worker, so a host can wake its own
+    // event loop instead of polling. It runs on that worker, outside every
+    // libbeam lock, and may be coalesced or spurious; after each call the host
+    // polls what it waits on (wait_until with a past deadline). What settles
+    // inside the host's own calls (a cancel that finishes a call, a stop that
+    // reclaims at once) isn't announced: poll after them. It must not call
+    // libbeam or block. Both stay valid until shutdown succeeds. See RFD0004.
+    void (*settled)(void* context) = nullptr;
+    void* settled_context = nullptr;
 };
 struct VirtualTimeOptions {
     // Unix epoch in milliseconds. Virtual monotonic time starts at zero.
@@ -185,9 +195,9 @@ private:
 };
 
 // All handles must be managed/destroyed on the Engine's host control thread;
-// management/wait methods reject another thread. No host
-// callbacks run under VM locks. Inputs (including MFA names) are copied on
-// admission. Guest calls run in ordinary isolate-owned Erlang processes.
+// management/wait methods reject another thread. No host callbacks run under
+// VM locks, EngineOptions::settled included. Inputs (including MFA names) are
+// copied on admission. Guest calls run in ordinary isolate-owned Erlang processes.
 // Target bounds: 64 KiB/call payload or result, 64 outstanding calls/isolate,
 // 1 MiB queued payload/isolate, with terminal-status capacity reserved separately.
 // These are NOT heap/CPU budgets. Accepted calls get one terminal completion.

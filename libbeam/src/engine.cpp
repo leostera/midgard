@@ -127,7 +127,9 @@ Result<Engine> Engine::create(ResourceLimits limits, EngineOptions options) {
         const BeamResourceLimits selected{limits.memory_limit_bytes, limits.invocation_work_limit};
         if (options.worker_threads > 256)
             return Error{ErrorCode::invalid_argument, "at most 256 worker threads"};
-        const BeamEngineOptions engine_options{options.worker_threads};
+        if (!options.settled && options.settled_context)
+            return Error{ErrorCode::invalid_argument, "settled_context needs a settled callback"};
+        const BeamEngineOptions engine_options{options.worker_threads, options.settled, options.settled_context};
         const auto status = beam_engine_create_with_options(nullptr, &selected, &engine_options, &impl->runtime);
         if (status == BEAM_ENGINE_NO_MEMORY)
             return Error{ErrorCode::limit, "out of memory"};
