@@ -19,11 +19,11 @@ the hardware differs.
 
 | OS | commit | runs | workers | report |
 |---|---|---|---|---|
-| Ubuntu 26.04.1, Linux 7.0, GCC | `fb20a259` | 2 × block | 1–32 | [linux/SUMMARY.md](linux/SUMMARY.md) |
-| Windows 10.0.26300, clang-cl | `d8bbda97` | 2 × block | 1–16 | [windows/SUMMARY.md](windows/SUMMARY.md) |
+| Ubuntu 26.04.1, Linux 7.0, GCC | `b755b875` | 2 × block | 1–32 | [linux/SUMMARY.md](linux/SUMMARY.md) |
+| Windows 10.0.26300, clang-cl | `ac3e1890` | 2 × block | 1–16 | [windows/SUMMARY.md](windows/SUMMARY.md) |
 
-`d8bbda97` only fixes how the bench saves its results on Windows
-(`std::filesystem::rename`); libbeam is the same as at `fb20a259`.
+`ac3e1890` only fixes how the bench saves its results on Windows
+(`std::filesystem::rename`); libbeam is the same as at `b755b875`.
 
 Reproduce:
 

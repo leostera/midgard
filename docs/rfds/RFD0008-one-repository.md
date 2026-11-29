@@ -60,7 +60,7 @@ cargo test                            # the runtime, against it
 cd apps/midgard && mix test           # an Elixir app
 ```
 
-History reads as if libbeam had always been here. `git show 712bc723` shows the libbeam fix, `git log libbeam/core/fun.c` and `git blame` reach back to libbeam's first commit, and `git log --first-parent` shows midgard's own line with the import as one merge. OTP isn't in it: Bazel fetches OTP at the commit `MODULE.bazel` pins.
+History reads as if libbeam had always been here. `git show ecf60e94` shows the libbeam fix, `git log libbeam/core/fun.c` and `git blame` reach back to libbeam's first commit, and `git log --first-parent` shows midgard's own line with the import as one merge. OTP isn't in it: Bazel fetches OTP at the commit `MODULE.bazel` pins.
 
 RFDs stay with their component. midgard's are in `docs/rfds/`, libbeam's in `libbeam/docs/rfds/`, and they are cited as "RFD0007" and "libbeam RFD0004".
 
@@ -110,7 +110,7 @@ The release workflow builds, for each target, `//libbeam:dist` in release mode a
 
 ### Compatibility and migration
 
-- `deploy/runtime/build-image.sh` and its workflow built the hosted platform's image from libbeam `5a8c663b`, which can't be built once `beam/` leaves history. They now build the libbeam of the same commit, as the runtime does, and keep the Elixir pin. The hosted platform runs its current image until one built this way is pushed.
+- `deploy/runtime/build-image.sh` and its workflow built the hosted platform's image from libbeam `29cc5c90`, which can't be built once `beam/` leaves history. They now build the libbeam of the same commit, as the runtime does, and keep the Elixir pin. The hosted platform runs its current image until one built this way is pushed.
 - Harmony's sparse Git dependency on `apps/libbeam_elixir` is unaffected: it pins a midgard commit from before the merge.
 - A clone grows from under 1 MB packed to about 4 MB. A cold Bazel build downloads OTP's 65 MB source archive once; Bazel's repository cache, and CI's, keep it.
 - Open pull requests against `leostera/libbeam`: none.

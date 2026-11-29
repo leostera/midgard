@@ -4,7 +4,7 @@
 cores, and what does the scheduler cost them? Each Isolate runs on one worker
 at a time (RFD0001). The question is how well M Isolates spread over N workers.
 
-**Baseline.** libbeam `0f894fcc` (RFD0001's multithreaded Engine: a shared FIFO
+**Baseline.** libbeam `00ae577b` (RFD0001's multithreaded Engine: a shared FIFO
 ready queue under the Engine mutex, with timed worlds polled every 1 ms). It
 ran on an Apple M4 Pro (8 performance + 4 efficiency cores) under macOS 26.7.3,
 with a background load average of 5–6. The raw data is in
@@ -49,7 +49,7 @@ test. `host_thread_cores` near 1.0 means the generator, not the Engine, is the
 limit. The guest measures timer lateness and each Isolate's window on its own
 monotonic clock.
 
-## Results at `0f894fcc`
+## Results at `00ae577b`
 
 Medians of 3 block runs and 2 spin runs. See [`SUMMARY.md`](../results/SUMMARY.md)
 for every point.
@@ -90,15 +90,15 @@ that one worker rescans every 1 ms, whether or not a deadline is due.
 1.9 cores. Eight pairs together do 72k, or 9k each, while burning 7.7 cores.
 Every delivery goes through the shared ready queue and the Engine mutex.
 
-## RFD0002 phase 1: `24c6b543` → `05406ab6`
+## RFD0002 phase 1: `b5a31717` → `05406ab6`
 
 The files are in [`results/rfd0002/`](../results/rfd0002/SUMMARY.md). Each
 commit has 3 block runs and 2 spin runs, made on one machine in one sitting
-(Low Power Mode, load average 4–7). `24c6b543` has the same scheduler as
-`0f894fcc`. `05406ab6` was then reworded to `f15105a5`, with an identical
+(Low Power Mode, load average 4–7). `b5a31717` has the same scheduler as
+`00ae577b`. `05406ab6` was then reworded to `59b9c4cc`, with an identical
 tree, so the results keep the hash they were measured at.
 
-| metric | `24c6b543` | `05406ab6` | target | met |
+| metric | `b5a31717` | `05406ab6` | target | met |
 |---|---:|---:|---:|:---:|
 | no-op call, 1 in flight, host blocks, p50 | 1.54 ms | 3.9 µs | ≤ 50 µs | yes |
 | no-op calls, 64 in flight, 12 workers | 129k/s | 293k/s | ≥ 500k/s, never below the 2-worker figure (423k) | no |
@@ -118,7 +118,7 @@ which shows how much there is to win. Those targets are RFD0002 phase 2:
 per-worker run queues.
 
 **The CPU suite's absolute calls/s depend on code layout.** `05406ab6` does
-376 calls/s on 1 worker, against 561 at `24c6b543`. Yet the same source with
+376 calls/s on 1 worker, against 561 at `b5a31717`. Yet the same source with
 an unused 64-byte function added to `executor.c`, which moves the interpreter
 by 0x44 bytes, does 533–563. So does a build that only changes
 `MAX_SPINNERS`. The worker is equally busy in all of them. Compare CPU
@@ -136,7 +136,7 @@ round trips per 128 reductions.
 Each target is set against these numbers, with headroom. The point is to fix
 what the scheduler costs without losing CPU scaling.
 
-| metric | `0f894fcc` | target |
+| metric | `00ae577b` | target |
 |---|---:|---:|
 | no-op call, 1 in flight, host blocks, p50 | 1.6 ms | ≤ 50 µs |
 | no-op calls, 64 in flight, 12 workers | 126k/s | ≥ 500k/s, never below the 2-worker figure |

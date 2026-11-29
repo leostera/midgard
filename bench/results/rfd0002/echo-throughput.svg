@@ -1473,7 +1473,7 @@ L 296.91125 34.327187
      </g>
     </g>
     <g id="text_13">
-     <!-- 24c6b543, 1 in flight -->
+     <!-- b5a31717, 1 in flight -->
      <g transform="translate(302.51125 36.777187) scale(0.07 -0.07)">
       <defs>
        <path id="DejaVuSans-4c" d="M 603 3500 
@@ -1630,7 +1630,7 @@ L 403.67875 34.327187
      </g>
     </g>
     <g id="text_15">
-     <!-- 24c6b543, 64 in flight -->
+     <!-- b5a31717, 64 in flight -->
      <g transform="translate(409.27875 36.777187) scale(0.07 -0.07)">
       <use xlink:href="#DejaVuSans-15"/>
       <use xlink:href="#DejaVuSans-17" transform="translate(63.625 0)"/>
@@ -1709,7 +1709,7 @@ L 403.67875 44.827734
    </g>
   </g>
   <g id="text_17">
-   <!-- 24c6b543: 3 block, 2 spin · 05406ab6: 3 block, 2 spin · Apple M4 Pro · median, min–max -->
+   <!-- b5a31717: 3 block, 2 spin · 05406ab6: 3 block, 2 spin · Apple M4 Pro · median, min–max -->
    <g style="fill: #808080" transform="translate(233.264062 320.76) scale(0.06 -0.06)">
     <defs>
      <path id="DejaVuSans-1d" d="M 750 794 

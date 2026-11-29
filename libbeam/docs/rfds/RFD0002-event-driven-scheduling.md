@@ -19,12 +19,12 @@ wake.
 
 ## Motivation
 
-The scheduler benchmark (`bench/scheduler`, baseline `0f894fcc`) shows that
+The scheduler benchmark (`bench/scheduler`, baseline `00ae577b`) shows that
 CPU-bound Isolates already spread over the cores: 9.4× on 12 workers. Every
 other kind of work gets worse as cores are added, because of three polling
 loops and one contended wakeup:
 
-| | `0f894fcc` | cause |
+| | `00ae577b` | cause |
 |---|---:|---|
 | No-op call, 1 in flight, host blocks | 1.6 ms | `Call::wait_until` sleeps 1 ms between polls (`wait_tick`) |
 | No-op calls, 64 in flight, 2 → 12 workers | 516k → 126k/s | every schedule signals the shared `wake` condition under the Engine mutex |
@@ -168,8 +168,8 @@ in a row while the shared queue is non-empty. Unlinking a world clears any
 
 Phase 1 met three of the six goals. Two fixes outside the scheduler followed:
 
-- `cbe6d114` finds a native entry with a range check instead of a scan.
-- `9bbd4a81` gives each inbox its own allocation scope.
+- `8a6a2c04` finds a native entry with a range check instead of a scan.
+- `9d804872` gives each inbox its own allocation scope.
 
 After them, ping-pong is still the failing goal: eight pairs do 322k round
 trips a second and one pair does 449k. The profile of eight pairs on twelve

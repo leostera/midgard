@@ -1,4 +1,4 @@
-# Scheduler baseline: libbeam 0f894fcc, Apple M4 Pro
+# Scheduler baseline: libbeam 00ae577b, Apple M4 Pro
 
 ## CPU-bound
 
