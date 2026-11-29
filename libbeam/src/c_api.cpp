@@ -9,9 +9,11 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <new>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -238,7 +240,11 @@ libbeam_error* libbeam_isolate_load_modules(libbeam_isolate* isolate, const libb
                                             libbeam_on_load_policy policy) {
     if (!isolate) return invalid("isolate is NULL");
     if (!modules && count) return invalid("modules is NULL");
-    if (policy != LIBBEAM_ON_LOAD_REJECT && policy != LIBBEAM_ON_LOAD_DEFER_DENIED_NIF)
+    // A C caller can pass any value, and loading one that is not an
+    // enumerator as the C++ enum is undefined: check its bytes instead.
+    std::underlying_type_t<libbeam_on_load_policy> raw;
+    std::memcpy(&raw, &policy, sizeof raw);
+    if (raw != LIBBEAM_ON_LOAD_REJECT && raw != LIBBEAM_ON_LOAD_DEFER_DENIED_NIF)
         return invalid("unknown on_load policy");
     try {
         std::vector<libbeam::ByteView> views;
