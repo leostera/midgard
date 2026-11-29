@@ -11,7 +11,7 @@ checkout. Docker is **not** needed for the CLI upload flow. In one terminal:
 
 ```sh
 mix deps.get
-LIBBEAM_SOURCE="$(realpath ../otp)" apps/libbeam_elixir/native/build.sh
+apps/libbeam_elixir/native/build.sh
 mix run --no-halt
 ```
 

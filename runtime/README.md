@@ -1,7 +1,7 @@
 # midgard, the runtime
 
 One binary that packs and runs Elixir, Erlang and Gleam workers on
-[libbeam](https://github.com/leostera/libbeam). It serves HTTP on its sockets
+[libbeam](../libbeam/README.md). It serves HTTP on its sockets
 and takes deploys through a control API: send a manifest, upload the modules it
 lacks by content hash, and the worker switches to the new version without
 dropping a request. The design is [RFD0006](../docs/rfds/RFD0006-midgard-runtime.md);
@@ -99,13 +99,12 @@ Logs go to stderr, as text or `--log-format json`, filtered by `MIDGARD_LOG`
 
 ## Build and test
 
-The binary links libbeam statically from a `//libbeam:dist` directory. Build
-one at the revision in [`LIBBEAM_REVISION`](LIBBEAM_REVISION) (it needs what
-libbeam needs: Bazel, OTP 29, Elixir 1.21 and Perl), then use Cargo as usual:
+The binary links libbeam statically from a `//libbeam:dist` directory, built
+from the libbeam in this repository (it needs what libbeam needs: Bazel, OTP 29,
+Elixir 1.21 and Perl). Then use Cargo as usual:
 
 ```sh
-scripts/libbeam.sh                                    # clones libbeam into .libbeam/
-LIBBEAM_SOURCE=~/src/libbeam scripts/libbeam.sh       # or builds your checkout
+scripts/libbeam.sh                                    # bazel builds //libbeam:dist into .libbeam/
 cargo build --release
 cargo test                                            # needs erlc (OTP 29) on PATH
 ```

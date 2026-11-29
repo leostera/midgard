@@ -14,7 +14,7 @@ The `libbeam-port-v3` handshake versions only this development wire protocol.
 ## Local build
 
 ```sh
-LIBBEAM_SOURCE=/absolute/path/to/libbeam apps/libbeam_elixir/native/build.sh
+apps/libbeam_elixir/native/build.sh   # LIBBEAM_SOURCE=DIR builds against another libbeam
 mix compile
 mix midgard.test
 cd apps/libbeam_elixir && LIBBEAM_PORT_NATIVE=1 mix test

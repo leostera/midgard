@@ -131,7 +131,7 @@ flowchart LR
 
 The runtime lives in the midgard repo under `runtime/`, a Cargo workspace:
 
-- **`libbeam-sys`** declares libbeam's C API (`libbeam.h`, `LIBBEAM_C_API_VERSION` 1) by hand and links a `//libbeam:dist` directory named by `LIBBEAM_DIST`. `scripts/libbeam.sh` builds one from the libbeam revision pinned in `runtime/LIBBEAM_REVISION`.
+- **`libbeam-sys`** declares libbeam's C API (`libbeam.h`, `LIBBEAM_C_API_VERSION` 1) by hand and links a `//libbeam:dist` directory named by `LIBBEAM_DIST`. `scripts/libbeam.sh` builds one from the libbeam in this repository (RFD0008); it was a revision pinned in `runtime/LIBBEAM_REVISION` until libbeam moved here.
 - **`libbeam`** is the safe API: `Engine`, `Isolate`, `Call` and `Reclamation` own their handles, and none of them is `Send`, because libbeam takes calls only on the Engine's control thread. It refuses a library whose `libbeam_c_api_version()` differs from the header it was written against.
 - **`midgard`** is the binary.
 

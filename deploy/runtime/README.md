@@ -21,9 +21,7 @@ running container, and re-admits every stored shipment. Expect about a minute
 before `cf containers applications instances list` shows the new image.
 
 ```sh
-LIBBEAM_SOURCE=/path/to/leostera/libbeam \
-ELIXIR_SOURCE=/path/to/elixir \
-  deploy/runtime/build-image.sh
+ELIXIR_SOURCE=/path/to/elixir deploy/runtime/build-image.sh
 ```
 
 **Not a public deployment:** this image only establishes that the native

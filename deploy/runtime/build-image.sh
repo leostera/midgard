@@ -5,7 +5,9 @@ set -euo pipefail
 
 here=$(cd -- "$(dirname -- "$0")" && pwd)
 root=$(cd -- "$here/../.." && pwd)
-: "${LIBBEAM_SOURCE:?Set LIBBEAM_SOURCE to a checkout of leostera/libbeam}"
+# libbeam's history is part of this repository (RFD0008), so it can archive
+# the pinned libbeam revision itself; LIBBEAM_SOURCE names another clone.
+: "${LIBBEAM_SOURCE:=$root}"
 : "${ELIXIR_SOURCE:?Set ELIXIR_SOURCE to a checkout of elixir-lang/elixir}"
 libbeam_revision=5a8c663b819d5d24bde4fbbb7f7099385f090890
 elixir_revision=13299af2b91a6aff7e430f25849f586c02b3231f

@@ -19,10 +19,10 @@ erl_crash.dump
 __pycache__/
 *.py[cod]
 /build/
-/bazel-bin
-/bazel-out
-/bazel-testlogs
-/bazel-otp
+# Bazel's convenience links, named after the checkout's directory.
+/bazel-*
+# libbeam's fuzz corpus holds BEAM files on purpose.
+!/libbeam/tests/fuzz_corpus/**
 /libbeam/build/
 /libbeam/cmake-build-*/
 /libbeam/CMakeUserPresets.json
