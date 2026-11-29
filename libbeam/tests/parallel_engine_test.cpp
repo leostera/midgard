@@ -5,10 +5,12 @@
 #include "test_process.hpp"
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <fstream>
 #include <gtest/gtest.h>
 #include <iterator>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -50,6 +52,35 @@ std::string start(Isolate& isolate, const char* function) {
 void reclaim(Isolate& isolate) {
     auto reclamation = take(isolate.stop());
     if (auto error = reclamation.wait_until(deadline())) throw std::runtime_error(error->message);
+}
+
+// Wall time for `count` round trips between two threads that wake each other
+// through a condition variable: what this machine charges for the two wakeups
+// a blocking call needs, with no engine in between.
+Clock::duration wakeup_round_trips(int count) {
+    std::mutex mutex;
+    std::condition_variable woken;
+    int sent = 0, answered = 0;
+    std::thread peer([&] {
+        std::unique_lock<std::mutex> lock(mutex);
+        while (answered < count) {
+            woken.wait(lock, [&] { return sent > answered; });
+            ++answered;
+            woken.notify_all();
+        }
+    });
+    const auto began = Clock::now();
+    {
+        std::unique_lock<std::mutex> lock(mutex);
+        for (int i = 0; i < count; ++i) {
+            ++sent;
+            woken.notify_all();
+            woken.wait(lock, [&] { return answered == sent; });
+        }
+    }
+    const auto elapsed = Clock::now() - began;
+    peer.join();
+    return elapsed;
 }
 
 // Wall time for `count` Isolates to each spin `iterations` at the same time.
@@ -198,10 +229,15 @@ TEST(ParallelEngine, BlockingWaitWakesOnCompletion) {
         {
             auto one = isolate(engine);
             EXPECT_EQ(start(one, "noop"), "");
+            // A wait that polled would cost its interval on every call: 200 ms
+            // more at 1 ms, 2 s at 10 ms. The budget is 50 ms, or on a machine
+            // where waking a thread is slow (a shared CI host) eight times
+            // what 200 wakeup round trips cost there.
+            const auto budget = std::max<Clock::duration>(std::chrono::milliseconds(50), 8 * wakeup_round_trips(200));
             const auto began = Clock::now();
             for (int i = 0; i < 200; ++i) EXPECT_EQ(wait(take(one.call("parallel_work", "noop", {}))), "");
             const auto elapsed = Clock::now() - began;
-            EXPECT_LT(elapsed, std::chrono::milliseconds(50)) << workers << " workers";
+            EXPECT_LT(elapsed, budget) << workers << " workers";
             reclaim(one);
         }
         EXPECT_FALSE(engine.shutdown(deadline()));
