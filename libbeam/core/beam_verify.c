@@ -691,7 +691,7 @@ static BeamCodeStatus verify_flow(LoaderState *st,Analysis *w)
     }
     w->tail%=n;
     while(w->pending) {
-        size_t index=w->queue[w->head],next=index+1,alternate=SIZE_MAX,r,live,imp;
+        size_t index=w->queue[w->head],next=index+1,alternate=SIZE_MAX,r,live;
         Flow f=nodes[index].in,failed;
         const Flow *failure=&nodes[index].in;
         BeamOpArg *a; BeamCodeStatus status; uint32_t s,t;
@@ -1353,7 +1353,7 @@ static BeamCodeStatus verify_flow(LoaderState *st,Analysis *w)
         case genop_call_2:case genop_call_only_2:case genop_call_last_3:
         case genop_call_ext_2:case genop_call_ext_only_2:case genop_call_ext_last_3: {
             int local=op->op==genop_call_2 || op->op==genop_call_only_2 || op->op==genop_call_last_3;
-            size_t local_target=SIZE_MAX;
+            size_t local_target=SIZE_MAX,imp=SIZE_MAX;
             uint32_t returned=0;
             p->error.stage="call operand admission";
             REQUIRE(!f.matching && a[0].type==TAG_u); live=(Uint)a[0].val;
