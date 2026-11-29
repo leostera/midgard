@@ -1,10 +1,11 @@
 # midgard, the runtime
 
-One binary that runs packed Elixir, Erlang and Gleam workers on
+One binary that packs and runs Elixir, Erlang and Gleam workers on
 [libbeam](https://github.com/leostera/libbeam). It serves HTTP on its sockets
 and takes deploys through a control API: send a manifest, upload the modules it
 lacks by content hash, and the worker switches to the new version without
-dropping a request. The design is [RFD0006](../docs/rfds/RFD0006-midgard-runtime.md).
+dropping a request. The design is [RFD0006](../docs/rfds/RFD0006-midgard-runtime.md);
+packing is [RFD0007](../docs/rfds/RFD0007-packing-in-the-midgard-binary.md).
 
 ```console
 $ midgard serve midgard.json
@@ -43,6 +44,21 @@ or `{"mode": "virtual", "epochMs": 0, "autoAdvance": false}` for tests).
 - `midgard check CONFIG` verifies every artifact, loads each worker into a
   throwaway Engine and probes it, without listening. Use it in CI and in
   Dockerfiles.
+- `midgard pack [DIR]` packs a compiled project: Mix (`_build/$MIX_ENV/lib`,
+  consolidated protocols included), rebar3 (`_build/default/lib`) or Gleam
+  (`build/erlang-shipment`), or `--lib DIR` for anything else. It reads the
+  `.app` and BEAM files, adds the Elixir and OTP modules they reach, strips
+  debug info and docs, writes `APP.midgard`, and loads it into libbeam to check
+  it. Erlang and Gleam projects need no Elixir. The entry defaults to the
+  application's name (`HelloWorker` for Mix); `--entry`, `--function` and
+  `--protocol` say otherwise. It doesn't shake yet, so Elixir artifacts carry
+  the whole closure.
+
+```console
+$ mix compile && midgard pack
+packed ./hello_worker.midgard: 443 modules, 7.4 MB (stripped from 19.3 MB), Mix project
+checked: loaded in 3.9 s; Elixir.HelloWorker.__midgard_call__/1 answered
+```
 
 Logs go to stderr, as text or `--log-format json`, filtered by `MIDGARD_LOG`
 (for example `MIDGARD_LOG=info,midgard::access=warn` to drop per-request lines).
@@ -78,4 +94,4 @@ cargo test                                            # needs erlc (OTP 29) on P
 
 - [`crates/libbeam-sys`](crates/libbeam-sys): the C API (`libbeam.h`) declared by hand, and the link line from `lib/link.txt`.
 - [`crates/libbeam`](crates/libbeam): the safe API. Handles aren't `Send`: libbeam takes calls only on the thread that created the Engine.
-- [`crates/midgard`](crates/midgard): the binary. `engine.rs` is the one thread that calls libbeam; `traffic.rs` and `control.rs` are the HTTP sides; `manifest.rs`, `artifact.rs`, `config.rs` and `protocol.rs` parse what comes in.
+- [`crates/midgard`](crates/midgard): the binary. `engine.rs` is the one thread that calls libbeam; `traffic.rs` and `control.rs` are the HTTP sides; `manifest.rs`, `artifact.rs`, `config.rs` and `protocol.rs` parse what comes in. `pack/` reads BEAM, `.app` and external-term files and resolves what ships.

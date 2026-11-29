@@ -302,10 +302,15 @@ pub struct Checked {
 /// artifact, load each worker into a throwaway Engine and probe it.
 pub async fn check(path: &Path, engine_threads: u32) -> Result<Vec<Checked>, ServeError> {
     let config = Config::load(path)?;
+    check_workers(&config.workers, engine_threads).await
+}
+
+/// Loads each worker into a throwaway Engine and probes it, as `check` does.
+pub async fn check_workers(workers: &[WorkerConfig], engine_threads: u32) -> Result<Vec<Checked>, ServeError> {
     let (engine, thread) = EngineHandle::start(EngineConfig { worker_threads: engine_threads }).map_err(ServeError::Engine)?;
     let store = ModuleStore::new(usize::MAX);
-    let mut results = Vec::with_capacity(config.workers.len());
-    for worker in &config.workers {
+    let mut results = Vec::with_capacity(workers.len());
+    for worker in workers {
         let checked = match load_artifact(&store, worker).await {
             Err(error) => Checked { worker: worker.name.clone(), modules: 0, bytes: 0, outcome: Err(error.to_string()) },
             Ok(plan) => {
