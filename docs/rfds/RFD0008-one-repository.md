@@ -8,7 +8,7 @@
 
 ## Summary
 
-Move libbeam into this repository with all of its history, merged at the root so that its files keep their paths, its Bazel labels keep working and every one of its commits keeps its hash. One CI then builds and tests the engine, the runtime and the tooling together, and one release produces every artifact at one version: libbeam's C and C++ bundle, the `midgard` binary, and later the Cargo crates and Hex packages.
+Move libbeam into this repository with all of its history, merged at the root so that its files keep their paths and its Bazel labels keep working. OTP's sources, which libbeam vendored as `beam/`, are fetched by Bazel at a pinned commit instead, and `beam/` is removed from every commit, so a clone carries only our code. One CI then builds and tests the engine, the runtime and the tooling together, and one release produces every artifact at one version: libbeam's C and C++ bundle, the `midgard` binary, and later the Cargo crates and Hex packages.
 
 ## Motivation
 
@@ -23,7 +23,8 @@ libbeam and midgard are one product in two repositories, and the split costs som
 
 ## Goals
 
-- Every commit of libbeam's history, including its branches, is in this repository with its original hash.
+- Every commit of libbeam's history, including its branches, is in this repository, without the OTP sources it vendored.
+- OTP comes from upstream, pinned by hash, so its bytes are upstream's by construction.
 - A change to the engine and the runtime change that needs it land in one commit, tested together.
 - libbeam gets CI: its test suite on Linux and macOS for every change to it.
 - One release workflow builds libbeam's bundle and the `midgard` binary for each supported platform.
@@ -43,7 +44,6 @@ The repository root is libbeam's Bazel workspace, and everything else sits besid
 ```text
 MODULE.bazel, .bazelrc, BUILD.bazel   Bazel workspace (libbeam)
 bazel/                                Bazel rules and toolchains
-beam/                                 OTP sources, byte-identical to upstream
 libbeam/                              the engine: core/, src/, include/, tests/, docs/rfds/
 bench/                                benchmarks: libbeam's scheduler bench, midgard's container benches
 runtime/                              the midgard binary (Cargo)
@@ -60,7 +60,7 @@ cargo test                            # the runtime, against it
 cd apps/midgard && mix test           # an Elixir app
 ```
 
-History reads as if libbeam had always been here. `git show 712bc723` shows the libbeam fix, `git log libbeam/core/fun.c` and `git blame` reach back to libbeam's first commit, and `git log --first-parent` shows midgard's own line with the import as one merge.
+History reads as if libbeam had always been here. `git show 712bc723` shows the libbeam fix, `git log libbeam/core/fun.c` and `git blame` reach back to libbeam's first commit, and `git log --first-parent` shows midgard's own line with the import as one merge. OTP isn't in it: Bazel fetches OTP at the commit `MODULE.bazel` pins.
 
 RFDs stay with their component. midgard's are in `docs/rfds/`, libbeam's in `libbeam/docs/rfds/`, and they are cited as "RFD0007" and "libbeam RFD0004".
 
@@ -68,7 +68,7 @@ RFDs stay with their component. midgard's are in `docs/rfds/`, libbeam's in `lib
 
 ### Architecture and boundaries
 
-The import is a merge whose second parent is libbeam's `main`, unmodified: no `filter-repo`, no squash, no prefix. libbeam already keeps its engine under `libbeam/`, so merging at the root leaves every path, label and runfile location as it was.
+The import is a merge whose second parent is libbeam's `main`: no squash, no prefix. libbeam already keeps its engine under `libbeam/`, so merging at the root leaves every path, label and runfile location as it was.
 
 One commit on libbeam's side, just before the merge, makes room:
 
@@ -78,20 +78,23 @@ One commit on libbeam's side, just before the merge, makes room:
 
 The merge itself only combines the two `.gitignore` files. Commits after it wire the build: a `.bazelignore` keeps Bazel out of the Mix, Cargo and npm trees, the runtime builds libbeam from the checkout, and the documentation points at the new places.
 
-libbeam's other branches come along as `libbeam/<branch>`, so no commit exists only in `leostera/libbeam`. That repository is then archived, read-only, with a pointer here.
+libbeam's other branches come along as `libbeam/<branch>`, so none of its work exists only in `leostera/libbeam`. That repository is then archived, read-only, with a pointer here.
+
+Once OTP is fetched instead of vendored, `git filter-repo` removes `beam/` and the `erl_crash.dump` from every commit, and the rewritten history replaces the old one with a force-push. OTP's snapshots were 66 MB of the 67 MB packed history, and they are upstream's history, not ours; without them the packed history is about 4 MB. Every libbeam commit, the merge and everything after it get new hashes, and the one libbeam commit that only changed `beam/` disappears. midgard's commits from before the merge keep theirs, so pins of them, such as Harmony's, keep working. filter-repo updates the hashes quoted in commit messages, and the ones quoted in the tree are updated to match. Old libbeam commits no longer build as they are, since their Bazel files refer to `beam/`.
 
 ### Data model and interfaces
 
 - `runtime/LIBBEAM_REVISION` is deleted. `runtime/scripts/libbeam.sh` builds `//libbeam:dist` from the repository it sits in and copies it to `runtime/.libbeam/dist`, whose `REVISION` records the commit, with `-dirty` when libbeam's inputs have uncommitted changes. `LIBBEAM_DIST` still points Cargo elsewhere.
 - `.gitattributes` keeps libbeam's rule, LF everywhere including Windows, now for the whole repository.
-- Licenses: `libbeam/` and `beam/` are Apache-2.0; everything else stays MIT under the root `LICENSE`.
+- OTP is the `@otp` repository: GitHub's archive of erlang/otp `f38c774b`, pinned by sha256 in `MODULE.bazel` and given a BUILD file by `bazel/otp.BUILD.bazel`. Tests read its files at `runfile("otp/<path in OTP>")`, where `otp_runfiles` (`bazel/otp.bzl`) puts them.
+- Licenses: `libbeam/` is Apache-2.0, like OTP; everything else stays MIT under the root `LICENSE`.
 - Versions: a release tag `vX.Y.Z` versions the binary, the bundles and, once they are published, the crates and packages. libbeam's C API keeps its own ABI version, `LIBBEAM_C_API_VERSION`.
 
 ### Lifecycle and failure semantics
 
 CI is three workflows, each run only when its inputs change:
 
-- **libbeam**: `bazel test //...` on Linux and macOS, with Bazel's disk and repository caches, for changes to `libbeam/`, `bazel/`, `beam/`, the root Bazel files or libbeam's benchmark.
+- **libbeam**: `bazel test //...` on Linux and macOS, with Bazel's disk and repository caches, for changes to `libbeam/`, `bazel/`, the root Bazel files or libbeam's benchmark.
 - **runtime**: builds the dist, then `cargo test` and `cargo clippy -D warnings` on Linux and macOS, for changes to `runtime/` or to libbeam's inputs.
 - **Elixir main**: the nightly job from RFD0007, now caching the dist by the tree hash of libbeam's inputs instead of by a pinned revision.
 
@@ -99,16 +102,17 @@ The release workflow builds, for each target, `//libbeam:dist` in release mode a
 
 ### Invariants
 
-- Every commit of `leostera/libbeam` is reachable from this repository's `main` or a `libbeam/*` branch, with the same hash.
+- Every commit of libbeam's history that changed more than `beam/` is reachable from `main` or a `libbeam/*` branch.
+- No commit contains `beam/`.
 - The import changes no libbeam path, Bazel label or test.
-- `beam/` stays byte-identical to its upstream OTP commit, erlang/otp `f38c774b` (2026-10-12): that commit's root tree hash is `beam/`'s tree hash.
+- OTP's sources are exactly erlang/otp `f38c774b` (2026-10-12): Bazel checks the archive's sha256, and the archive's files are that commit's tree except the 165 `.gitignore` and `.gitattributes` files OTP marks `export-ignore`.
 - A runtime build links the libbeam of the same commit, never a pinned other one.
 
 ### Compatibility and migration
 
-- `deploy/runtime/build-image.sh` and its workflow build the hosted platform's image from libbeam `5a8c663b`. That commit is now in this repository too; until they move, they keep fetching it from the archived repository, which stays readable.
-- Harmony's sparse Git dependency on `apps/libbeam_elixir` is unaffected.
-- A clone grows: the packed history from under 1 MB to about 70 MB, almost all of it OTP snapshots, and a checkout by `beam/`'s 240 MB until step 6. CI checks out shallowly.
+- `deploy/runtime/build-image.sh` and its workflow built the hosted platform's image from libbeam `5a8c663b`, which can't be built once `beam/` leaves history. They now build the libbeam of the same commit, as the runtime does, and keep the Elixir pin. The hosted platform runs its current image until one built this way is pushed.
+- Harmony's sparse Git dependency on `apps/libbeam_elixir` is unaffected: it pins a midgard commit from before the merge.
+- A clone grows from under 1 MB packed to about 4 MB. A cold Bazel build downloads OTP's 65 MB source archive once; Bazel's repository cache, and CI's, keep it.
 - Open pull requests against `leostera/libbeam`: none.
 
 ### Security, privacy, and observability
@@ -122,13 +126,14 @@ Nothing changes at runtime. The release workflow publishes binaries only from ta
 3. CI. Validated by the workflows passing on the branch.
 4. The release workflow. Validated by a run that builds every target without publishing.
 5. Merge, push libbeam's branches as `libbeam/*`, archive `leostera/libbeam`.
-6. Fetch OTP instead of vendoring it: a Bazel `http_archive` of erlang/otp at `f38c774b`, pinned by sha256, replaces `beam/` in the tree (it stays in history). Byte-identity is then enforced by the hash instead of by review, and checkouts shrink by 240 MB. Every label and runfile path that refers to `beam/` changes, so this step gets libbeam's full validation on macOS, Linux and Windows of its own.
+6. Fetch OTP instead of vendoring it: a Bazel `http_archive` of erlang/otp at `f38c774b`, pinned by sha256, replaces `beam/` in the tree, then `git filter-repo` removes it from history and the result is force-pushed. Byte-identity is then enforced by the hash instead of by review, and clones shrink from 67 MB to about 4 MB. Every label and runfile path that refers to `beam/` changes, so this step gets libbeam's full validation of its own.
 
-Rollback before step 5 is not merging. After it, `leostera/libbeam` can be unarchived; nothing in it was rewritten.
+Rollback before step 5 is not merging. After step 6, the rewritten history is the only one.
 
 ## Drawbacks
 
-- Clones are bigger, and most of the size is OTP sources that only libbeam needs.
+- A cold build needs the network to fetch OTP, and relies on GitHub serving the same archive for a commit. If it ever didn't, the build would fail on the hash, not change silently, and the archive would need re-pinning or hosting.
+- libbeam's commits have new hashes, and old libbeam commits no longer build without `beam/`.
 - A mostly Mix repository gets Bazel at its root. People working on the Elixir apps never need it, but they see it.
 - CI minutes: libbeam's suite is the slowest part of every run that touches the engine.
 - Two licenses in one repository need to stay clearly separated.
@@ -137,7 +142,7 @@ Rollback before step 5 is not merging. After it, `leostera/libbeam` can be unarc
 
 ### Proposed design
 
-Merging at the root is the only option that keeps every hash and every path: hashes because the commits are libbeam's own, paths because libbeam already keeps its engine in `libbeam/`. Every hash quoted in RFDs, benchmark file names and commit messages keeps working, and so does `git blame`.
+Merging at the root keeps every path, label and runfile location, because libbeam already keeps its engine in `libbeam/`, and `git blame` reaches libbeam's first commit. Removing `beam/` from history costs libbeam's hashes, which a merge alone would have kept, but OTP's snapshots were 98% of the packed history, and upstream keeps that history better than we do.
 
 ### Simpler or narrower approach
 
@@ -145,7 +150,8 @@ Keep two repositories and give libbeam its own CI and releases. That solves the 
 
 ### Other alternatives considered
 
-- **`git filter-repo` into a subdirectory:** clean paths, but every libbeam commit gets a new hash, and every hash already quoted needs a map to the archived repository.
+- **Drop `beam/` from the tree but keep it in history:** keeps every hash, but every clone carries 67 MB of OTP snapshots for good.
+- **`git filter-repo` into a subdirectory:** moves libbeam's files under a new prefix, changing every path and label, when libbeam's engine is already in `libbeam/`.
 - **`git subtree add --prefix=libbeam`:** keeps the hashes, but the engine would live at `libbeam/libbeam/`, every label would change, and blame stops at the merge.
 - **A Git submodule:** keeps two repositories and turns the pin into a submodule pointer.
 
