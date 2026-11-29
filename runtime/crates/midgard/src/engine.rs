@@ -30,6 +30,8 @@ use crate::protocol;
 /// libbeam admits at most 64 outstanding calls per Isolate.
 const CALL_SLOTS: usize = 64;
 const MIN_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Marks the request a deploy sends a new version before it gets traffic.
+pub const PROBE_HEADER: &str = "x-midgard-probe";
 const RESTART_BACKOFF: Duration = Duration::from_secs(1);
 /// How long a call we stopped waiting for may take to settle before we let
 /// go of its handle anyway.
@@ -77,7 +79,7 @@ pub enum DeployError {
     Isolate(libbeam::Error),
     #[error("libbeam refused the modules: {0}")]
     Load(libbeam::Error),
-    #[error("the probe request failed: {0}")]
+    #[error("the probe (GET /) failed: {0}")]
     Probe(String),
     #[error("the worker was removed before this version went live")]
     Removed,
@@ -382,6 +384,21 @@ struct EngineThread {
     shutting_down: Option<Vec<Reply<()>>>,
 }
 
+/// `GET /`, marked with [`PROBE_HEADER`]. A real request, not an empty frame:
+/// the SDKs reject an empty frame before any of the worker's code runs, and
+/// what fails only once that code runs (a module the group lacks, an
+/// instruction libbeam refuses) would otherwise reach the first user instead.
+fn probe_request() -> Vec<u8> {
+    protocol::encode_request(&protocol::Request {
+        method: "GET",
+        path: "/",
+        query: "",
+        headers: vec![(PROBE_HEADER, b"1")],
+        body: b"",
+    })
+    .expect("the probe request is within the protocol's limits")
+}
+
 fn millis(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1000.0
 }
@@ -550,7 +567,7 @@ impl Version {
                     Pending::Keep => false,
                     Pending::Release => true,
                     Pending::ProbeTimedOut => {
-                        probe = Some(Err("the entrypoint didn't answer the probe request in time".into()));
+                        probe = Some(Err("the entrypoint didn't answer in time".into()));
                         false
                     }
                 },
@@ -585,10 +602,12 @@ impl Version {
                 let _ = reply.send(outcome.map_err(failure));
                 None
             }
+            // Any response passes, whatever its status: the probe asks whether
+            // the version runs, not whether `/` succeeds.
             Waiter::Probe => Some(match outcome {
                 Ok(frame) => match protocol::decode_response(&frame) {
                     Ok(_) => Ok(()),
-                    Err(_) => Err("the entrypoint answered an empty request with something other than a midgard.bytes.v1 response frame".into()),
+                    Err(_) => Err("the entrypoint answered with something other than a midgard.bytes.v1 response frame".into()),
                 },
                 Err(error) => Err(error.to_string()),
             }),
@@ -794,7 +813,7 @@ impl EngineThread {
             return;
         }
         let timeout = plan.settings.limits.request_timeout().max(MIN_PROBE_TIMEOUT);
-        match version.issue(&Target::Entrypoint(Protocol::MidgardBytesV1), b"") {
+        match version.issue(&Target::Entrypoint(Protocol::MidgardBytesV1), &probe_request()) {
             Ok(call) => {
                 version.calls.push(InFlight { call, deadline: Instant::now() + timeout, waiter: Waiter::Probe });
                 let deploying = Deploying { version, reply, load_ms, probe_started: Instant::now() };

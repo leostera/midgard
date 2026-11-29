@@ -289,6 +289,7 @@ async fn refuses_versions_that_cannot_load_or_answer() {
     let fragile = harness.deploy("app", &artifact("fragile", "midgard.bytes.v1", &beams().fragile), json!({})).await;
     assert_eq!(fragile.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", fragile.text());
     assert_eq!(fragile.json()["error"]["code"], "probe_failed");
+    assert!(fragile.text().contains("the probe (GET /) failed"), "{}", fragile.text());
 
     assert_eq!(harness.get("app", "/").await.text(), "v1", "the live version keeps serving");
     harness.stop().await;

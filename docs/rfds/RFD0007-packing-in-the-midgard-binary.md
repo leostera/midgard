@@ -118,7 +118,7 @@ Rewriting a module removes the instruction ranges of unreachable functions and r
 
 ### Checking
 
-`midgard pack` ends by doing what `midgard check` does with the artifact it wrote. It reads it back with the runtime's reader, loads it into a throwaway Engine with the runtime's limits, and probes a `midgard.bytes.v1` entrypoint with an empty frame. A pack that fails the check removes its output and exits non-zero. `Packer.Verifier`'s schema checks become the runtime's reader. `Packer.Profile`'s import and opcode lists become libbeam itself.
+`midgard pack` ends by doing what `midgard check` does with the artifact it wrote. It reads it back with the runtime's reader, loads it into a throwaway Engine with the runtime's limits, and probes a `midgard.bytes.v1` entrypoint with the runtime's probe, `GET /`. A pack that fails the check removes its output and exits non-zero. `Packer.Verifier`'s schema checks become the runtime's reader. `Packer.Profile`'s import and opcode lists become libbeam itself.
 
 ### Lifecycle and failure semantics
 

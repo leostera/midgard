@@ -42,7 +42,9 @@ or `{"mode": "virtual", "epochMs": 0, "autoAdvance": false}` for tests).
   `MIDGARD_CONTROL_TOKEN`) opens the control API. `--exit-on-stdin-close`
   ties the process to the tool that started it.
 - `midgard check CONFIG` verifies every artifact, loads each worker into a
-  throwaway Engine and probes it, without listening. Use it in CI and in
+  throwaway Engine and probes it with `GET /`, without listening. Deploys
+  probe the same way; the request carries `x-midgard-probe: 1`, and any
+  response passes. Use it in CI and in
   Dockerfiles.
 - `midgard pack [DIR]` packs a compiled project: Mix (`_build/$MIX_ENV/lib`,
   consolidated protocols included), rebar3 (`_build/default/lib`) or Gleam
