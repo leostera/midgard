@@ -1,0 +1,150 @@
+name: release
+
+# Builds libbeam's C and C++ bundle and the midgard binary for each target
+# (RFD0008). A v* tag attaches them to a draft GitHub release, published by
+# hand; a change to this workflow only builds, so it can be tested.
+
+on:
+  # Tags run whatever changed; branches only when this workflow does.
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+    paths:
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.experimental }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-linux, os: ubuntu-24.04, runtime: true, experimental: false }
+          - { target: aarch64-linux, os: ubuntu-24.04-arm, runtime: true, experimental: false }
+          - { target: aarch64-macos, os: macos-15, runtime: true, experimental: false }
+          # The runtime's Unix socket and signal handling aren't portable yet.
+          - { target: x86_64-windows, os: windows-2025, runtime: false, experimental: true }
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Name the version
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=0.0.0-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up OTP 29 (Linux, Windows)
+        if: runner.os != 'macOS'
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: "29"
+
+      - name: Set up OTP 29 (macOS)
+        if: runner.os == 'macOS'
+        run: brew install erlang
+
+      - name: Install the nightly Elixir build of main
+        shell: bash
+        run: |
+          curl -fsSL https://builds.hex.pm/builds/elixir/main-otp-29.zip -o "$RUNNER_TEMP/elixir.zip"
+          mkdir -p "$RUNNER_TEMP/elixir"
+          unzip -q "$RUNNER_TEMP/elixir.zip" -d "$RUNNER_TEMP/elixir"
+          echo "$RUNNER_TEMP/elixir/bin" >> "$GITHUB_PATH"
+
+      # The runner's Visual Studio standard library requires clang-cl 22.
+      - name: Set up LLVM (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          choco upgrade llvm -y --no-progress
+          & 'C:\Program Files\LLVM\bin\clang-cl.exe' --version
+
+      - name: Set up Bazel
+        uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-cache: true
+          disk-cache: release-${{ matrix.target }}
+          repository-cache: true
+
+      - name: Build libbeam
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            # Bazel runs genrules in Git bash and builds with clang-cl. Git
+            # bash would rewrite //libbeam:dist into a path, and Windows paths
+            # get long under Bazel's default output root.
+            export BAZEL_SH='C:\Program Files\Git\bin\bash.exe' BAZEL_LLVM='C:\Program Files\LLVM'
+            export MSYS_NO_PATHCONV=1 PATH="/c/Program Files/LLVM/bin:$PATH" BAZEL="bazel --output_user_root=C:/b"
+          fi
+          runtime/scripts/libbeam.sh
+
+      - name: Set up Rust
+        if: matrix.runtime
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      - name: Build midgard
+        if: matrix.runtime
+        working-directory: runtime
+        run: cargo build --release --locked --bin midgard
+
+      - name: Package
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          mkdir -p out
+          libbeam="libbeam-$VERSION-$TARGET"
+          cp -R runtime/.libbeam/dist "out/$libbeam"
+          cp libbeam/LICENSE "out/$libbeam/LICENSE"
+          (cd out && tar -czf "$libbeam.tar.gz" "$libbeam" && rm -rf "$libbeam")
+          if [[ "${{ matrix.runtime }}" == true ]]; then
+            midgard="midgard-$VERSION-$TARGET"
+            mkdir -p "out/$midgard"
+            cp runtime/target/release/midgard LICENSE "out/$midgard/"
+            (cd out && tar -czf "$midgard.tar.gz" "$midgard" && rm -rf "$midgard")
+          fi
+          cd out
+          for archive in *.tar.gz; do
+            if command -v sha256sum >/dev/null; then sha256sum "$archive"; else shasum -a 256 "$archive"; fi > "$archive.sha256"
+          done
+          ls -la
+
+      - name: Keep the archives
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}
+          path: out/*
+          retention-days: 7
+
+  publish:
+    name: draft the release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Collect the archives
+        uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

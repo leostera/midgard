@@ -1,0 +1,113 @@
+name: libbeam
+
+# libbeam's test suite, for every change to what Bazel builds it from
+# (RFD0008). Windows runs too, but may fail until GitHub's runners are known
+# to have a toolchain close enough to the one libbeam is tested with.
+
+on:
+  push:
+    paths:
+      - .github/workflows/libbeam.yml
+      - libbeam/**
+      - bazel/**
+      - beam/**
+      - bench/BUILD.bazel
+      - bench/scheduler/**
+      - BUILD.bazel
+      - MODULE.bazel
+      - MODULE.bazel.lock
+      - .bazelrc
+      - .bazelversion
+      - .bazelignore
+  pull_request:
+    paths:
+      - .github/workflows/libbeam.yml
+      - libbeam/**
+      - bazel/**
+      - beam/**
+      - bench/BUILD.bazel
+      - bench/scheduler/**
+      - BUILD.bazel
+      - MODULE.bazel
+      - MODULE.bazel.lock
+      - .bazelrc
+      - .bazelversion
+      - .bazelignore
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: libbeam-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.experimental }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            experimental: false
+          - os: macos-15
+            experimental: false
+          - os: windows-2025
+            experimental: true
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up OTP 29 (Linux, Windows)
+        if: runner.os != 'macOS'
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: "29"
+
+      - name: Set up OTP 29 (macOS)
+        if: runner.os == 'macOS'
+        run: brew install erlang
+
+      - name: Install the nightly Elixir build of main
+        shell: bash
+        run: |
+          curl -fsSL https://builds.hex.pm/builds/elixir/main-otp-29.zip -o "$RUNNER_TEMP/elixir.zip"
+          mkdir -p "$RUNNER_TEMP/elixir"
+          unzip -q "$RUNNER_TEMP/elixir.zip" -d "$RUNNER_TEMP/elixir"
+          echo "$RUNNER_TEMP/elixir/bin" >> "$GITHUB_PATH"
+
+      # The runner's Visual Studio standard library requires clang-cl 22.
+      - name: Set up LLVM (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          choco upgrade llvm -y --no-progress
+          & 'C:\Program Files\LLVM\bin\clang-cl.exe' --version
+
+      - name: Set up Bazel
+        uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-cache: true
+          disk-cache: libbeam-${{ matrix.os }}
+          repository-cache: true
+
+      - name: Test (Linux, macOS)
+        if: runner.os != 'Windows'
+        run: bazel test //...
+
+      # Bazel runs genrules in Git bash and builds with clang-cl. Git bash
+      # would rewrite //... into a path, and Windows paths get long under
+      # Bazel's default output root.
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          BAZEL_SH: C:\Program Files\Git\bin\bash.exe
+          BAZEL_LLVM: C:\Program Files\LLVM
+          MSYS_NO_PATHCONV: "1"
+        run: |
+          export PATH="/c/Program Files/LLVM/bin:$PATH"
+          bazel --output_user_root=C:/b test //...

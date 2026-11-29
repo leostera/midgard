@@ -1,0 +1,107 @@
+name: runtime
+
+# The midgard binary's tests and lints, against the libbeam of the same
+# commit (RFD0008).
+
+on:
+  push:
+    paths:
+      - .github/workflows/runtime.yml
+      - runtime/**
+      - libbeam/**
+      - bazel/**
+      - beam/**
+      - BUILD.bazel
+      - MODULE.bazel
+      - MODULE.bazel.lock
+      - .bazelrc
+      - .bazelversion
+  pull_request:
+    paths:
+      - .github/workflows/runtime.yml
+      - runtime/**
+      - libbeam/**
+      - bazel/**
+      - beam/**
+      - BUILD.bazel
+      - MODULE.bazel
+      - MODULE.bazel.lock
+      - .bazelrc
+      - .bazelversion
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runtime-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up OTP 29 (Linux)
+        if: runner.os == 'Linux'
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: "29"
+
+      - name: Set up OTP 29 (macOS)
+        if: runner.os == 'macOS'
+        run: brew install erlang
+
+      - name: Install the nightly Elixir build of main
+        run: |
+          curl -fsSL https://builds.hex.pm/builds/elixir/main-otp-29.zip -o "$RUNNER_TEMP/elixir.zip"
+          mkdir -p "$RUNNER_TEMP/elixir"
+          unzip -q "$RUNNER_TEMP/elixir.zip" -d "$RUNNER_TEMP/elixir"
+          echo "$RUNNER_TEMP/elixir/bin" >> "$GITHUB_PATH"
+
+      # The dist depends only on what Bazel builds libbeam from; their tree
+      # hashes name it without hashing every file.
+      - name: Name libbeam's inputs
+        id: inputs
+        run: echo "hash=$(git rev-parse HEAD:libbeam HEAD:bazel HEAD:beam HEAD:BUILD.bazel HEAD:MODULE.bazel HEAD:MODULE.bazel.lock HEAD:.bazelrc HEAD:.bazelversion | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore libbeam
+        id: libbeam
+        uses: actions/cache@v6
+        with:
+          path: runtime/.libbeam/dist
+          key: libbeam-dist-${{ runner.os }}-${{ runner.arch }}-${{ steps.inputs.outputs.hash }}
+
+      - name: Set up Bazel
+        if: steps.libbeam.outputs.cache-hit != 'true'
+        uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-cache: true
+          disk-cache: runtime-${{ matrix.os }}
+          repository-cache: true
+
+      - name: Build libbeam
+        if: steps.libbeam.outputs.cache-hit != 'true'
+        working-directory: runtime
+        run: scripts/libbeam.sh
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy --no-self-update
+          rustup default stable
+
+      - name: Test
+        working-directory: runtime
+        run: cargo test --locked
+
+      - name: Lint
+        working-directory: runtime
+        run: cargo clippy --all-targets --locked -- -D warnings
