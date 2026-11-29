@@ -99,25 +99,21 @@ Logs go to stderr, as text or `--log-format json`, filtered by `MIDGARD_LOG`
 
 ## Build and test
 
-The binary links libbeam statically from a `//libbeam:dist` directory, built
-from the libbeam in this repository (it needs what libbeam needs: Bazel, OTP 29,
-Elixir 1.21 and Perl). Then use Cargo as usual:
+Cargo builds the binary and the libbeam it links statically, from this
+repository's root ([RFD0009](../docs/rfds/RFD0009-cargo-builds-libbeam.md)):
 
 ```sh
-scripts/libbeam.sh                                    # bazel builds //libbeam:dist into .libbeam/
-cargo build --release
-cargo test                                            # needs erlc (OTP 29) on PATH
+cargo build --release --bin midgard       # target/release/midgard
+cargo test -p midgard                     # needs OTP 29 and Elixir 1.21 on PATH
 ```
 
-`LIBBEAM_DIST` points Cargo at another dist directory.
-
-`scripts/smoke-elixir.sh` packs, serves and calls
+`runtime/scripts/smoke-elixir.sh` packs, serves and calls
 [`examples/hello_worker`](../examples/hello_worker) with the Elixir on your
 PATH. The [Elixir main](../.github/workflows/elixir-main.yml) workflow runs it
 every night with the latest nightly Elixir.
 
 ## Layout
 
-- [`crates/libbeam-sys`](crates/libbeam-sys): the C API (`libbeam.h`) declared by hand, and the link line from `lib/link.txt`.
+- [`../libbeam`](../libbeam): `libbeam-sys`, which compiles libbeam and declares its C API (`libbeam.h`) by hand.
 - [`crates/libbeam`](crates/libbeam): the safe API. Handles aren't `Send`: libbeam takes calls only on the thread that created the Engine.
 - [`crates/midgard`](crates/midgard): the binary. `engine.rs` is the one thread that calls libbeam; `traffic.rs` and `control.rs` are the HTTP sides; `manifest.rs`, `artifact.rs`, `config.rs` and `protocol.rs` parse what comes in. `pack/` reads BEAM, `.app` and external-term files and resolves what ships.

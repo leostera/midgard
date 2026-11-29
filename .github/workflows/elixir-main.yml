@@ -37,30 +37,13 @@ jobs:
           unzip -q "$RUNNER_TEMP/elixir.zip" -d "$RUNNER_TEMP/elixir"
           echo "$RUNNER_TEMP/elixir/bin" >> "$GITHUB_PATH"
 
-      # The dist depends only on what Bazel builds libbeam from; their tree
-      # hashes name it without hashing every file.
-      - name: Name libbeam's inputs
-        id: inputs
-        run: echo "hash=$(git rev-parse HEAD:libbeam HEAD:bazel HEAD:BUILD.bazel HEAD:MODULE.bazel HEAD:MODULE.bazel.lock HEAD:.bazelrc HEAD:.bazelversion | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
-
-      - name: Restore libbeam
-        id: libbeam
-        uses: actions/cache@v6
-        with:
-          path: runtime/.libbeam/dist
-          key: libbeam-dist-${{ runner.os }}-${{ steps.inputs.outputs.hash }}
-
-      - name: Build libbeam
-        if: steps.libbeam.outputs.cache-hit != 'true'
-        working-directory: runtime
-        run: scripts/libbeam.sh
-
-      - name: Build midgard
-        working-directory: runtime
+      - name: Set up Rust
         run: |
           rustup toolchain install stable --profile minimal --no-self-update
-          cargo +stable build --release --locked --bin midgard
+          rustup default stable
+
+      - name: Build midgard
+        run: cargo build --release --locked --bin midgard
 
       - name: Pack, serve and call the Elixir example
-        working-directory: runtime
-        run: scripts/smoke-elixir.sh
+        run: runtime/scripts/smoke-elixir.sh

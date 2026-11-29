@@ -1,36 +1,26 @@
 name: libbeam
 
-# libbeam's test suite, for every change to what Bazel builds it from
-# (RFD0008). Windows runs too, but may fail until GitHub's runners are known
-# to have a toolchain close enough to the one libbeam is tested with.
+# libbeam's generated sources and tests (RFD0009). Windows runs too, but may
+# fail until GitHub's runners are known to have a toolchain close enough to
+# the one libbeam is tested with.
 
 on:
   push:
     paths:
       - .github/workflows/libbeam.yml
       - libbeam/**
-      - bazel/**
-      - bench/BUILD.bazel
       - bench/scheduler/**
-      - BUILD.bazel
-      - MODULE.bazel
-      - MODULE.bazel.lock
-      - .bazelrc
-      - .bazelversion
-      - .bazelignore
+      - Cargo.toml
+      - Cargo.lock
+      - .cargo/**
   pull_request:
     paths:
       - .github/workflows/libbeam.yml
       - libbeam/**
-      - bazel/**
-      - bench/BUILD.bazel
       - bench/scheduler/**
-      - BUILD.bazel
-      - MODULE.bazel
-      - MODULE.bazel.lock
-      - .bazelrc
-      - .bazelversion
-      - .bazelignore
+      - Cargo.toml
+      - Cargo.lock
+      - .cargo/**
   workflow_dispatch:
 
 permissions:
@@ -40,12 +30,40 @@ concurrency:
   group: libbeam-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
+  # The committed tables and fixtures are exactly what this commit's sources
+  # and the pinned OTP produce. erlc records its version in every .beam, so
+  # this needs the OTP release that libbeam/regen/otp.toml names.
+  regen:
+    name: regen --check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up OTP 29.1.2
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: "29.1.2"
+          version-type: strict
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      - name: Check the generated files
+        run: cargo run --locked -p libbeam-regen -- --check
+
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.experimental }}
-    timeout-minutes: 150
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -78,34 +96,27 @@ jobs:
           unzip -q "$RUNNER_TEMP/elixir.zip" -d "$RUNNER_TEMP/elixir"
           echo "$RUNNER_TEMP/elixir/bin" >> "$GITHUB_PATH"
 
-      # The runner's Visual Studio standard library requires clang-cl 22.
+      # libbeam builds with clang-cl on Windows, and the runner's Visual
+      # Studio standard library requires clang-cl 22.
       - name: Set up LLVM (Windows)
         if: runner.os == 'Windows'
         run: |
           choco upgrade llvm -y --no-progress
           & 'C:\Program Files\LLVM\bin\clang-cl.exe' --version
+          "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+          "CC=clang-cl" >> $env:GITHUB_ENV
+          "CXX=clang-cl" >> $env:GITHUB_ENV
 
-      - name: Set up Bazel
-        uses: bazel-contrib/setup-bazel@0.19.2
-        with:
-          bazelisk-cache: true
-          disk-cache: libbeam-${{ matrix.os }}
-          repository-cache: true
-
-      - name: Test (Linux, macOS)
-        if: runner.os != 'Windows'
-        run: bazel test //...
-
-      # Bazel runs genrules in Git bash and builds with clang-cl. Git bash
-      # would rewrite //... into a path, and Windows paths get long under
-      # Bazel's default output root.
-      - name: Test (Windows)
-        if: runner.os == 'Windows'
+      - name: Set up Rust
         shell: bash
-        env:
-          BAZEL_SH: C:\Program Files\Git\bin\bash.exe
-          BAZEL_LLVM: C:\Program Files\LLVM
-          MSYS_NO_PATHCONV: "1"
         run: |
-          export PATH="/c/Program Files/LLVM/bin:$PATH"
-          bazel --output_user_root=C:/b test //...
+          rustup toolchain install stable --profile minimal --component clippy --no-self-update
+          rustup default stable
+
+      - name: Test
+        run: cargo test --locked --no-fail-fast -p libbeam-sys -p libbeam-tests -p libbeam-regen -p libbeam-dist
+
+      # Also after failed tests, so one run reports both.
+      - name: Lint
+        if: success() || failure()
+        run: cargo clippy --locked --all-targets -p libbeam-sys -p libbeam-tests -p libbeam-regen -p libbeam-dist -- -D warnings

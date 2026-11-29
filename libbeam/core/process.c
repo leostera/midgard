@@ -76,7 +76,7 @@ int beam_instruction_supported(unsigned op)
 {
     switch(op) {
     case op_i_load_nif: return 1; /* reviewed capability boundary, never NIF execution */
-#include "beam_dispatch_support.inc"
+#include "dispatch_support.inc"
     default:return 0;
     }
 }
@@ -496,7 +496,7 @@ dispatch:
         if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
         goto capability_denied;
     }
-#include "beam_dispatch_generated.inc"
+#include "dispatch.inc"
     OpCase(call_bif_W): {
         /* Owned adaptation of generated call_bif_W and nif_bif__epilogue. The
          * closed positive catalog has heavy allocating BIFs. Only decimal

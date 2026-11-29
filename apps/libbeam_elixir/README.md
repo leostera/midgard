@@ -20,7 +20,8 @@ mix midgard.test
 cd apps/libbeam_elixir && LIBBEAM_PORT_NATIVE=1 mix test
 ```
 
-`build.sh` rebuilds libbeam with Bazel and links the native host from source.
+`build.sh` has Cargo build libbeam's bundle (`libbeam-dist`) and links the
+native host against it.
 The produced `priv/libbeam_host` is local and ignored by Git. No prebuilt
 platform binaries or implicit lookup in a sibling checkout are shipped.
 

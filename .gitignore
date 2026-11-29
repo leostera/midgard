@@ -15,14 +15,17 @@ erl_crash.dump
 /packages/gleam/manifest.toml
 
 # Repository-level development outputs.
+/target/
 .DS_Store
 __pycache__/
 *.py[cod]
 /build/
-# Bazel's convenience links, named after the checkout's directory.
-/bazel-*
-# libbeam's fuzz corpus holds BEAM files on purpose.
+# libbeam's fuzz corpus holds BEAM files on purpose, and
+# `cargo run -p libbeam-regen` writes these, which are committed (RFD0009).
 !/libbeam/tests/fuzz_corpus/**
+!/libbeam/tests/generated/**
+!/libbeam/examples/hello_worker_http/*.beam
+!/bench/scheduler/sched_work.beam
 /libbeam/build/
 /libbeam/cmake-build-*/
 /libbeam/CMakeUserPresets.json

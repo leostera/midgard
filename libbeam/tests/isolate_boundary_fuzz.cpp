@@ -17,23 +17,10 @@ ByteView view(const Bytes& bytes) { return {bytes.data(), bytes.size()}; }
 ByteView view(std::string_view bytes) {
     return {reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()};
 }
+// Fixtures are relative to the repository root, which libbeam-tests passes
+// in LIBBEAM_TEST_ROOT.
 std::string fixture_path(const char* path) {
-    if (const char* directory = std::getenv("TEST_SRCDIR")) {
-        const char* workspace = std::getenv("TEST_WORKSPACE");
-        if (!workspace) bug();
-        return std::string(directory) + "/" + workspace + "/" + path;
-    }
-    if (const char* directory = std::getenv("RUNFILES_DIR"))
-        return std::string(directory) + "/_main/" + path;
-    if (const char* manifest = std::getenv("RUNFILES_MANIFEST_FILE")) {
-        std::ifstream entries(manifest);
-        std::string line, key = std::string("_main/") + path;
-        while (std::getline(entries, line)) {
-            const auto separator = line.find(' ');
-            if (separator != std::string::npos && line.substr(0, separator) == key)
-                return line.substr(separator + 1);
-        }
-    }
+    if (const char* root = std::getenv("LIBBEAM_TEST_ROOT")) return std::string(root) + "/" + path;
     bug();
 }
 Bytes read_fixture(const char* path) {
@@ -42,11 +29,11 @@ Bytes read_fixture(const char* path) {
     return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
 }
 const Bytes& image_a() {
-    static const Bytes image = read_fixture("libbeam/fixtures/probe_a_fixture/probe.beam");
+    static const Bytes image = read_fixture("libbeam/tests/generated/probe_a/probe.beam");
     return image;
 }
 const Bytes& image_b() {
-    static const Bytes image = read_fixture("libbeam/fixtures/probe_b_fixture/probe.beam");
+    static const Bytes image = read_fixture("libbeam/tests/generated/probe_b/probe.beam");
     return image;
 }
 Bytes result(Call call, bool allow_guest_exception = false) {

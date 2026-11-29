@@ -1,6 +1,6 @@
 """Summarize an xctrace Time Profiler export: self and inclusive time by function.
 
-On macOS, record, symbolicate (or Bazel binaries show bare addresses), export:
+On macOS, record, symbolicate (or the samples show bare addresses), export:
 
     xcrun xctrace record --template 'Time Profiler' --output T.trace --launch -- BINARY ARGS...
     xcrun xctrace symbolicate --input T.trace --dsym BINARY

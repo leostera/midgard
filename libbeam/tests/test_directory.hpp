@@ -2,7 +2,6 @@
 // Copyright 2026 Leandro Ostera <leandro@ostera.io>
 #pragma once
 #include <atomic>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -10,15 +9,14 @@
 #include <string>
 
 namespace libbeam_test {
-// A fresh directory under Bazel's TEST_TMPDIR, as mkdtemp makes, portably:
-// create_directory fails on an existing path.
+// A fresh directory under the system's temporary directory, as mkdtemp
+// makes, portably: create_directory fails on an existing path.
 inline std::filesystem::path make_unique_directory(const std::string& prefix) {
-    const char* temporary = std::getenv("TEST_TMPDIR");
-    if (!temporary) throw std::runtime_error("Bazel TEST_TMPDIR is missing");
+    const auto temporary = std::filesystem::temp_directory_path();
     static std::atomic<unsigned> created{0};
     std::random_device random;
     for (unsigned attempt = 0; attempt < 100; ++attempt) {
-        const auto candidate = std::filesystem::path(temporary) /
+        const auto candidate = temporary /
             (prefix + "-" + std::to_string(random()) + "-" + std::to_string(created++));
         std::error_code error;
         if (std::filesystem::create_directory(candidate, error)) return candidate;

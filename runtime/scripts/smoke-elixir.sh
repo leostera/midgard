@@ -3,13 +3,13 @@
 # midgard binary and checks its answers. The Elixir main workflow runs this
 # every night, so a change in Elixir that libbeam can't run shows up there.
 #
-#   scripts/smoke-elixir.sh                       uses target/release/midgard
-#   MIDGARD=path/to/midgard scripts/smoke-elixir.sh
+#   runtime/scripts/smoke-elixir.sh              uses target/release/midgard
+#   MIDGARD=path/to/midgard runtime/scripts/smoke-elixir.sh
 set -euo pipefail
 
-runtime=$(cd -- "$(dirname -- "$0")/.." && pwd)
-example=$(cd -- "$runtime/../examples/hello_worker" && pwd)
-midgard=${MIDGARD:-$runtime/target/release/midgard}
+root=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+example=$(cd -- "$root/examples/hello_worker" && pwd)
+midgard=${MIDGARD:-$root/target/release/midgard}
 work=$(mktemp -d "${TMPDIR:-/tmp}/midgard-smoke.XXXXXX")
 server=
 

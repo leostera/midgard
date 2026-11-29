@@ -1,0 +1,37 @@
+[package]
+name = "libbeam-tests"
+description = "libbeam's tests and benchmarks: Rust tests of the engine, and its C and C++ test programs (RFD0009)"
+version.workspace = true
+edition.workspace = true
+license = "Apache-2.0"
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+build = "build.rs"
+
+[lib]
+path = "src/lib.rs"
+
+# Run optimised: cargo bench -p libbeam-tests --bench scheduler -- --suites=cpu,echo
+[[bench]]
+name = "scheduler"
+path = "benches/scheduler.rs"
+harness = false
+
+[dependencies]
+# libbeam-sys exports the archives and flags build.rs compiles programs with.
+libbeam-sys.workspace = true
+libbeam.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+regex.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+# The parallel tests time Darwin's precise timer, which std doesn't offer.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+libc = "0.2"
+
+[build-dependencies]
+cc.workspace = true

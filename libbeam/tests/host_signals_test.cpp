@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Leandro Ostera <leandro@ostera.io>
 #include <libbeam/engine.hpp>
-#include "test_process.hpp"
+#include "check.hpp"
 #include <array>
 #include <cfenv>
 #include <fstream>
@@ -9,8 +9,6 @@
 #include <cerrno>
 #include <csignal>
 #include <cstdlib>
-#include <gtest/gtest.h>
-#include <gtest/gtest-spi.h>
 #include <pthread.h>
 #include <system_error>
 #include <vector>
@@ -21,8 +19,8 @@ struct FloatingState { int round, flags; };
 FloatingState floating_snapshot() { return {std::fegetround(), std::fetestexcept(FE_ALL_EXCEPT)}; }
 void expect_same_floating(FloatingState expected) {
     const auto actual = floating_snapshot();
-    EXPECT_EQ(expected.round, actual.round);
-    EXPECT_EQ(expected.flags, actual.flags);
+    CHECK_EQ(expected.round, actual.round);
+    CHECK_EQ(expected.flags, actual.flags);
 }
 class HostFloatingConfiguration {
 public:
@@ -34,7 +32,7 @@ public:
             throw std::runtime_error("cannot configure floating environment");
         }
     }
-    ~HostFloatingConfiguration() { EXPECT_EQ(std::fesetenv(&original_), 0); }
+    ~HostFloatingConfiguration() { CHECK_EQ(std::fesetenv(&original_), 0); }
     HostFloatingConfiguration(const HostFloatingConfiguration&) = delete;
     HostFloatingConfiguration& operator=(const HostFloatingConfiguration&) = delete;
 private:
@@ -63,21 +61,20 @@ SignalState snapshot() {
 }
 void expect_same_mask(const sigset_t& expected, const sigset_t& actual) {
     for (int signal = 1; signal < NSIG; ++signal)
-        EXPECT_EQ(sigismember(&expected, signal), sigismember(&actual, signal)) << "signal " << signal;
+        CHECK_EQ(sigismember(&expected, signal), sigismember(&actual, signal));
 }
 void expect_same_state(const SignalState& before) {
     const auto after = snapshot();
     for (size_t i = 0; i < signals.size(); ++i) {
-        SCOPED_TRACE(signals[i]);
-        EXPECT_EQ(before.actions[i].sa_handler, after.actions[i].sa_handler);
-        EXPECT_EQ(before.actions[i].sa_flags, after.actions[i].sa_flags);
+        CHECK(before.actions[i].sa_handler == after.actions[i].sa_handler);
+        CHECK_EQ(before.actions[i].sa_flags, after.actions[i].sa_flags);
         expect_same_mask(before.actions[i].sa_mask, after.actions[i].sa_mask);
     }
     expect_same_mask(before.mask, after.mask);
-    EXPECT_EQ(before.stack.ss_flags, after.stack.ss_flags);
+    CHECK_EQ(before.stack.ss_flags, after.stack.ss_flags);
     if (!(before.stack.ss_flags & SS_DISABLE)) {
-        EXPECT_EQ(before.stack.ss_sp, after.stack.ss_sp);
-        EXPECT_EQ(before.stack.ss_size, after.stack.ss_size);
+        CHECK(before.stack.ss_sp == after.stack.ss_sp);
+        CHECK_EQ(before.stack.ss_size, after.stack.ss_size);
     }
 }
 class HostSignalConfiguration {
@@ -116,7 +113,7 @@ private:
         // Restore handlers/stack before unblocking the caller's original mask.
         while (installed_) {
             --installed_;
-            EXPECT_EQ(sigaction(signals[installed_], &original_.actions[installed_], nullptr), 0);
+            CHECK_EQ(sigaction(signals[installed_], &original_.actions[installed_], nullptr), 0);
         }
         if (stack_installed_) {
             auto restored = original_.stack;
@@ -127,13 +124,13 @@ private:
                 restored.ss_size = stack_memory_.size();
             }
             if (sigaltstack(&restored, nullptr) != 0) {
-                ADD_FAILURE() << "Cannot restore alternate stack: " << errno;
+                std::cerr << "cannot restore the alternate stack: " << errno << '\n';
                 std::abort(); // Never free storage still registered as a stack.
             }
             stack_installed_ = false;
         }
         if (mask_installed_) {
-            EXPECT_EQ(pthread_sigmask(SIG_SETMASK, &original_.mask, nullptr), 0);
+            CHECK_EQ(pthread_sigmask(SIG_SETMASK, &original_.mask, nullptr), 0);
             mask_installed_ = false;
         }
     }
@@ -147,30 +144,30 @@ private:
 };
 libbeam::Deadline deadline() { return std::chrono::steady_clock::now() + std::chrono::seconds(5); }
 void expect_usr1_delivery(sig_atomic_t expected) {
-    ASSERT_EQ(pthread_kill(pthread_self(), SIGUSR1), 0);
-    EXPECT_EQ(delivered, expected);
+    REQUIRE(pthread_kill(pthread_self(), SIGUSR1) == 0);
+    CHECK_EQ(delivered, expected);
 }
-TEST(HostSignals, ObserverDetectsSignalMaskMutation) {
+void observer_detects_signal_mask_mutation() {
     HostSignalConfiguration configuration;
     const auto before = snapshot();
     auto changed = before.mask;
     syscall_ok(sigdelset(&changed, SIGUSR2));
     pthread_ok(pthread_sigmask(SIG_SETMASK, &changed, nullptr));
-    EXPECT_NONFATAL_FAILURE(expect_same_state(before), "signal");
+    CHECK(libbeam_check::fails([&] { expect_same_state(before); }));
     pthread_ok(pthread_sigmask(SIG_SETMASK, &before.mask, nullptr));
     expect_same_state(before);
 }
-TEST(HostSignals, ObserverDetectsFloatingRoundingMutation) {
+void observer_detects_floating_rounding_mutation() {
     HostFloatingConfiguration configuration;
     const auto before = floating_snapshot();
-    ASSERT_EQ(std::fesetround(FE_DOWNWARD), 0);
-    EXPECT_NONFATAL_FAILURE(expect_same_floating(before), "round");
-    ASSERT_EQ(std::fesetround(before.round), 0);
+    REQUIRE(std::fesetround(FE_DOWNWARD) == 0);
+    CHECK(libbeam_check::fails([&] { expect_same_floating(before); }));
+    REQUIRE(std::fesetround(before.round) == 0);
     expect_same_floating(before);
 }
-TEST(HostSignals, PublicEngineAndIsolatesPreserveHostState) {
+void public_engine_and_isolates_preserve_host_state() {
     std::ifstream file(fixture, std::ios::binary);
-    ASSERT_TRUE(file.good());
+    REQUIRE(file.good());
     const libbeam::Bytes beam{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
     const auto original = snapshot();
     {
@@ -180,33 +177,32 @@ TEST(HostSignals, PublicEngineAndIsolatesPreserveHostState) {
         const auto before = snapshot();
         delivered = 0;
         for (unsigned iteration = 0; iteration < 3; ++iteration) {
-            SCOPED_TRACE(iteration);
             auto created = libbeam::Engine::create();
-            ASSERT_TRUE(std::holds_alternative<libbeam::Engine>(created));
+            REQUIRE(std::holds_alternative<libbeam::Engine>(created));
             auto engine = std::move(std::get<libbeam::Engine>(created));
             expect_same_state(before);
             expect_same_floating(floating_before);
             expect_usr1_delivery(static_cast<sig_atomic_t>(iteration * 2 + 1));
             {
                 auto created_isolate = engine.create_isolate();
-                ASSERT_TRUE(std::holds_alternative<libbeam::Isolate>(created_isolate));
+                REQUIRE(std::holds_alternative<libbeam::Isolate>(created_isolate));
                 auto isolate = std::move(std::get<libbeam::Isolate>(created_isolate));
                 expect_same_state(before);
-                ASSERT_FALSE(isolate.load_module({beam.data(), beam.size()}));
+                REQUIRE(!isolate.load_module({beam.data(), beam.size()}));
                 const libbeam::Bytes payload{0, 255, 42};
                 auto started = isolate.start("add_slice", "rounded", {payload.data(), payload.size()});
-                ASSERT_TRUE(std::holds_alternative<libbeam::Call>(started));
+                REQUIRE(std::holds_alternative<libbeam::Call>(started));
                 auto call = std::move(std::get<libbeam::Call>(started));
                 auto reply = call.wait_until(deadline());
-                ASSERT_TRUE(std::holds_alternative<libbeam::Bytes>(reply));
-                EXPECT_EQ(std::get<libbeam::Bytes>(reply), payload);
+                REQUIRE(std::holds_alternative<libbeam::Bytes>(reply));
+                CHECK(std::get<libbeam::Bytes>(reply) == payload);
                 expect_same_state(before);
                 expect_same_floating(floating_before);
                 auto stopped = isolate.stop();
-                ASSERT_TRUE(std::holds_alternative<libbeam::Reclamation>(stopped));
-                EXPECT_FALSE(std::get<libbeam::Reclamation>(stopped).wait_until(deadline()));
+                REQUIRE(std::holds_alternative<libbeam::Reclamation>(stopped));
+                CHECK(!std::get<libbeam::Reclamation>(stopped).wait_until(deadline()));
             }
-            EXPECT_FALSE(engine.shutdown(deadline()));
+            CHECK(!engine.shutdown(deadline()));
             expect_same_state(before);
             expect_same_floating(floating_before);
             expect_usr1_delivery(static_cast<sig_atomic_t>(iteration * 2 + 2));
@@ -216,8 +212,10 @@ TEST(HostSignals, PublicEngineAndIsolatesPreserveHostState) {
 }
 }  // namespace
 int main(int argc, char** argv) {
-    testing::InitGoogleTest(&argc, argv);
-    if (argc != 2) return 2;
-    fixture = libbeam_test::runfile(argv[1]);
-    return RUN_ALL_TESTS();
+    if (argc != 2) { std::cerr << "usage: host_signals_test ADD_SLICE_BEAM\n"; return 2; }
+    fixture = argv[1];
+    observer_detects_signal_mask_mutation();
+    observer_detects_floating_rounding_mutation();
+    public_engine_and_isolates_preserve_host_state();
+    return libbeam_check::exit_status();
 }

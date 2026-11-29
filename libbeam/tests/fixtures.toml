@@ -1,0 +1,104 @@
+# The fixtures `cargo run -p libbeam-regen` compiles, besides libbeam's own tables
+# (RFD0009). Paths are relative to the repository root, and every output is
+# committed. Tests never compile fixtures; they read these files.
+#
+# Every NAME.erl or NAME.S directly in libbeam/tests/fixtures/ compiles with
+# `erlc +deterministic` to libbeam/tests/generated/NAME.beam, unless it is listed
+# under [[erlc]] below: a listed source compiles only as listed, into `outdir`.
+
+[[erlc]]
+srcs = ["bench/scheduler/sched_work.erl"]
+outdir = "bench/scheduler"
+
+[[erlc]]
+srcs = ["libbeam/examples/hello_worker_http/bor_slice.erl"]
+outdir = "libbeam/examples/hello_worker_http"
+
+[[erlc]]
+srcs = ["libbeam/examples/hello_worker_http/callback_append_slice.erl"]
+outdir = "libbeam/examples/hello_worker_http"
+
+[[erlc]]
+srcs = ["libbeam/examples/hello_worker_http/float_load_slice.erl"]
+outdir = "libbeam/examples/hello_worker_http"
+
+[[erlc]]
+srcs = ["libbeam/examples/hello_worker_http/float_sub_slice.erl"]
+outdir = "libbeam/examples/hello_worker_http"
+
+[[erlc]]
+srcs = ["libbeam/examples/hello_worker_http/match_string_slice.erl"]
+outdir = "libbeam/examples/hello_worker_http"
+
+[[erlc]]
+srcs = ["libbeam/examples/hello_worker_http/remote_append_slice.erl"]
+outdir = "libbeam/examples/hello_worker_http"
+
+[[erlc]]
+srcs = ["libbeam/examples/hello_worker_http/skip_bits_slice.erl"]
+outdir = "libbeam/examples/hello_worker_http"
+
+[[erlc]]
+srcs = ["libbeam/tests/fixtures/batch_conflict/batch_alpha.erl"]
+outdir = "libbeam/tests/generated/batch_conflict"
+
+[[erlc]]
+srcs = ["libbeam/tests/fixtures/rounding_slice.erl"]
+outdir = "libbeam/tests/generated/ceil"
+flags = ["-DOP=ceil"]
+
+[[erlc]]
+srcs = ["libbeam/tests/fixtures/fun_slice.erl"]
+outdir = "libbeam/tests/generated"
+
+[[erlc]]
+srcs = ["libbeam/tests/fixtures/fun_slice.erl"]
+outdir = "libbeam/tests/generated/no_line_info"
+flags = ["+no_line_info"]
+
+[[erlc]]
+srcs = ["libbeam/tests/fixtures/two_isolates/a/probe.erl"]
+outdir = "libbeam/tests/generated/probe_a"
+
+[[erlc]]
+srcs = ["libbeam/tests/fixtures/two_isolates/b/probe.erl"]
+outdir = "libbeam/tests/generated/probe_b"
+
+[[erlc]]
+srcs = ["libbeam/tests/fixtures/rounding_slice.erl"]
+outdir = "libbeam/tests/generated/round"
+flags = ["-DOP=round"]
+
+[[erlc]]
+srcs = ["libbeam/tests/fixtures/rounding_slice.erl"]
+outdir = "libbeam/tests/generated/trunc"
+flags = ["-DOP=trunc"]
+
+# `escript SCRIPT ARGS... OUT EXTRA...` writes OUT.
+
+[[escript]]
+script = "libbeam/examples/hello_worker_http/assemble_unchecked_list.escript"
+args = ["libbeam/examples/hello_worker_http/checked_list_slice.S"]
+out = "libbeam/examples/hello_worker_http/checked_list_rxr_slice.beam"
+extra = ["rxr"]
+
+[[escript]]
+script = "libbeam/examples/hello_worker_http/assemble_unchecked_list.escript"
+args = ["libbeam/examples/hello_worker_http/checked_list_slice.S"]
+out = "libbeam/examples/hello_worker_http/checked_list_slice.beam"
+
+[[escript]]
+script = "libbeam/examples/hello_worker_http/assemble_unchecked_list.escript"
+args = ["libbeam/examples/hello_worker_http/checked_list_slice.S"]
+out = "libbeam/examples/hello_worker_http/checked_list_tl_slice.beam"
+extra = ["tl"]
+
+[[escript]]
+script = "libbeam/examples/hello_worker_http/assemble_unchecked_list.escript"
+args = ["libbeam/examples/hello_worker_http/checked_list_slice.S"]
+out = "libbeam/examples/hello_worker_http/checked_list_x_slice.beam"
+extra = ["x"]
+
+[[escript]]
+script = "libbeam/tests/fixtures/type_predicates_reference.escript"
+out = "libbeam/tests/generated/type-predicates.txt"

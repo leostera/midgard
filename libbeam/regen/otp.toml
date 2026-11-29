@@ -1,0 +1,12 @@
+# The OTP libbeam adapts (RFD0009). Only `cargo run -p libbeam-regen` reads it.
+
+# OTP's sources: what libbeam's copies, generated tables and audits start from.
+[source]
+commit = "f38c774b2f2efd236f57279471e09d10094a839c"
+url = "https://github.com/erlang/otp/archive/f38c774b2f2efd236f57279471e09d10094a839c.tar.gz"
+sha256 = "81db3caec58d28973e323be94e46a8a4b381cbb10d3970668d0e253dd9ab3b4f"
+
+# The compiler that builds the committed fixtures. erlc writes its version
+# into every .beam, so regen refuses any other; OTP 29.1.2 ships this one.
+[compiler]
+version = "10.0.7"

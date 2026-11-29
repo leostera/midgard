@@ -1,0 +1,19 @@
+[package]
+name = "libbeam-regen"
+description = "Writes libbeam's generated sources and compiled test fixtures (RFD0009)"
+version.workspace = true
+edition.workspace = true
+license = "Apache-2.0"
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+flate2 = "1.1"
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tar = "0.4"
+tempfile.workspace = true
+toml = "0.9"

@@ -11,3 +11,9 @@ libbeam/core/otp/atom.names -whitespace
 libbeam/tools/otp/make_tables -whitespace
 libbeam/tools/otp/beam_makeops -whitespace
 libbeam/core/otp/opcodes/**/*.tab -whitespace
+
+# Written by `cargo run -p libbeam-regen` and checked by its --check (RFD0009).
+libbeam/generated/** linguist-generated
+libbeam/tests/generated/** linguist-generated
+libbeam/examples/hello_worker_http/*.beam linguist-generated
+bench/scheduler/sched_work.beam linguist-generated

@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Leandro Ostera <leandro@ostera.io>
 #include <libbeam/engine.hpp>
-#include "test_process.hpp"
+#include "check.hpp"
 #include <fstream>
 #include <iterator>
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
-#include <gtest/gtest.h>
 #include <system_error>
 #include <termios.h>
 #include <unistd.h>
@@ -48,8 +47,8 @@ public:
         checked(dup2(slave_.get(), STDIN_FILENO));
     }
     ~TerminalInput() {
-        EXPECT_EQ(dup2(original_.get(), STDIN_FILENO), STDIN_FILENO);
-        EXPECT_EQ(fcntl(STDIN_FILENO, F_SETFD, original_flags_), 0);
+        CHECK_EQ(dup2(original_.get(), STDIN_FILENO), STDIN_FILENO);
+        CHECK_EQ(fcntl(STDIN_FILENO, F_SETFD, original_flags_), 0);
     }
     TerminalInput(const TerminalInput&) = delete;
     TerminalInput& operator=(const TerminalInput&) = delete;
@@ -78,59 +77,60 @@ bool same_state(const TerminalState& a, const TerminalState& b) {
 }
 void exercise_engine(const TerminalState& before) {
     std::ifstream file(fixture, std::ios::binary);
-    ASSERT_TRUE(file.good());
+    REQUIRE(file.good());
     const libbeam::Bytes beam{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
     auto created = libbeam::Engine::create();
-    ASSERT_TRUE(std::holds_alternative<libbeam::Engine>(created));
+    REQUIRE(std::holds_alternative<libbeam::Engine>(created));
     auto engine = std::move(std::get<libbeam::Engine>(created));
-    EXPECT_TRUE(same_state(before, snapshot()));
+    CHECK(same_state(before, snapshot()));
     {
         auto isolated = engine.create_isolate();
-        ASSERT_TRUE(std::holds_alternative<libbeam::Isolate>(isolated));
+        REQUIRE(std::holds_alternative<libbeam::Isolate>(isolated));
         auto isolate = std::move(std::get<libbeam::Isolate>(isolated));
-        ASSERT_FALSE(isolate.load_module({beam.data(), beam.size()}));
+        REQUIRE(!isolate.load_module({beam.data(), beam.size()}));
         const libbeam::Bytes payload{0, 255, 42};
         auto started = isolate.start("add_slice", "rounded", {payload.data(), payload.size()});
-        ASSERT_TRUE(std::holds_alternative<libbeam::Call>(started));
+        REQUIRE(std::holds_alternative<libbeam::Call>(started));
         auto call = std::move(std::get<libbeam::Call>(started));
         auto reply = call.wait_until(std::chrono::steady_clock::now() + std::chrono::seconds(5));
-        ASSERT_TRUE(std::holds_alternative<libbeam::Bytes>(reply));
-        EXPECT_EQ(std::get<libbeam::Bytes>(reply), payload);
-        EXPECT_TRUE(same_state(before, snapshot()));
+        REQUIRE(std::holds_alternative<libbeam::Bytes>(reply));
+        CHECK(std::get<libbeam::Bytes>(reply) == payload);
+        CHECK(same_state(before, snapshot()));
         auto stopped = isolate.stop();
-        ASSERT_TRUE(std::holds_alternative<libbeam::Reclamation>(stopped));
-        EXPECT_FALSE(std::get<libbeam::Reclamation>(stopped).wait_until(std::chrono::steady_clock::now() + std::chrono::seconds(5)));
+        REQUIRE(std::holds_alternative<libbeam::Reclamation>(stopped));
+        CHECK(!std::get<libbeam::Reclamation>(stopped).wait_until(std::chrono::steady_clock::now() + std::chrono::seconds(5)));
     }
-    EXPECT_FALSE(engine.shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5)));
-    EXPECT_TRUE(same_state(before, snapshot()));
+    CHECK(!engine.shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5)));
+    CHECK(same_state(before, snapshot()));
 }
-class HostTerminal : public testing::TestWithParam<bool> {};
-TEST_P(HostTerminal, EngineAndIsolateLifetimePreserveStdin) {
-    TerminalInput terminal(GetParam());
+void engine_and_isolate_lifetime_preserve_stdin(bool nonblocking) {
+    TerminalInput terminal(nonblocking);
     const auto before = snapshot();
     exercise_engine(before);
     exercise_engine(before);
 }
-INSTANTIATE_TEST_SUITE_P(BlockingModes, HostTerminal, testing::Bool());
 
-TEST(TerminalObserver, DetectsNonblockingReset) {
+void observer_detects_nonblocking_reset() {
     TerminalInput terminal(true);
     const auto before = snapshot();
     checked(fcntl(STDIN_FILENO, F_SETFL, before.file_flags & ~O_NONBLOCK));
-    EXPECT_FALSE(same_state(before, snapshot()));
+    CHECK(!same_state(before, snapshot()));
 }
-TEST(TerminalObserver, DetectsTermiosMutation) {
+void observer_detects_termios_mutation() {
     TerminalInput terminal(false);
     const auto before = snapshot();
     auto changed = before.attributes;
     changed.c_lflag ^= ECHO;
     checked(tcsetattr(STDIN_FILENO, TCSANOW, &changed));
-    EXPECT_FALSE(same_state(before, snapshot()));
+    CHECK(!same_state(before, snapshot()));
 }
 }  // namespace
 int main(int argc, char** argv) {
-    testing::InitGoogleTest(&argc, argv);
-    if (argc != 2) return 2;
-    fixture = libbeam_test::runfile(argv[1]);
-    return RUN_ALL_TESTS();
+    if (argc != 2) { std::cerr << "usage: host_terminal_test ADD_SLICE_BEAM\n"; return 2; }
+    fixture = argv[1];
+    engine_and_isolate_lifetime_preserve_stdin(false);
+    engine_and_isolate_lifetime_preserve_stdin(true);
+    observer_detects_nonblocking_reset();
+    observer_detects_termios_mutation();
+    return libbeam_check::exit_status();
 }

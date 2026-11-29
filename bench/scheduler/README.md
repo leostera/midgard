@@ -14,12 +14,15 @@ load and configuration.
 ## Running it
 
 ```sh
-bazel run --config=release //bench:scheduler_bench                    # all suites, host blocks
-bazel run --config=release //bench:scheduler_bench -- --host-wait=spin
-bazel run --config=release //bench:scheduler_bench -- --suites=echo --workers=1,12 --in-flight=64
-bazel run --config=release //bench:scheduler_bench -- --workers=1,2,4,8,16,32  # a 32-core host
+cargo bench -p libbeam-tests --bench scheduler                    # all suites, host blocks
+cargo bench -p libbeam-tests --bench scheduler -- --host-wait=spin
+cargo bench -p libbeam-tests --bench scheduler -- --suites=echo --workers=1,12 --in-flight=64
+cargo bench -p libbeam-tests --bench scheduler -- --workers=1,2,4,8,16,32  # a 32-core host
 uv run --with matplotlib bench/scheduler/report.py OUT_DIR before-*.json after-*.json
 ```
+
+Cargo builds it with libbeam optimised and its assertions off, as for a
+release. `cargo run -p libbeam-regen` compiles `sched_work.beam`.
 
 Results go to `bench/results/scheduler-<UTC time>.json` unless you pass
 `--out`. Each file records the commit, CPU, OS, load average and power mode, on

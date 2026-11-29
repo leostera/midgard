@@ -1,0 +1,28 @@
+[package]
+name = "libbeam-sys"
+description = "libbeam, an embeddable BEAM engine, and raw bindings to its C API (include/libbeam/libbeam.h)"
+version.workspace = true
+edition.workspace = true
+# libbeam is Apache-2.0, like the OTP sources it adapts (LICENSE).
+license = "Apache-2.0"
+repository.workspace = true
+rust-version.workspace = true
+links = "libbeam"
+build = "build.rs"
+# tests/ and examples/ hold C and C++ programs, not Cargo targets: the tests
+# are the libbeam-tests crate.
+autotests = false
+autoexamples = false
+autobenches = false
+# The library and what it is generated from; tests, tools and fixtures stay
+# in the repository.
+include = ["build.rs", "src/**", "core/**", "include/**", "generated/**", "LICENSE", "README.md"]
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+libz-sys.workspace = true
+
+[build-dependencies]
+cc.workspace = true

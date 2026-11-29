@@ -141,17 +141,25 @@ libbeam_engine *engine;
 libbeam_error *error = libbeam_engine_create(&options, &engine);
 ```
 
-`bazel build --config=release //libbeam:dist` writes the headers, the static archives and
-`lib/link.txt`, the libraries to link with on this OS, for builds outside Bazel. midgard's
-Rust runtime links it this way. The design is in [RFD0004](docs/rfds/RFD0004-c-api-for-hosts.md).
+Rust links libbeam through the `libbeam-sys` crate, which this directory is, as
+midgard's runtime does. Anything else links its bundle:
+`cargo run --release -p libbeam-dist -- DIR` writes the headers, the static archives and
+`lib/link.txt`, the libraries to link with on this OS, and each release carries one. The
+design is in [RFD0004](docs/rfds/RFD0004-c-api-for-hosts.md).
 
 ## Layout
 
-- [`libbeam/`](./): the C core under `core/`, the C++ and C embedding
-  interfaces, unchanged acceptance examples and native Bazel tests.
-- OTP's sources aren't in the repository. Bazel fetches them as `@otp`, at the
-  commit pinned in [`MODULE.bazel`](../MODULE.bazel); libbeam reads a few headers
-  and the preloaded `erlang.erl` from them, and its tests compare what libbeam
+- [`libbeam/`](./): the `libbeam-sys` crate. The C core is under `core/`, the
+  C++ and C embedding interfaces under `include/` and `src/`, and the tables
+  generated from OTP under `generated/`.
+- [`regen/`](regen/): `libbeam-regen`, which writes `generated/` and the compiled
+  test fixtures, and audits what libbeam adapted from OTP.
+- [`tests/`](tests/): `libbeam-tests`. Rust tests of the engine, the C and C++ test
+  programs that `build.rs` compiles, and the fixtures.
+- [`dist/`](dist/): `libbeam-dist`, which writes the C and C++ bundle.
+- OTP's sources aren't in the repository. `libbeam-regen` fetches them at the
+  commit pinned in [`regen/otp.toml`](regen/otp.toml); libbeam's generated tables
+  and preloaded `erlang.erl` come from them, and its audits compare what libbeam
   adapted with the originals.
 
 The experimental API is in [`engine.hpp`](include/libbeam/engine.hpp), and its
@@ -161,45 +169,64 @@ Historical full-ERTS/Realm tooling is retired, not an alternate runtime backend.
 
 ## Build and test
 
-libbeam builds and passes its suite on macOS, Linux and Windows. Use Bazel
-**9.3.0**, Erlang/OTP 29 or newer, Elixir >= 1.21 and Perl everywhere, plus:
-
-- **macOS:** Xcode's clang and zlib.
-- **Linux:** GCC or Clang, zlib and binutils.
-- **Windows:** LLVM's clang-cl with the Visual Studio 2022 Build Tools and the
-  Windows SDK, Git for Windows (its bash runs the genrules) and Strawberry Perl.
-  Set `BAZEL_SH` to Git's `usr\bin\bash.exe` and `BAZEL_LLVM` to the LLVM
-  install. zlib comes from the Bazel Central Registry. A few tests of POSIX
-  mechanisms themselves are skipped.
-
-Reuse incremental outputs:
+Cargo builds and tests libbeam on macOS, Linux and Windows ([RFD0009](../docs/rfds/RFD0009-cargo-builds-libbeam.md)).
+Building needs Rust and a C11/C++17 compiler: Xcode's clang, GCC or Clang, or on
+Windows LLVM's clang-cl (`CC=clang-cl CXX=clang-cl`) with the Visual Studio Build
+Tools. zlib comes from crates.io. Testing also needs Erlang/OTP 29 and Elixir 1.21
+or newer on the `PATH`: some tests build their inputs with them, and the oracles
+ask OTP for the answer.
 
 ```sh
-bazel build //libbeam:libbeam
-bazel test //...
-bazel test --config=release //...
-bazel test --config=ubsan //...
+cargo build -p libbeam-sys
+cargo test -p libbeam-tests                      # every test of libbeam
+cargo test -p libbeam-tests --test oracles       # one file: bifs, bindings, engine, hello_worker, oracles, parallel, programs
+cargo test -p libbeam-tests isolate              # the tests whose names contain "isolate"
+LIBBEAM_SANITIZE=undefined cargo test -p libbeam-tests --target-dir target/ubsan
+LIBBEAM_SANITIZE=thread cargo test -p libbeam-tests --target-dir target/tsan      # macOS
+cargo bench -p libbeam-tests --bench scheduler   # bench/scheduler
 ```
 
-The normal loop is change → focused native regression → fix → continue. Broader
-runs retain the shared validation lock and a final read-only freshness check.
-Native tools and retained OTP Perl generators supply build inputs; no Python or
-libbeam CMake/CTest path remains. CI runs native Bazel tests in all three configurations.
+`LIBBEAM_SANITIZE` instruments libbeam and the C test programs, and links the
+sanitizer's runtime into everything that links libbeam. On Linux, TSan must also
+see the Rust side's synchronization, so rustc instruments it too, on nightly:
+
+```sh
+LIBBEAM_SANITIZE=thread RUSTFLAGS=-Zsanitizer=thread cargo +nightly test -Zbuild-std \
+  --target x86_64-unknown-linux-gnu -p libbeam-tests --tests --target-dir target/tsan
+```
+
+The C tests of libbeam's internals are programs under `tests/`, each run by one
+`c_test!` line in `tests/tests/programs.rs`; a new one is also a line in
+`tests/build.rs`'s `PROGRAMS`. Tests of the engine through its public API are Rust.
+A few tests of POSIX mechanisms themselves are skipped on Windows.
+
+Building never generates anything. `libbeam-regen` writes the generated tables
+and the compiled fixtures, and they are committed. Run it after changing a
+fixture, a table's inputs or the OTP pin, with OTP 29.1.2 (erlc records its
+version in every `.beam`), Perl, and network access the first time:
+
+```sh
+cargo run -p libbeam-regen                # write
+cargo run -p libbeam-regen -- --check     # what CI runs: regenerate twice and diff
+```
+
 Historical full-ERTS/Realm results are not current-runtime acceptance.
 
 ## Source provenance and licenses
 
-libbeam adapts OTP's emulator instead of patching it. Bazel fetches OTP at upstream
-commit `f38c774b2f2efd236f57279471e09d10094a839c` of `https://github.com/erlang/otp`
-(2026-10-12, `30.0-rc0`), pinned in [`MODULE.bazel`](../MODULE.bazel) by the sha256 of
-GitHub's archive of that commit. The files libbeam takes from OTP, under `core/otp/` and
-`tools/otp/`, keep upstream's bytes or record how they differ, and `provenance_test`
-checks them and the OTP sources they came from against reviewed hashes. Moving to a
-newer OTP is a change of the pin, and the test then names every source that changed.
+libbeam adapts OTP's emulator instead of patching it. `libbeam-regen` fetches OTP at
+upstream commit `f38c774b2f2efd236f57279471e09d10094a839c` of
+`https://github.com/erlang/otp` (2026-10-12, `30.0-rc0`), pinned in
+[`regen/otp.toml`](regen/otp.toml) by the sha256 of GitHub's archive of that commit. The
+files libbeam takes from OTP, under `core/otp/` and `tools/otp/`, keep upstream's bytes
+or record how they differ, and regen's audits check them and the OTP sources they came
+from against reviewed hashes. Moving to a newer OTP is a change of the pin, and
+`regen --check` then names every source that changed.
 
 libbeam is Apache-2.0 ([`LICENSE`](LICENSE)), like OTP. OTP's licenses, attribution and
 bundled third-party notices stay in its sources: `LICENSE.txt`, `LICENSES/` and the
 individual files.
 
-Intentional binary fixtures stay as committed. Locally regenerated BEAMs and build output
-belong in build outputs, not source commits.
+The compiled fixtures in `tests/generated/` and beside the examples are committed
+because `libbeam-regen` writes them; CI checks they are what the sources produce.
+Anything else a build or test writes stays in `target/`.

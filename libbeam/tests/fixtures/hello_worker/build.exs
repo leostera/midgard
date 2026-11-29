@@ -96,5 +96,6 @@ defmodule HelloWorkerFixture do
   defp external_fun_modules(_term), do: []
 end
 
-[source, output] = System.argv()
+# Path.wildcard reads a backslash as an escape; expanding gives / on Windows.
+[source, output] = Enum.map(System.argv(), &Path.expand/1)
 HelloWorkerFixture.build(source, output)

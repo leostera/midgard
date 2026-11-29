@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Copyright 2026 Leandro Ostera <leandro@ostera.io>
- * Native probe retained from the representation checker, now built by Bazel.
+ * Native probe retained from the representation checker. libbeam-tests builds
+ * it twice, against libbeam's headers and with BEAM_REFERENCE.
  */
 #ifdef BEAM_REFERENCE
 #include "flatmap_reference.h"

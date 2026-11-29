@@ -280,6 +280,9 @@ int main(int argc, char **argv)
     ok(libbeam_isolate_create(engine, NULL, &client), "client");
     libbeam_error *unbound = libbeam_isolate_bind(client, "service", 7, isolate, "absent", 6);
     CHECK(libbeam_error_code_of(unbound) == LIBBEAM_ERROR_INVALID_ARGUMENT && message_contains(unbound, "absent"));
+    /* An Isolate can't bind its own names: they are already its own. */
+    CHECK(failed(libbeam_isolate_bind(isolate, "self", 4, isolate, "lifecycle_ready", 15)) ==
+          LIBBEAM_ERROR_INVALID_ARGUMENT);
     ok(libbeam_isolate_bind(client, "service", 7, isolate, "lifecycle_ready", 15), "bind");
 
     /* start, then call; results are borrowed from the call. */

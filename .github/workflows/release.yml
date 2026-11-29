@@ -1,7 +1,7 @@
 name: release
 
 # Builds libbeam's C and C++ bundle and the midgard binary for each target
-# (RFD0008). A v* tag attaches them to a draft GitHub release, published by
+# with Cargo (RFD0009). A v* tag attaches them to a draft GitHub release, published by
 # hand; a change to this workflow only builds, so it can be tested.
 
 on:
@@ -45,59 +45,28 @@ jobs:
             echo "version=0.0.0-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Set up OTP 29 (Linux, Windows)
-        if: runner.os != 'macOS'
-        uses: erlef/setup-beam@v1
-        with:
-          otp-version: "29"
-
-      - name: Set up OTP 29 (macOS)
-        if: runner.os == 'macOS'
-        run: brew install erlang
-
-      - name: Install the nightly Elixir build of main
-        shell: bash
-        run: |
-          curl -fsSL https://builds.hex.pm/builds/elixir/main-otp-29.zip -o "$RUNNER_TEMP/elixir.zip"
-          mkdir -p "$RUNNER_TEMP/elixir"
-          unzip -q "$RUNNER_TEMP/elixir.zip" -d "$RUNNER_TEMP/elixir"
-          echo "$RUNNER_TEMP/elixir/bin" >> "$GITHUB_PATH"
-
-      # The runner's Visual Studio standard library requires clang-cl 22.
+      # libbeam builds with clang-cl on Windows, and the runner's Visual
+      # Studio standard library requires clang-cl 22.
       - name: Set up LLVM (Windows)
         if: runner.os == 'Windows'
         run: |
           choco upgrade llvm -y --no-progress
           & 'C:\Program Files\LLVM\bin\clang-cl.exe' --version
-
-      - name: Set up Bazel
-        uses: bazel-contrib/setup-bazel@0.19.2
-        with:
-          bazelisk-cache: true
-          disk-cache: release-${{ matrix.target }}
-          repository-cache: true
-
-      - name: Build libbeam
-        shell: bash
-        run: |
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            # Bazel runs genrules in Git bash and builds with clang-cl. Git
-            # bash would rewrite //libbeam:dist into a path, and Windows paths
-            # get long under Bazel's default output root.
-            export BAZEL_SH='C:\Program Files\Git\bin\bash.exe' BAZEL_LLVM='C:\Program Files\LLVM'
-            export MSYS_NO_PATHCONV=1 PATH="/c/Program Files/LLVM/bin:$PATH" BAZEL="bazel --output_user_root=C:/b"
-          fi
-          runtime/scripts/libbeam.sh
+          "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+          "CC=clang-cl" >> $env:GITHUB_ENV
+          "CXX=clang-cl" >> $env:GITHUB_ENV
 
       - name: Set up Rust
-        if: matrix.runtime
+        shell: bash
         run: |
           rustup toolchain install stable --profile minimal --no-self-update
           rustup default stable
 
+      - name: Build libbeam's bundle
+        run: cargo run --release --locked -p libbeam-dist -- out/libbeam-dist
+
       - name: Build midgard
         if: matrix.runtime
-        working-directory: runtime
         run: cargo build --release --locked --bin midgard
 
       - name: Package
@@ -108,13 +77,13 @@ jobs:
         run: |
           mkdir -p out
           libbeam="libbeam-$VERSION-$TARGET"
-          cp -R runtime/.libbeam/dist "out/$libbeam"
+          mv out/libbeam-dist "out/$libbeam"
           cp libbeam/LICENSE "out/$libbeam/LICENSE"
           (cd out && tar -czf "$libbeam.tar.gz" "$libbeam" && rm -rf "$libbeam")
           if [[ "${{ matrix.runtime }}" == true ]]; then
             midgard="midgard-$VERSION-$TARGET"
             mkdir -p "out/$midgard"
-            cp runtime/target/release/midgard LICENSE "out/$midgard/"
+            cp target/release/midgard LICENSE "out/$midgard/"
             (cd out && tar -czf "$midgard.tar.gz" "$midgard" && rm -rf "$midgard")
           fi
           cd out

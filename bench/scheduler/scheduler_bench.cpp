@@ -234,11 +234,11 @@ std::string utc_now() {
     std::strftime(text, sizeof text, "%Y-%m-%dT%H:%M:%SZ", &utc);
     return text;
 }
-// Tracked changes other than Bazel's lockfile churn.
+// Whether tracked files have changes.
 bool dirty(const std::string& git) {
     std::istringstream status(shell(git + "status --porcelain --untracked-files=no"));
     for (std::string line; std::getline(status, line);)
-        if (!line.empty() && line.find("MODULE.bazel.lock") == std::string::npos) return true;
+        if (!line.empty()) return true;
     return false;
 }
 

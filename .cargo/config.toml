@@ -1,0 +1,4 @@
+# Inside this repository libbeam's warnings are errors (RFD0009); a build of
+# the published crate elsewhere only warns.
+[env]
+LIBBEAM_STRICT = "1"

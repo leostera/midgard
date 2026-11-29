@@ -15,14 +15,10 @@ using namespace libbeam;
 [[noreturn]] __attribute__((noinline)) void fail() { std::abort(); }
 Deadline deadline() { return std::chrono::steady_clock::now() + std::chrono::seconds(2); }
 ByteView view(const Bytes& bytes) { return {bytes.data(), bytes.size()}; }
+// Fixtures are relative to the repository root, which libbeam-tests passes
+// in LIBBEAM_TEST_ROOT.
 std::string fixture_path(const char* path) {
-    if (const char* directory = std::getenv("TEST_SRCDIR")) {
-        const char* workspace = std::getenv("TEST_WORKSPACE");
-        if (!workspace) fail();
-        return std::string(directory) + "/" + workspace + "/" + path;
-    }
-    if (const char* directory = std::getenv("RUNFILES_DIR"))
-        return std::string(directory) + "/_main/" + path;
+    if (const char* root = std::getenv("LIBBEAM_TEST_ROOT")) return std::string(root) + "/" + path;
     fail();
 }
 Bytes read_fixture(const char* path) {
@@ -69,7 +65,7 @@ bool code_payload(const std::uint8_t* data, std::size_t size,
 void exercise(const std::uint8_t* data, std::size_t size) {
     constexpr std::size_t kFuzzInputLimit = 256u * 1024u;
     if (!size || size > kFuzzInputLimit) return;
-    const auto reference = read_fixture("libbeam/fixtures/probe_a_fixture/probe.beam");
+    const auto reference = read_fixture("libbeam/tests/generated/probe_a/probe.beam");
     auto engine_result = Engine::create();
     if (!std::holds_alternative<Engine>(engine_result)) fail();
     auto engine = std::get<Engine>(std::move(engine_result));
