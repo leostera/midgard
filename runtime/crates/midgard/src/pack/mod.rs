@@ -15,11 +15,14 @@ pub mod project;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde_json::{Value, json};
 
 use crate::artifact::{self, ArtifactError};
-use crate::manifest::{Manifest, Protocol};
+use crate::config::WorkerSettings;
+use crate::engine::DeployPlan;
+use crate::manifest::{Manifest, ManifestError, Protocol};
 use crate::names::{ModuleName, Sha256};
 use beam::Beam;
 use closure::Closure;
@@ -41,6 +44,8 @@ pub enum PackError {
     Io { path: PathBuf, source: std::io::Error },
     #[error("the written artifact doesn't read back: {0}")]
     Artifact(#[from] ArtifactError),
+    #[error("the manifest doesn't check: {0}")]
+    Manifest(#[from] ManifestError),
 }
 
 pub(crate) fn closure_error(message: impl Into<String>) -> PackError {
@@ -71,28 +76,50 @@ pub struct Packed {
     pub original_bytes: usize,
 }
 
+/// Packs a project and writes the artifact.
 pub fn pack(options: &PackOptions) -> Result<Packed, PackError> {
     let project = Project::detect(&options.project)?;
     let toolchain = Toolchain::discover(&options.toolchain)?;
-    let closure = closure::resolve(&project, &toolchain)?;
+    let prepared = prepare(&project, &toolchain, options)?;
+    let output = options.output.clone().unwrap_or_else(|| project.root.join(format!("{}.midgard", project.application)));
+    publish(&output, &prepared.manifest, &prepared.closure)?;
+    let written = artifact::read(&output)?;
+    Ok(Packed { path: output, kind: project.kind, manifest: written.manifest, original_bytes: prepared.original_bytes() })
+}
 
-    let entry = entry_module(&project, options.entry.as_deref())?;
+/// A resolved pack, before anything is written: what `pack` writes and what
+/// `dev` deploys straight into its runtime.
+#[derive(Debug, Clone)]
+pub struct Prepared {
+    pub manifest: Value,
+    pub closure: Closure,
+}
+
+impl Prepared {
+    pub fn original_bytes(&self) -> usize {
+        self.closure.modules.iter().map(|m| m.original_size).sum()
+    }
+
+    /// The deploy this pack describes, checked by the runtime's reader.
+    pub fn plan(&self, settings: WorkerSettings) -> Result<DeployPlan, PackError> {
+        let manifest = Manifest::from_value(self.manifest.clone())?;
+        // Both are sorted by module name, so they line up.
+        let modules = self.closure.modules.iter().map(|m| Arc::from(m.bytes.as_slice())).collect();
+        Ok(DeployPlan { version: manifest.version(), manifest, modules, settings })
+    }
+}
+
+/// Resolves what ships from a compiled project, and the manifest naming it.
+pub fn prepare(project: &Project, toolchain: &Toolchain, options: &PackOptions) -> Result<Prepared, PackError> {
+    let closure = closure::resolve(project, toolchain)?;
+    let entry = entry_module(project, options.entry.as_deref())?;
     let function = options.function.clone().unwrap_or_else(|| {
         if entry.as_str().starts_with("Elixir.") { "__midgard_call__".into() } else { "handle".into() }
     });
     check_entrypoint(&closure, &entry, &function)?;
     let protocol = options.protocol.unwrap_or(Protocol::MidgardBytesV1);
-
-    let manifest = manifest_json(&project, &toolchain, &closure, &entry, &function, protocol);
-    let output = options.output.clone().unwrap_or_else(|| project.root.join(format!("{}.midgard", project.application)));
-    publish(&output, &manifest, &closure)?;
-    let written = artifact::read(&output)?;
-    Ok(Packed {
-        path: output,
-        kind: project.kind,
-        manifest: written.manifest,
-        original_bytes: closure.modules.iter().map(|m| m.original_size).sum(),
-    })
+    let manifest = manifest_json(project, toolchain, &closure, &entry, &function, protocol);
+    Ok(Prepared { manifest, closure })
 }
 
 /// `--entry` as a BEAM module name: Elixir aliases gain their `Elixir.`

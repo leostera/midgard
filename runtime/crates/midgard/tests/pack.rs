@@ -3,64 +3,24 @@
 //! and checked by loading the result into libbeam. Also reads every module
 //! and application file of the installed OTP, and Elixir's when present.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
+mod common;
 
+use std::path::{Path, PathBuf};
+
+use common::{application, options};
 use midgard::config::{WorkerConfig, WorkerSettings};
 use midgard::pack::app::AppFile;
 use midgard::pack::beam::Beam;
-use midgard::pack::project::{ProjectOptions, Toolchain, ToolchainOptions};
-use midgard::pack::{self, PackError, PackOptions};
+use midgard::pack::project::{Toolchain, ToolchainOptions};
+use midgard::pack::{self, PackError};
 use midgard::serve;
 
 fn scratch() -> PathBuf {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("pack-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+    common::scratch("pack")
 }
 
-/// Compiles fixtures into `<lib>/<app>/ebin` and writes its `.app` file.
-fn application(lib: &Path, app: &str, vsn: &str, sources: &[&str], listed: &[&str], needs: &[&str]) {
-    let ebin = lib.join(app).join("ebin");
-    std::fs::create_dir_all(&ebin).unwrap();
-    for source in sources {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pack").join(format!("{source}.erl"));
-        let status = Command::new("erlc")
-            .arg("+deterministic")
-            .arg("-o")
-            .arg(&ebin)
-            .arg(&path)
-            .status()
-            .expect("erlc (OTP 29) must be on PATH to compile the test applications");
-        assert!(status.success(), "erlc failed for {}", path.display());
-    }
-    let app_file = format!(
-        "{{application, {app}, [{{vsn, \"{vsn}\"}}, {{modules, [{}]}}, {{applications, [kernel, stdlib{}]}}]}}.\n",
-        listed.join(", "),
-        needs.iter().map(|need| format!(", {need}")).collect::<String>()
-    );
-    std::fs::write(ebin.join(format!("{app}.app")), app_file).unwrap();
-}
-
-/// demo (demo, demo_util; stray is compiled but unlisted) needs dep.
 fn demo_project() -> PathBuf {
-    let root = scratch();
-    let lib = root.join("lib");
-    application(&lib, "demo", "0.1.0", &["demo", "demo_util", "stray"], &["demo", "demo_util"], &["dep"]);
-    application(&lib, "dep", "2.0.0", &["dep"], &["dep"], &[]);
-    root
-}
-
-fn options(root: &Path, app: &str) -> PackOptions {
-    PackOptions {
-        project: ProjectOptions { root: root.to_owned(), app: Some(app.into()), env: None, libs: vec!["lib".into()] },
-        output: Some(root.join(format!("{app}.midgard"))),
-        ..PackOptions::default()
-    }
+    common::demo_project("pack")
 }
 
 #[tokio::test(flavor = "multi_thread")]

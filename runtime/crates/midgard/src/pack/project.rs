@@ -61,7 +61,32 @@ fn project_error(message: impl Into<String>) -> PackError {
 }
 
 impl Project {
+    /// Finds a compiled project: [`Project::locate`], then requires its
+    /// build output.
     pub fn detect(options: &ProjectOptions) -> Result<Project, PackError> {
+        let project = Project::locate(options)?;
+        project.require_built()?;
+        Ok(project)
+    }
+
+    /// The application must be in the build output.
+    pub fn require_built(&self) -> Result<(), PackError> {
+        if self.lib_dirs.iter().any(|dir| dir.join(&self.application).join("ebin").is_dir()) {
+            return Ok(());
+        }
+        let hint = match self.kind {
+            Kind::Mix => "run `mix compile` first",
+            Kind::Rebar3 => "run `rebar3 compile` first",
+            Kind::Gleam => "run `gleam export erlang-shipment` first",
+            Kind::Libraries => "pass the --lib directory that holds it",
+        };
+        let dirs: Vec<String> = self.lib_dirs.iter().map(|dir| dir.display().to_string()).collect();
+        Err(project_error(format!("{} isn't built in {}; {hint}", self.application, dirs.join(", "))))
+    }
+
+    /// Works out the project's kind, application and directories, whether or
+    /// not it has been built.
+    pub fn locate(options: &ProjectOptions) -> Result<Project, PackError> {
         let root = &options.root;
         if !options.libs.is_empty() {
             return Project::libraries(root, options);
@@ -90,12 +115,6 @@ impl Project {
         };
         let env = options.env.clone().or_else(|| std::env::var("MIX_ENV").ok()).unwrap_or_else(|| "dev".into());
         let lib = root.join("_build").join(&env).join("lib");
-        if !lib.join(&application).join("ebin").is_dir() {
-            return Err(project_error(format!(
-                "{} isn't compiled for MIX_ENV={env}; run `mix compile` first",
-                lib.join(&application).display()
-            )));
-        }
         let consolidated = Some(lib.join(&application).join("consolidated")).filter(|dir| dir.is_dir());
         Ok(Project {
             kind: Kind::Mix,
@@ -114,14 +133,8 @@ impl Project {
         };
         let profile = options.env.clone().unwrap_or_else(|| "default".into());
         let build = root.join("_build").join(&profile);
-        let lib_dirs: Vec<PathBuf> =
-            ["lib", "checkouts"].iter().map(|dir| build.join(dir)).filter(|dir| dir.is_dir()).collect();
-        if !lib_dirs.iter().any(|dir| dir.join(&application).join("ebin").is_dir()) {
-            return Err(project_error(format!(
-                "{application} isn't compiled in {}; run `rebar3 compile` first",
-                build.display()
-            )));
-        }
+        // Checkouts build into their own directory beside lib.
+        let lib_dirs = vec![build.join("lib"), build.join("checkouts")];
         Ok(Project { kind: Kind::Rebar3, root: root.to_owned(), application, lib_dirs, consolidated: None, gleam_version: None })
     }
 
@@ -134,12 +147,6 @@ impl Project {
             }
         };
         let shipment = root.join("build").join("erlang-shipment");
-        if !shipment.join(&application).join("ebin").is_dir() {
-            return Err(project_error(format!(
-                "{} has no {application}; run `gleam export erlang-shipment` first",
-                shipment.display()
-            )));
-        }
         Ok(Project {
             kind: Kind::Gleam,
             root: root.to_owned(),

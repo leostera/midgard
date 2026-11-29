@@ -60,6 +60,26 @@ packed ./hello_worker.midgard: 443 modules, 7.4 MB (stripped from 19.3 MB), Mix 
 checked: loaded in 3.9 s; Elixir.HelloWorker.__midgard_call__/1 answered
 ```
 
+- `midgard dev [DIR]` builds the project with its own tool (`mix compile`,
+  `rebar3 compile`, `gleam export erlang-shipment`), packs it in memory, serves
+  it on `--listen` (`127.0.0.1:8080`), and does it again whenever a source
+  file changes. A failed build, pack or load is printed and the last good
+  version keeps serving. With `--lib DIR` it watches the BEAM files there
+  instead and leaves building to you.
+
+```console
+$ midgard dev
+serving gleam_worker on http://127.0.0.1:8080
+watching /src/gleam_worker
+built with gleam export erlang-shipment in 0.4 s
+packed 2 modules, 2.6 kB in 0.0 s; 2 changed
+deployed eba4c413d090 (loaded in 0.0 s)
+changed src/gleam_worker.gleam
+built with gleam export erlang-shipment in 0.3 s
+packed 2 modules, 2.6 kB in 0.0 s; 1 changed
+redeployed eba4c413d090 -> 249ab601832e (loaded in 0.0 s)
+```
+
 Logs go to stderr, as text or `--log-format json`, filtered by `MIDGARD_LOG`
 (for example `MIDGARD_LOG=info,midgard::access=warn` to drop per-request lines).
 

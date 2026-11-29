@@ -4,7 +4,8 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use midgard::config::{WorkerConfig, WorkerSettings};
+use midgard::config::{self, WorkerConfig, WorkerSettings};
+use midgard::dev::{self, DevEvent, DevOptions};
 use midgard::manifest::Protocol;
 use midgard::names::WorkerName;
 use midgard::pack::{self, PackOptions, project::ProjectOptions, project::ToolchainOptions};
@@ -28,6 +29,8 @@ enum Command {
     Check(CheckArgs),
     /// Pack a compiled Mix, rebar3 or Gleam project into an artifact, then check it.
     Pack(PackArgs),
+    /// Build, pack and serve a project, and redeploy it whenever its sources change.
+    Dev(DevArgs),
 }
 
 #[derive(Args)]
@@ -67,8 +70,9 @@ struct CheckArgs {
     log: LogArgs,
 }
 
+/// Which project to pack, and how to find its entrypoint and toolchain.
 #[derive(Args)]
-struct PackArgs {
+struct ProjectArgs {
     /// The project directory.
     #[arg(default_value = ".")]
     project: PathBuf,
@@ -81,9 +85,6 @@ struct PackArgs {
     /// The worker protocol: midgard.bytes.v1 or raw.bytes.v1.
     #[arg(long, value_parser = parse_protocol, default_value = "midgard.bytes.v1")]
     protocol: Protocol,
-    /// Where to write the artifact [default: PROJECT/APP.midgard].
-    #[arg(long, short)]
-    output: Option<PathBuf>,
     /// The application to pack, when the project doesn't say.
     #[arg(long)]
     app: Option<String>,
@@ -99,10 +100,51 @@ struct PackArgs {
     /// Elixir's home directory, holding lib/elixir/ebin [default: the elixir on PATH].
     #[arg(long, value_name = "DIR")]
     elixir_root: Option<PathBuf>,
+}
+
+impl ProjectArgs {
+    fn pack_options(&self, output: Option<PathBuf>) -> PackOptions {
+        PackOptions {
+            project: ProjectOptions {
+                root: self.project.clone(),
+                app: self.app.clone(),
+                env: self.env.clone(),
+                libs: self.libs.clone(),
+            },
+            toolchain: ToolchainOptions { otp_root: self.otp_root.clone(), elixir_root: self.elixir_root.clone() },
+            entry: self.entry.clone(),
+            function: self.function.clone(),
+            protocol: Some(self.protocol),
+            output,
+        }
+    }
+}
+
+#[derive(Args)]
+struct PackArgs {
+    #[command(flatten)]
+    source: ProjectArgs,
+    /// Where to write the artifact [default: PROJECT/APP.midgard].
+    #[arg(long, short)]
+    output: Option<PathBuf>,
     /// Write the artifact without loading it into libbeam.
     #[arg(long)]
     no_check: bool,
     /// libbeam worker threads for the check; 0 means one per CPU.
+    #[arg(long, default_value_t = 0)]
+    threads: u32,
+    #[command(flatten)]
+    log: LogArgs,
+}
+
+#[derive(Args)]
+struct DevArgs {
+    #[command(flatten)]
+    source: ProjectArgs,
+    /// Where to serve the worker (host:port; port 0 picks one).
+    #[arg(long, value_name = "ADDRESS", default_value = "127.0.0.1:8080")]
+    listen: String,
+    /// libbeam worker threads; 0 means one per CPU.
     #[arg(long, default_value_t = 0)]
     threads: u32,
     #[command(flatten)]
@@ -170,6 +212,11 @@ fn main() -> ExitCode {
             // The check's Engine logs every load and reclaim; pack reports itself.
             init_logging(&args.log, "warn");
             runtime.block_on(run_pack(args))
+        }
+        Command::Dev(args) => {
+            // dev reports its own builds and deploys; requests are worth seeing.
+            init_logging(&args.log, "warn,midgard::access=info");
+            runtime.block_on(run_dev(args))
         }
     };
     runtime.shutdown_timeout(Duration::from_secs(1));
@@ -298,14 +345,7 @@ async fn run_check(args: CheckArgs) -> ExitCode {
 }
 
 async fn run_pack(args: PackArgs) -> ExitCode {
-    let options = PackOptions {
-        project: ProjectOptions { root: args.project.clone(), app: args.app.clone(), env: args.env.clone(), libs: args.libs.clone() },
-        toolchain: ToolchainOptions { otp_root: args.otp_root.clone(), elixir_root: args.elixir_root.clone() },
-        entry: args.entry.clone(),
-        function: args.function.clone(),
-        protocol: Some(args.protocol),
-        output: args.output.clone(),
-    };
+    let options = args.source.pack_options(args.output.clone());
     let packed = match tokio::task::spawn_blocking(move || pack::pack(&options)).await {
         Ok(Ok(packed)) => packed,
         Ok(Err(failure)) => {
@@ -357,4 +397,83 @@ async fn run_pack(args: PackArgs) -> ExitCode {
 /// Bytes as Packer prints them: decimal kB or MB with one decimal.
 fn size(bytes: usize) -> String {
     if bytes < 1_000_000 { format!("{:.1} kB", bytes as f64 / 1e3) } else { format!("{:.1} MB", bytes as f64 / 1e6) }
+}
+
+async fn run_dev(args: DevArgs) -> ExitCode {
+    if let Err(message) = config::check_address(&args.listen) {
+        error!("--listen {}: {message}", args.listen);
+        return ExitCode::from(2);
+    }
+    let options = DevOptions {
+        pack: args.source.pack_options(None),
+        listen: args.listen.clone(),
+        settings: WorkerSettings::default(),
+        engine_threads: args.threads,
+        module_cache_bytes: 1 << 30,
+    };
+    let (events, mut received) = tokio::sync::mpsc::unbounded_channel();
+    let printer = tokio::spawn(async move {
+        while let Some(event) = received.recv().await {
+            print_dev_event(event);
+        }
+    });
+    let stop = async {
+        let reason = signal().await.unwrap_or("signal");
+        info!(reason, "shutting down");
+        tokio::spawn(async {
+            if signal().await.is_some() {
+                warn!("second signal; exiting now");
+                std::process::exit(130);
+            }
+        });
+    };
+    let result = dev::run(options, events, stop).await;
+    let _ = printer.await;
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(failure) => {
+            error!("{failure}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn print_dev_event(event: DevEvent) {
+    let seconds = |elapsed: Duration| format!("{:.1} s", elapsed.as_secs_f64());
+    match event {
+        DevEvent::Serving { address, worker } => println!("serving {worker} on http://{address}"),
+        DevEvent::Watching { paths } => {
+            let paths: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+            println!("watching {}", paths.join(", "));
+        }
+        DevEvent::Changed { paths } => match paths.as_slice() {
+            [only] => println!("changed {}", only.display()),
+            [first, rest @ ..] => println!("changed {} and {} more", first.display(), rest.len()),
+            [] => {}
+        },
+        DevEvent::Built { command, elapsed } => println!("built with {command} in {}", seconds(elapsed)),
+        DevEvent::BuildFailed { command, output, serving } => {
+            println!("{command} failed:\n{}", output.trim_end());
+            if let Some(version) = serving {
+                println!("still serving {}", version.0.short());
+            }
+        }
+        DevEvent::Packed { modules, bytes, changed, elapsed } => {
+            println!("packed {modules} modules, {} in {}; {changed} changed", size(bytes), seconds(elapsed))
+        }
+        DevEvent::Deployed { version, previous: None, load_ms } => {
+            println!("deployed {} (loaded in {:.1} s)", version.0.short(), load_ms / 1000.0)
+        }
+        DevEvent::Deployed { version, previous: Some(previous), load_ms } => println!(
+            "redeployed {} -> {} (loaded in {:.1} s)",
+            previous.0.short(),
+            version.0.short(),
+            load_ms / 1000.0
+        ),
+        DevEvent::Unchanged { version } => println!("nothing changed; still serving {}", version.0.short()),
+        DevEvent::Failed { stage, message, serving } => match serving {
+            Some(version) => println!("{stage} failed: {message}\nstill serving {}", version.0.short()),
+            None => println!("{stage} failed: {message}"),
+        },
+    }
 }

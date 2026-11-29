@@ -24,6 +24,7 @@ http-body-util.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 miniz_oxide.workspace = true
+notify.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
