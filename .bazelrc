@@ -1,0 +1,41 @@
+# Incremental local development. Bazel keeps separate caches for each config.
+build --compilation_mode=dbg
+common --enable_platform_specific_config
+# Enforce project warnings without imposing them on third-party internals.
+# clang-cl reads -Wall as -Weverything, so Windows passes the Clang meaning.
+build:macos --per_file_copt=libbeam/.*@-Wall,-Wextra,-Werror
+# GCC's misleading-indentation heuristic fires on the generated one-line
+# dispatch macros (`if(c) goto x; Goto(*I);`); Clang's doesn't.
+build:linux --per_file_copt=libbeam/.*@-Wall,-Wextra,-Werror,-Wno-misleading-indentation
+build:windows --per_file_copt=libbeam/.*@/clang:-Wall,-Wextra,-Werror
+# Windows builds with clang-cl (RFD0003): GCC atomics, C11 and the MSVC runtime.
+build:windows --extra_toolchains=@local_config_cc//:cc-toolchain-x64_windows-clang-cl
+build:windows --extra_execution_platforms=//bazel:x64_windows-clang-cl
+# Tests read fixtures by runfiles path, and run host tools through bash.
+build:windows --enable_runfiles
+# The debug STL allocates inside noexcept constructors (an empty vector's
+# iterator proxy), so an injected allocation failure there terminates. Every
+# object, gtest included, must agree on the level or the link fails.
+build:windows --copt=/D_ITERATOR_DEBUG_LEVEL=0 --host_copt=/D_ITERATOR_DEBUG_LEVEL=0
+test:windows --test_env=BAZEL_SH
+build --verbose_failures
+test --test_output=errors
+build:release --compilation_mode=opt
+# UBSan otherwise shares dbg's output directory and overwrites its local outputs.
+build:ubsan --platform_suffix=ubsan
+build:ubsan --copt=-fsanitize=undefined
+build:ubsan --copt=-fno-sanitize-recover=all
+build:ubsan --linkopt=-fsanitize=undefined
+# ThreadSanitizer: workers run Isolates in parallel. Separate output directory.
+build:tsan --platform_suffix=tsan
+build:tsan --copt=-fsanitize=thread
+build:tsan --linkopt=-fsanitize=thread
+test:tsan --test_env=TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1
+# Instrumented code runs several times slower.
+test:tsan --test_timeout=300,1200,3600,7200
+# Coverage-guided fuzz campaigns; keep separate from the normal Bazel config.
+build:asan-libfuzzer --action_env=CC=clang
+build:asan-libfuzzer --action_env=CXX=clang++
+build:asan-libfuzzer --@rules_fuzzing//fuzzing:cc_engine=@rules_fuzzing//fuzzing/engines:libfuzzer
+build:asan-libfuzzer --@rules_fuzzing//fuzzing:cc_engine_instrumentation=libfuzzer
+build:asan-libfuzzer --@rules_fuzzing//fuzzing:cc_engine_sanitizer=asan

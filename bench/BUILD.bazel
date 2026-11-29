@@ -1,0 +1,22 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("//bazel:copts.bzl", "CXX17")
+
+# Benchmarks. Run with an optimized build, for example:
+#   bazel run --config=release //bench:scheduler_bench -- --suites=cpu,echo
+genrule(
+    name = "scheduler_fixture",
+    srcs = ["scheduler/sched_work.erl"],
+    tools = ["@libbeam_host//:otp", "@libbeam_host//:otp/bin/erlc"],
+    outs = ["scheduler/sched_work.beam"],
+    cmd = "ERL_FLAGS='+S 1:1 +SDcpu 1:1 +SDio 1 +A 0' $(location @libbeam_host//:otp/bin/erlc) +deterministic -o $$(dirname $(location scheduler/sched_work.beam)) $(SRCS)",
+)
+
+# bazel run starts it in its runfiles tree, where the fixture path resolves.
+cc_binary(
+    name = "scheduler_bench",
+    srcs = ["scheduler/scheduler_bench.cpp"],
+    copts = CXX17,
+    data = ["scheduler/sched_work.beam"],
+    args = ["--fixture=$(rootpath scheduler/sched_work.beam)"],
+    deps = ["//libbeam"],
+)
