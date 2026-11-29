@@ -140,7 +140,7 @@ Rewriting a module removes the instruction ranges of unreachable functions and r
 - **Phase 2**: `midgard dev`, which doesn't depend on shaking. On `hello_worker` a change costs about 0.6 s of `mix compile` and 0.2 s of packing, then about 4 s for libbeam to load the 443 modules of the whole closure into a fresh Isolate. Loading is the loop's cost, and shaking is what cuts it for Elixir.
 - **Phase 3**: bytecode shaking, compared with `Packer.Shake` on the examples and RFD0003's stress worker. The shaken output must load in OTP (`code:load_binary/3` in a plain `erl`, whose loader rejects malformed code) and in libbeam, and answer like the unshaken worker. Kept function sets are diffed with `Packer.Shake`'s.
 - **Phase 4**: the Mix tasks call the binary, then `apps/packer` and `mix packer.*` are deleted.
-- Packer requires Elixir 1.21.0-dev at revision `13299af` on Erlang/OTP 29 for Elixir workers. The check at the end of every pack tests the actual artifact against the actual libbeam, which is what the pin stood in for. See [Unresolved questions](#unresolved-questions).
+- **Elixir from `main`.** Packer requires Elixir 1.21.0-dev at revision `13299af` on Erlang/OTP 29 for Elixir workers. `midgard pack` requires no revision: the check at the end of every pack runs the actual artifact on the actual libbeam, which is what the pin stood in for, and its probe is a real request (RFD0006). Elixir workers build with any Elixir from `main` (`elixir: "~> 1.21-dev"` in the examples), and a nightly workflow packs, serves and calls `hello_worker` with the latest nightly Elixir, so a change in Elixir that libbeam can't run shows up the next morning. The first such change is why the pin can go: Elixir's consolidated protocols now call implementations through external funs kept inside a literal tuple, which libbeam refused until it retained funs nested in literals (libbeam `712bc723`). Packer keeps its pin until the hosted platform's runtime image moves to that libbeam, because the platform runs what Packer ships.
 
 ### Security, privacy, and observability
 
@@ -194,7 +194,6 @@ Elixir stays required for every worker, the format keeps two implementations, an
 ### Before acceptance
 
 - Shaking: from bytecode in Rust (proposed), `Packer.Shake` behind Mix, or no shaking and code sharing in libbeam instead?
-- The toolchain pin: keep requiring the exact Elixir revision, or let the check decide and warn about untested versions?
 
 ### During implementation
 

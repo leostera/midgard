@@ -112,6 +112,11 @@ cargo test                                            # needs erlc (OTP 29) on P
 
 `LIBBEAM_DIST` points Cargo at another dist directory.
 
+`scripts/smoke-elixir.sh` packs, serves and calls
+[`examples/hello_worker`](../examples/hello_worker) with the Elixir on your
+PATH. The [Elixir main](../.github/workflows/elixir-main.yml) workflow runs it
+every night with the latest nightly Elixir.
+
 ## Layout
 
 - [`crates/libbeam-sys`](crates/libbeam-sys): the C API (`libbeam.h`) declared by hand, and the link line from `lib/link.txt`.

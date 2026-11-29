@@ -1,0 +1,61 @@
+name: Elixir main
+
+# Elixir workers run on Elixir built from main, so a change there can stop
+# them working without any change here. Every night this packs, serves and
+# calls the Elixir example with the latest nightly Elixir and the midgard
+# binary, so such a change shows up the next morning.
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/elixir-main.yml
+      - runtime/scripts/smoke-elixir.sh
+      - runtime/LIBBEAM_REVISION
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out Midgard
+        uses: actions/checkout@v7
+
+      - name: Set up OTP 29
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: "29"
+
+      - name: Install the nightly Elixir build of main
+        run: |
+          curl -fsSL https://builds.hex.pm/builds/elixir/main-otp-29.zip -o "$RUNNER_TEMP/elixir.zip"
+          mkdir -p "$RUNNER_TEMP/elixir"
+          unzip -q "$RUNNER_TEMP/elixir.zip" -d "$RUNNER_TEMP/elixir"
+          echo "$RUNNER_TEMP/elixir/bin" >> "$GITHUB_PATH"
+
+      - name: Restore libbeam
+        id: libbeam
+        uses: actions/cache@v6
+        with:
+          path: runtime/.libbeam/dist
+          key: libbeam-dist-${{ runner.os }}-${{ hashFiles('runtime/LIBBEAM_REVISION') }}
+
+      - name: Build libbeam
+        if: steps.libbeam.outputs.cache-hit != 'true'
+        working-directory: runtime
+        run: scripts/libbeam.sh
+
+      - name: Build midgard
+        working-directory: runtime
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          cargo +stable build --release --locked --bin midgard
+
+      - name: Pack, serve and call the Elixir example
+        working-directory: runtime
+        run: scripts/smoke-elixir.sh

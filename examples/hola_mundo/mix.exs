@@ -5,7 +5,7 @@ defmodule HolaMundo.MixProject do
     [
       app: :hola_mundo,
       version: "0.1.0",
-      elixir: "~> 1.21.0-dev",
+      elixir: "~> 1.21-dev",
       packer: [entry: HolaMundo],
       deps: [
         {:midgard,
