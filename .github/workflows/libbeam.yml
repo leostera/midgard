@@ -10,7 +10,6 @@ on:
       - .github/workflows/libbeam.yml
       - libbeam/**
       - bazel/**
-      - beam/**
       - bench/BUILD.bazel
       - bench/scheduler/**
       - BUILD.bazel
@@ -24,7 +23,6 @@ on:
       - .github/workflows/libbeam.yml
       - libbeam/**
       - bazel/**
-      - beam/**
       - bench/BUILD.bazel
       - bench/scheduler/**
       - BUILD.bazel

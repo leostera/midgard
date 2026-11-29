@@ -136,10 +136,10 @@ alias(
 
 genrule(
   name = "preloaded_source",
-  srcs = ["//:beam/erts/preloaded/src/erlang.erl"],
+  srcs = ["@otp//:erts/preloaded/src/erlang.erl"],
   tools = ["preloaded_generator"],
   outs = ["preloaded/erlang.erl"],
-  cmd = "$(location :preloaded_generator) extract $(location //:beam/erts/preloaded/src/erlang.erl) $@",
+  cmd = "$(location :preloaded_generator) extract $(location @otp//:erts/preloaded/src/erlang.erl) $@",
 )
 
 filegroup(

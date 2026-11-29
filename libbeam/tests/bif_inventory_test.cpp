@@ -66,9 +66,9 @@ protected:
     }
     void source_fixture() {
         put("request.txt", "+/1\ntrace_info/2\napply/2\nunknown/0\n");
-        put("beam/erts/emulator/beam/bif.tab", "ubif erlang:'+'/1 splus_1\nbif erlang:trace_info/2\n");
-        put("beam/erts/emulator/beam/example.c", "BIF_RETTYPE splus_1(BIF_ALIST_1) { return 0; }\nEterm\ntrace_info_2(BIF_ALIST_2) { return 0; }\n");
-        put("beam/erts/preloaded/src/erlang.erl", "apply(Fun, Args) -> erlang:apply(Fun, Args).\napply(Module, Name, Args) -> erlang:apply(Module, Name, Args).\n");
+        put("otp/erts/emulator/beam/bif.tab", "ubif erlang:'+'/1 splus_1\nbif erlang:trace_info/2\n");
+        put("otp/erts/emulator/beam/example.c", "BIF_RETTYPE splus_1(BIF_ALIST_1) { return 0; }\nEterm\ntrace_info_2(BIF_ALIST_2) { return 0; }\n");
+        put("otp/erts/preloaded/src/erlang.erl", "apply(Fun, Args) -> erlang:apply(Fun, Args).\napply(Module, Name, Args) -> erlang:apply(Module, Name, Args).\n");
         put("libbeam/core/engine.c", "{BIF_splus_1, {am_erlang, am_Plus, 1, implementation, BIF_KIND_GUARD}}\n");
     }
 };
@@ -106,12 +106,12 @@ TEST_F(Inventory, CandidatesDoNotClaimSemanticsOrCoverage) {
 }
 TEST_F(Inventory, DuplicateNativeDeclarationsFail) {
     source_fixture();
-    put("beam/erts/emulator/beam/bif.tab", "bif erlang:trace_info/2\nbif erlang:trace_info/2\n");
+    put("otp/erts/emulator/beam/bif.tab", "bif erlang:trace_info/2\nbif erlang:trace_info/2\n");
     EXPECT_THROW(audit(root, request), std::invalid_argument);
 }
 TEST_F(Inventory, UnparsedNativeDeclarationsFail) {
     source_fixture();
-    put("beam/erts/emulator/beam/bif.tab", "bif erlang:trace_info/2 unexpected extra\n");
+    put("otp/erts/emulator/beam/bif.tab", "bif erlang:trace_info/2 unexpected extra\n");
     EXPECT_THROW(audit(root, request), std::invalid_argument);
 }
 TEST(InventoryParsing, ContractCoverageIsExact) {
@@ -195,8 +195,8 @@ TEST(InventorySources, PinnedInventory) {
         if (!row["native_declaration"].is_null()) { EXPECT_FALSE(row["native_source_candidates"].empty()); }
         else { EXPECT_FALSE(row["preloaded_head_candidate_lines"].empty()); }
     }
-    EXPECT_TRUE(result["source_hashes"].contains("beam/erts/emulator/beam/bif.tab"));
-    EXPECT_TRUE(result["source_hashes"].contains("beam/erts/preloaded/src/erlang.erl"));
+    EXPECT_TRUE(result["source_hashes"].contains("otp/erts/emulator/beam/bif.tab"));
+    EXPECT_TRUE(result["source_hashes"].contains("otp/erts/preloaded/src/erlang.erl"));
 }
 TEST(SourceSupport, KnownSha256Values) {
     EXPECT_EQ(sha256(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");

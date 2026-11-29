@@ -14,7 +14,7 @@ erl_crash.dump
 /rebar.lock
 /packages/gleam/manifest.toml
 
-# Repository-level development outputs. OTP-specific rules live in beam/.gitignore.
+# Repository-level development outputs.
 .DS_Store
 __pycache__/
 *.py[cod]

@@ -1,4 +1,4 @@
-# Bazel builds libbeam (the root workspace: libbeam/, bazel/, beam/, bench/).
+# Bazel builds libbeam (the root workspace: libbeam/, bazel/, bench/).
 # Everything else is built by Mix, Cargo, rebar3, Gleam or npm, and holds
 # their dependencies and build output.
 _build

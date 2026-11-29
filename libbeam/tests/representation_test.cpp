@@ -23,7 +23,7 @@ TEST_P(Representation, OwnedMatchesPinnedFlat64Reference) {
 INSTANTIATE_TEST_SUITE_P(NativeLayouts, Representation, testing::Values("term", "binary", "flatmap", "exception"));
 
 TEST(ExceptionRepresentation, NativeDescriptorAndClassTables) {
-    const auto native = read_file(runfile("beam/erts/emulator/beam/beam_common.c"));
+    const auto native = read_file(runfile("otp/erts/emulator/beam/beam_common.c"));
     const auto owned = read_file(runfile("libbeam/core/exception.c"));
     for (const std::string name : {"error_atom", "exception_tag"}) {
         EXPECT_EQ(libbeam_source::array_values(native, name), libbeam_source::array_values(owned, name)) << name;

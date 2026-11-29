@@ -2,7 +2,7 @@
  * Copyright Ericsson AB 2013-2026. All Rights Reserved.
  * Copyright 2026 Leandro Ostera <leandro@ostera.io>
  * Native erl_ptab.c/.h modern free-ID ring and cache-line index permutation
- * (beam/ snapshot at 40166b36). Engine serialization replaces PTAB atomics and
+ * (OTP f38c774b, as Bazel fetches it). Engine serialization replaces PTAB atomics and
  * locks. No processes/0 snapshots, legacy allocator or thread-progress readers.
  * Removal precedes physical process destruction. Exhausted generations retire
  * their slots rather than wrapping into still-retained old PID values.

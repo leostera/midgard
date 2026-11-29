@@ -118,7 +118,7 @@ inline Json audit(const Path& root, const Path& request, const std::optional<Pat
     auto wrapper_data = wrappers_path ? Json::parse(read_file(*wrappers_path)) : Json{};
     const Json* contract_document = contracts_path ? &contract_data : nullptr;
     const Json* wrapper_document = wrappers_path ? &wrapper_data : nullptr;
-    const auto table_path = root / "beam/erts/emulator/beam/bif.tab";
+    const auto table_path = root / "otp/erts/emulator/beam/bif.tab";
     std::map<Mfa, Json> table;
     const std::regex declaration(R"((bif|ubif|hbif)\s+erlang:(\S+)/(\d+)(?:\s+(\w+))?\s*)");
     const std::regex starts_declaration(R"(^(bif|ubif|hbif)\s+erlang:)");
@@ -137,7 +137,7 @@ inline Json audit(const Path& root, const Path& request, const std::optional<Pat
             throw std::invalid_argument("Duplicate native declaration");
     }
     std::vector<Path> paths;
-    for (const auto& entry : std::filesystem::recursive_directory_iterator(root / "beam/erts/emulator", std::filesystem::directory_options::follow_directory_symlink))
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(root / "otp/erts/emulator", std::filesystem::directory_options::follow_directory_symlink))
         if (entry.is_regular_file() && entry.path().extension() == ".c") paths.push_back(entry.path());
     std::sort(paths.begin(), paths.end());
     std::map<std::string, Json> definitions;
@@ -153,7 +153,7 @@ inline Json audit(const Path& root, const Path& request, const std::optional<Pat
     }
     const auto engine_path = root / "libbeam/core/engine.c";
     std::string engine = read_file(engine_path), registered = engine;
-    std::vector<Path> sources{table_path, root / "beam/erts/preloaded/src/erlang.erl", engine_path, request};
+    std::vector<Path> sources{table_path, root / "otp/erts/preloaded/src/erlang.erl", engine_path, request};
     std::set<std::string> predicate_symbols;
     for (const std::string file : {"capability_denials.def", "type_predicates.def"}) {
         auto path = root / "libbeam/core" / file;

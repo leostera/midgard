@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Leandro Ostera <leandro@ostera.io>
+# OTP's sources, fetched by MODULE.bazel.
+exports_files(glob(["erts/emulator/**", "erts/preloaded/src/**", "lib/compiler/src/**"]))
+
+filegroup(
+    name = "emulator_c_sources",
+    srcs = glob(["erts/emulator/**/*.c"]),
+    visibility = ["//visibility:public"],
+)

@@ -147,10 +147,12 @@ Rust runtime links it this way. The design is in [RFD0004](docs/rfds/RFD0004-c-a
 
 ## Layout
 
-- [`beam/`](../beam/): tracked OTP source/reference plus the prior subtractive experiment.
-  This is modified source, not a pristine upstream checkout or a submodule.
-- [`libbeam/`](./): the new additive C core under `core/`, C++ embedding
-  interface, unchanged acceptance examples and native Bazel tests.
+- [`libbeam/`](./): the C core under `core/`, the C++ and C embedding
+  interfaces, unchanged acceptance examples and native Bazel tests.
+- OTP's sources aren't in the repository. Bazel fetches them as `@otp`, at the
+  commit pinned in [`MODULE.bazel`](../MODULE.bazel); libbeam reads a few headers
+  and the preloaded `erlang.erl` from them, and its tests compare what libbeam
+  adapted with the originals.
 
 The experimental API is in [`engine.hpp`](include/libbeam/engine.hpp), and its
 C twin in [`libbeam.h`](include/libbeam/libbeam.h).
@@ -187,20 +189,17 @@ Historical full-ERTS/Realm results are not current-runtime acceptance.
 
 ## Source provenance and licenses
 
-`beam/` is upstream commit `f38c774b2f2efd236f57279471e09d10094a839c` of
-`https://github.com/erlang/otp.git` (2026-10-12, `30.0-rc0`), byte for byte: its tree
-hash is that commit's root tree, `a3d3dce36f23f4edaafaeef25aa73ac6f3197301`. The Engine
-and Isolate runtime lives in `libbeam/`, which adapts OTP's sources instead of editing
-`beam/`. Earlier snapshots are in libbeam's history, starting from upstream
-`cca4e72510a97cfca6427602d3da8a22d5ff7a33` with startup changes to
-`beam/erts/emulator/beam/erl_init.c` that the current snapshot no longer has; upstream's
-own Git history is not imported.
+libbeam adapts OTP's emulator instead of patching it. Bazel fetches OTP at upstream
+commit `f38c774b2f2efd236f57279471e09d10094a839c` of `https://github.com/erlang/otp`
+(2026-10-12, `30.0-rc0`), pinned in [`MODULE.bazel`](../MODULE.bazel) by the sha256 of
+GitHub's archive of that commit. The files libbeam takes from OTP, under `core/otp/` and
+`tools/otp/`, keep upstream's bytes or record how they differ, and `provenance_test`
+checks them and the OTP sources they came from against reviewed hashes. Moving to a
+newer OTP is a change of the pin, and the test then names every source that changed.
 
-OTP licenses, attribution and bundled third-party notices remain under
-[`beam/LICENSE.txt`](../beam/LICENSE.txt), [`beam/LICENSES/`](../beam/LICENSES/) and the
-individual source files. See [`beam/README.md`](../beam/README.md) for upstream project
-information.
+libbeam is Apache-2.0 ([`LICENSE`](LICENSE)), like OTP. OTP's licenses, attribution and
+bundled third-party notices stay in its sources: `LICENSE.txt`, `LICENSES/` and the
+individual files.
 
-Upstream-shipped bootstrap/preloaded BEAM files and intentional binary fixtures
-remain exactly as upstream tracks them. Locally regenerated BEAMs and build output
-belong only in build worktrees, not source commits.
+Intentional binary fixtures stay as committed. Locally regenerated BEAMs and build output
+belong in build outputs, not source commits.

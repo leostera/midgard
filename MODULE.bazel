@@ -20,5 +20,17 @@ single_version_override(
 cc_configure = use_extension("@rules_cc//cc:extensions.bzl", "cc_configure_extension")
 use_repo(cc_configure, "local_config_cc")
 
+# OTP's sources at the commit libbeam adapts. They are fetched instead of
+# vendored, and the hash pins them byte for byte; libbeam reads a few headers,
+# the preloaded erlang.erl and, in tests, the emulator it was adapted from.
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+http_archive(
+    name = "otp",
+    build_file = "//bazel:otp.BUILD.bazel",
+    sha256 = "81db3caec58d28973e323be94e46a8a4b381cbb10d3970668d0e253dd9ab3b4f",
+    strip_prefix = "otp-f38c774b2f2efd236f57279471e09d10094a839c",
+    urls = ["https://github.com/erlang/otp/archive/f38c774b2f2efd236f57279471e09d10094a839c.tar.gz"],
+)
+
 host_tools = use_repo_rule("//bazel:host_tools.bzl", "host_tools")
 host_tools(name = "libbeam_host")

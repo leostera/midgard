@@ -104,7 +104,7 @@ TEST(PreloadedAudit, LoweringRecordsBodyDynamicGuardPredicateAndSend) {
 }
 
 TEST(PreloadedAudit, AllRequestedOverloadsExistInPinnedAst) {
-    const auto result = run(escript, {runfile("libbeam/tools/audit_preloaded_dependencies.escript"), runfile("beam/erts/preloaded/src/erlang.erl")});
+    const auto result = run(escript, {runfile("libbeam/tools/audit_preloaded_dependencies.escript"), runfile("otp/erts/preloaded/src/erlang.erl")});
     ASSERT_TRUE(result.exited(0)) << result.output;
     const auto parsed = functions(Json::parse(result.standard_output));
     for (const auto& mfa : libbeam_test::inventory::requested(read_file(runfile("libbeam/core/otp/bif-batch-request.txt"))))
