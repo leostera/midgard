@@ -327,6 +327,9 @@ static BeamCodeStatus find_literal_funs(LoaderState *st,LiteralStack *stack,size
                 entry->next=*found; *found=entry; ++*count;
             }
         }
+        /* Immediates, binaries and funs have no children, and children is
+         * then NULL, which memcpy may not be passed even for zero bytes. */
+        if(!n) continue;
         if(n>stack->capacity-pending) {
             size_t next=stack->capacity; void *memory;
             while(next-pending<n) {
