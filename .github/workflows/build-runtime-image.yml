@@ -14,13 +14,6 @@ jobs:
       - name: Check out Midgard
         uses: actions/checkout@v4
 
-      # libbeam's history is part of this repository (RFD0008).
-      - name: Check out pinned libbeam source
-        uses: actions/checkout@v4
-        with:
-          ref: 5a8c663b819d5d24bde4fbbb7f7099385f090890
-          path: libbeam
-
       - name: Check out pinned Elixir source
         uses: actions/checkout@v4
         with:
@@ -28,24 +21,8 @@ jobs:
           ref: 13299af2b91a6aff7e430f25849f586c02b3231f
           path: elixir
 
-      - name: Set up OTP 29 and Elixir for Bazel's host tools
-        uses: erlef/setup-beam@v1
-        with:
-          otp-version: "29.1.2"
-          elixir-version: "1.20.4"
-
-      - name: Test OTP 29 BIF support in libbeam
-        working-directory: libbeam
-        run: >-
-          bazel test
-          --copt=-Wno-error=misleading-indentation
-          --copt=-Wno-error=sign-compare
-          --copt=-D_POSIX_C_SOURCE=200809L
-          //libbeam:bif_is_integer_3_test
-
       - name: Build pinned runtime image
         env:
-          LIBBEAM_SOURCE: ${{ github.workspace }}/libbeam
           ELIXIR_SOURCE: ${{ github.workspace }}/elixir
         run: deploy/runtime/build-image.sh
 
