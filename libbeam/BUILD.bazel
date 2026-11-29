@@ -4,6 +4,7 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_fuzzing//fuzzing:cc_defs.bzl", "cc_fuzz_test")
 load("//bazel:testing.bzl", "cross_configuration_artifacts", "runtime_link_inputs", "source_inventory")
 load("//bazel:copts.bzl", "C11", "CORE_DEPS", "CORE_LINKOPTS", "CXX17", "POSIX_ONLY")
+load("//bazel:dist.bzl", "libbeam_dist")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -7632,6 +7633,19 @@ cc_library(
     includes = ["include"],
     copts = CXX17,
     deps = [":core"],
+)
+
+# Headers, archives and link.txt for builds outside Bazel (RFD0004).
+libbeam_dist(
+    name = "dist",
+    library = ":libbeam",
+    headers = ["include/libbeam/libbeam.h", "include/libbeam/engine.hpp"],
+    windows = select({"@platforms//os:windows": True, "//conditions:default": False}),
+    cxx_runtime = select({
+        "@platforms//os:macos": "c++",
+        "@platforms//os:windows": "",
+        "//conditions:default": "stdc++",
+    }),
 )
 
 cc_test(
