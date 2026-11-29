@@ -187,13 +187,14 @@ Historical full-ERTS/Realm results are not current-runtime acceptance.
 
 ## Source provenance and licenses
 
-The OTP baseline is upstream commit `cca4e72510a97cfca6427602d3da8a22d5ff7a33`
-(`30.0-rc0`), imported directly from `https://github.com/erlang/otp.git`. The only
-initial libbeam-specific source change separated ordinary OTP startup phases in
-`beam/erts/emulator/beam/erl_init.c`. Subsequent direct emulator edits add experimental
-returning-startup mechanics; the current Engine and Isolate runtime lives in `libbeam/`,
-not in a full OTP node lifecycle. This repository retains its own earlier snapshot
-history, without importing upstream Git history or maintaining a separate patch series.
+`beam/` is upstream commit `f38c774b2f2efd236f57279471e09d10094a839c` of
+`https://github.com/erlang/otp.git` (2026-10-12, `30.0-rc0`), byte for byte: its tree
+hash is that commit's root tree, `a3d3dce36f23f4edaafaeef25aa73ac6f3197301`. The Engine
+and Isolate runtime lives in `libbeam/`, which adapts OTP's sources instead of editing
+`beam/`. Earlier snapshots are in libbeam's history, starting from upstream
+`cca4e72510a97cfca6427602d3da8a22d5ff7a33` with startup changes to
+`beam/erts/emulator/beam/erl_init.c` that the current snapshot no longer has; upstream's
+own Git history is not imported.
 
 OTP licenses, attribution and bundled third-party notices remain under
 [`beam/LICENSE.txt`](../beam/LICENSE.txt), [`beam/LICENSES/`](../beam/LICENSES/) and the
