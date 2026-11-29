@@ -161,6 +161,7 @@ All packages are published on Hex under the MIT license:
 - [Elixir worker API](docs/worker-request-api.md): request fields and the response contract
 - [Build and inspect shipments](docs/packer.md) for each project type
 - [Erlang projects](docs/erlang-projects.md): Rebar3 and mixed Mix projects
+- [The `midgard` runtime](runtime/README.md): one binary that serves packed workers and takes deploys through a control API ([RFD0006](docs/rfds/RFD0006-midgard-runtime.md))
 - [Local platform setup](apps/midgard_platform/README.md): run the platform and a native libbeam host yourself, then deploy with `--endpoint http://127.0.0.1:4000`
 - [RFD0002](docs/rfds/RFD0002-artifact-and-worker-contract.md): the artifact format and verifier invariants
 

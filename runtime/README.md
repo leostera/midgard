@@ -1,0 +1,81 @@
+# midgard, the runtime
+
+One binary that runs packed Elixir, Erlang and Gleam workers on
+[libbeam](https://github.com/leostera/libbeam). It serves HTTP on its sockets
+and takes deploys through a control API: send a manifest, upload the modules it
+lacks by content hash, and the worker switches to the new version without
+dropping a request. The design is [RFD0006](../docs/rfds/RFD0006-midgard-runtime.md).
+
+```console
+$ midgard serve midgard.json
+INFO midgard::engine: deployed worker=hello version=8b7df5a64a05 result=Created modules=210 bytes=1621096 load_ms="893.8"
+INFO midgard::serve: listening address=127.0.0.1:8080 worker=hello
+{"control":null,"midgard":"0.1.0","ready":true,"sockets":[{"address":"127.0.0.1:8080","worker":"hello"}]}
+$ curl 'http://127.0.0.1:8080/hello?name=Joe'
+Hello, Joe!
+```
+
+`midgard.json` names the packed artifacts (Packer's `.midgard/` directories) and
+the sockets that serve them:
+
+```json
+{
+  "compatibilityDate": "2026-11-29",
+  "workers": {
+    "hello": {"artifact": "./hello_worker.midgard", "limits": {"memoryMib": 256, "requestTimeoutMs": 5000}}
+  },
+  "sockets": [{"address": "127.0.0.1:8080", "worker": "hello"}]
+}
+```
+
+Unknown fields are errors. Each worker takes `limits` (`memoryMib`,
+`workUnits`, `requestTimeoutMs`, `maxQueued`) and a `clock` (`{"mode": "real"}`,
+or `{"mode": "virtual", "epochMs": 0, "autoAdvance": false}` for tests).
+
+## Commands
+
+- `midgard serve [CONFIG]` deploys the config's workers, opens its sockets and
+  serves until `SIGINT` or `SIGTERM`, then finishes open requests and exits.
+  `--listen ADDRESS=WORKER` adds a socket; port 0 picks a free one, and the
+  JSON line on stdout says which. `--control unix:PATH` (or `host:port` with
+  `MIDGARD_CONTROL_TOKEN`) opens the control API. `--exit-on-stdin-close`
+  ties the process to the tool that started it.
+- `midgard check CONFIG` verifies every artifact, loads each worker into a
+  throwaway Engine and probes it, without listening. Use it in CI and in
+  Dockerfiles.
+
+Logs go to stderr, as text or `--log-format json`, filtered by `MIDGARD_LOG`
+(for example `MIDGARD_LOG=info,midgard::access=warn` to drop per-request lines).
+
+## Control API
+
+| Request | Does |
+| --- | --- |
+| `GET /v1/status` | Runtime, libbeam and module-store facts |
+| `GET /v1/workers`, `GET /v1/workers/{name}` | Versions, limits, counters, in-flight and queued calls, memory |
+| `PUT /v1/workers/{name}` | Deploy `{"manifest", "limits"?, "clock"?}`; `409 missing_modules` lists the hashes to upload |
+| `PUT /v1/modules/{sha256}` | Upload one BEAM file |
+| `DELETE /v1/workers/{name}` | Remove a worker after its in-flight requests finish |
+| `POST /v1/workers/{name}/call/{module}/{function}` | Call any binary arity-one function with the body as input |
+| `POST /v1/workers/{name}/time` | `{"advanceMs": n}` for a virtual clock |
+
+## Build and test
+
+The binary links libbeam statically from a `//libbeam:dist` directory. Build
+one at the revision in [`LIBBEAM_REVISION`](LIBBEAM_REVISION) (it needs what
+libbeam needs: Bazel, OTP 29, Elixir 1.21 and Perl), then use Cargo as usual:
+
+```sh
+scripts/libbeam.sh                                    # clones libbeam into .libbeam/
+LIBBEAM_SOURCE=~/src/libbeam scripts/libbeam.sh       # or builds your checkout
+cargo build --release
+cargo test                                            # needs erlc (OTP 29) on PATH
+```
+
+`LIBBEAM_DIST` points Cargo at another dist directory.
+
+## Layout
+
+- [`crates/libbeam-sys`](crates/libbeam-sys): the C API (`libbeam.h`) declared by hand, and the link line from `lib/link.txt`.
+- [`crates/libbeam`](crates/libbeam): the safe API. Handles aren't `Send`: libbeam takes calls only on the thread that created the Engine.
+- [`crates/midgard`](crates/midgard): the binary. `engine.rs` is the one thread that calls libbeam; `traffic.rs` and `control.rs` are the HTTP sides; `manifest.rs`, `artifact.rs`, `config.rs` and `protocol.rs` parse what comes in.
