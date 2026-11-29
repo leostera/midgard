@@ -125,6 +125,26 @@ grants no ambient filesystem, network, port, distribution, host-control, or
 native-library authority. The C core and thin C++ interface provide an experimental
 embedding surface, not a security boundary for untrusted workloads.
 
+## Embedding from C, Rust or anything else
+
+[`libbeam.h`](libbeam/include/libbeam/libbeam.h) is a C API with the C++ API's
+semantics: opaque handles, and functions that return an owned error or `NULL`. A host
+with its own event loop passes a `settled` callback when it creates the Engine. A worker
+calls it, outside libbeam's locks, after calls settle, and the host polls its pending
+calls when woken instead of on a timer:
+
+```c
+libbeam_engine_options options = libbeam_engine_options_default();
+options.settled = wake_my_loop;      /* uv_async_send, an eventfd write, an unpark */
+options.settled_context = loop;
+libbeam_engine *engine;
+libbeam_error *error = libbeam_engine_create(&options, &engine);
+```
+
+`bazel build --config=release //libbeam:dist` writes the headers, the static archives and
+`lib/link.txt`, the libraries to link with on this OS, for builds outside Bazel. midgard's
+Rust runtime links it this way. The design is in [RFD0004](docs/rfds/RFD0004-c-api-for-hosts.md).
+
 ## Layout
 
 - [`beam/`](beam/): tracked OTP source/reference plus the prior subtractive experiment.
@@ -132,7 +152,8 @@ embedding surface, not a security boundary for untrusted workloads.
 - [`libbeam/`](libbeam/): the new additive C core under `core/`, C++ embedding
   interface, unchanged acceptance examples and native Bazel tests.
 
-The experimental API is in [`engine.hpp`](libbeam/include/libbeam/engine.hpp).
+The experimental API is in [`engine.hpp`](libbeam/include/libbeam/engine.hpp), and its
+C twin in [`libbeam.h`](libbeam/include/libbeam/libbeam.h).
 Executable contracts and real compiler fixtures live in [`libbeam/tests/`](libbeam/tests/).
 Historical full-ERTS/Realm tooling is retired, not an alternate runtime backend.
 

@@ -7627,11 +7627,22 @@ genrule(
 cc_library(
     name = "libbeam",
     linkstatic = True,
-    srcs = ["src/engine.cpp"],
-    hdrs = glob(["include/libbeam/*.hpp"]),
+    srcs = ["src/engine.cpp", "src/c_api.cpp"],
+    hdrs = glob(["include/libbeam/*.hpp", "include/libbeam/*.h"]),
     includes = ["include"],
     copts = CXX17,
     deps = [":core"],
+)
+
+cc_test(
+    name = "c_api_test",
+    size = "small",
+    srcs = ["tests/c_api_test.c"],
+    args = ["$(rootpath :async_slice_fixture)", "$(rootpath :virtual_clock_fixture)"],
+    data = [":async_slice_fixture", ":virtual_clock_fixture"],
+    copts = C11,
+    deps = [":libbeam"],
+    linkstatic = select({"@platforms//os:windows": True, "//conditions:default": False}),
 )
 
 cc_test(
