@@ -8,7 +8,7 @@
 
 ## Summary
 
-Let people sign in with their email address, see their workers on a dashboard, and update a worker in place. A worker gets a random URL once, `<name>-<random>.midgard.leostera.dev`, and every later deploy of that worker serves from the same URL. Sign-in sends a one-time code with Cloudflare Email Service. Each account is a Durable Object that owns its sessions, CLI tokens and workers. The existing platform Durable Object keeps sole ownership of shipments and routing. Each version is still admitted once under its own internal slug, and the worker's hostname points at its current version. The CLI signs in with the same email code and deploys with a token. Anonymous deploys keep working as they do today.
+Let people sign in with their email address, see their workers on a dashboard, and update a worker in place. A worker gets a random URL once, `<name>-<random>.midgard.leostera.dev`, and every later deploy of that worker serves from the same URL. Sign-in sends a one-time code with Cloudflare Email Service. Each account is a Durable Object that owns its sessions, CLI tokens and workers. The existing platform Durable Object keeps sole ownership of shipments and routing. Each version is still admitted once under its own internal slug, and the worker's hostname points at its current version. The CLI opens a browser for account sign-in and machine authorization, then deploys with a revocable token. Anonymous deploys keep working as they do today.
 
 ## Motivation
 
@@ -46,9 +46,7 @@ Select **Sign in** and enter your email address. Midgard emails you a six-digit 
 
 ```sh
 $ mix midgard.login
-Email: joe@example.com
-We sent a code to joe@example.com.
-Code: 482913
+# Opens the browser to sign in and authorize this machine.
 Signed in as joe@example.com.
 
 $ mix midgard.deploy
@@ -129,17 +127,17 @@ The Platform DO's `shipments` table gains a `worker` column (public slug) and a 
 
 ### Email sign-in
 
-Sign-in has three endpoints:
+Website email sign-in has two endpoints. The CLI uses the machine authorization endpoints described below.
 
-- `POST /api/login/start {email, turnstileToken}` (website) or `{email}` (CLI, which gets a stricter rate limit).
+- `POST /api/login/start {email, turnstileToken}`.
   - The edge verifies Turnstile and rate-limits per IP.
   - The Account DO enforces at most 3 codes per 15 minutes per address.
   - It stores `SHA-256(code)` with a 10-minute expiry and 5 attempts, and sends the code with the `send_email` binding.
   - The response is the same whether or not the account exists.
-- `POST /api/login/verify {email, code, client: "web" | "cli"}`. Success clears the code.
-  - Web: sets a `__Host-midgard_session` cookie (Secure, HttpOnly, SameSite=Lax, 30 days).
-  - CLI: returns a token (90 days, revocable from the dashboard).
+- `POST /api/login/verify {email, code, client: "web"}`. Success clears the code and sets a `__Host-midgard_session` cookie (Secure, HttpOnly, SameSite=Lax, 30 days).
 - `POST /api/logout` revokes the current session or token.
+
+CLI authorization uses `POST /api/machines/authorize` (web session) to issue a short-lived code bound to the loopback callback, random state, and PKCE challenge. The redirect returns to the CLI's local listener; `POST /api/machines/exchange` consumes the code once after validating state and the PKCE verifier, then returns a 90-day CLI token.
 
 Email addresses are normalized by trimming and lowercasing (no Gmail dot or plus folding). Six digits with 5 attempts and a 10-minute expiry gives a 1 in 200,000 guess chance per code. With per-address issuance limits, that's acceptable for this threat model.
 
@@ -147,7 +145,7 @@ Sending requires onboarding a sending domain to Email Service: `midgard.leostera
 
 ### CLI credentials
 
-- **Mix:** `mix midgard.login` stores `{endpoint, token, email}` in `:filename.basedir(:user_config, "midgard")/credentials.json` with mode `0600`. `MIDGARD_DEPLOY_TOKEN` still takes precedence, so CI can deploy without a file.
+- **Mix:** `mix midgard.login` opens `/dashboard/machines`, starts a loopback callback listener, and stores `{endpoint, token, email}` in `:filename.basedir(:user_config, "midgard")/credentials.json` with mode `0600`. The browser returns a five-minute, single-use authorization code bound to a random state and PKCE challenge; the CLI exchanges it with its private verifier for a 90-day token. `MIDGARD_DEPLOY_TOKEN` still takes precedence, so CI can deploy without a file.
 - **rebar3:** `rebar3 midgard login` writes the same file, and `rebar3 midgard deploy` reads it.
 - **Logging out:** `mix midgard.logout` revokes the token and deletes the file.
 
@@ -157,7 +155,9 @@ All routes are on `midgard.leostera.dev`. Session-authenticated routes require t
 
 | Route | Auth | Purpose |
 |---|---|---|
-| `POST /api/login/start`, `/api/login/verify`, `/api/logout` | none / session | sign in, sign out |
+| `POST /api/login/start`, `/api/login/verify`, `/api/logout` | none / session | website sign in, sign out |
+| `POST /api/machines/authorize` | session | approve a CLI machine |
+| `POST /api/machines/exchange` | one-time code + PKCE verifier | exchange authorization for a CLI token |
 | `GET /api/me` | session or token | email, worker count |
 | `GET /api/me/workers` | session or token | workers with current versions |
 | `GET /api/me/workers/<slug>` | session or token | versions |
@@ -213,7 +213,7 @@ Steps 1 and 2 ship to production behind no flag. They're backward compatible, be
 ## Prior art
 
 - **Vercel, Netlify, Fly.io:** each deploy is an immutable version, and a stable alias points at the current one. Rollback repoints the alias. Midgard's internal slug and stable public slug follow the same model.
-- **`fly auth login`, `wrangler login`, `gh auth login`:** the CLI gets a revocable token stored in a per-user config file. This RFD uses email codes instead of an OAuth browser flow, because there's no identity provider.
+- **`fly auth login`, `wrangler login`, `gh auth login`:** the CLI gets a revocable token stored in a per-user config file. Midgard uses its first-party browser session to authorize a CLI machine with a short-lived, single-use callback code; no external identity provider is required.
 - **Slack, Notion:** six-digit email codes for passwordless sign-in, which also work across devices.
 
 ## Unresolved questions

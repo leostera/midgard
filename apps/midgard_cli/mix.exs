@@ -21,5 +21,5 @@ defmodule Midgard.CLI.MixProject do
     ]
   end
 
-  def application, do: [extra_applications: [:inets, :ssl, :public_key]]
+  def application, do: [extra_applications: [:crypto, :inets, :ssl, :public_key]]
 end

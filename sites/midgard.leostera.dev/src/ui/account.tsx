@@ -24,6 +24,7 @@ function Shell({ children, email }: { children: React.ReactNode; email?: string 
         {email && (
           <div className="account-user">
             <Text variant="secondary" as="span">{email}</Text>
+            <Button variant="ghost" size="sm" onClick={() => window.location.assign("/dashboard/machines")}>Machines</Button>
             <Button variant="ghost" size="sm" icon={SignOut} onClick={signOut}>Sign out</Button>
           </div>
         )}
@@ -59,7 +60,10 @@ export function LoginPage() {
       });
       const result = await response.json().catch(() => ({})) as { error?: string };
       if (!response.ok) throw new Error(errors[result.error ?? ""] ?? "Sign-in failed. Try again.");
-      if (sent) window.location.assign("/dashboard");
+      if (sent) {
+        const returnTo = new URLSearchParams(window.location.search).get("returnTo");
+        window.location.assign(returnTo?.startsWith("/") && !returnTo.startsWith("//") ? returnTo : "/dashboard");
+      }
       else setSent(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Sign-in failed. Try again.");
@@ -122,6 +126,69 @@ export function LoginPage() {
   );
 }
 
+export function MachinesPage() {
+  const params = new URLSearchParams(window.location.search);
+  const redirectUri = params.get("redirect_uri") ?? "";
+  const state = params.get("state") ?? "";
+  const challenge = params.get("code_challenge") ?? "";
+  const machine = params.get("name") ?? "This machine";
+  const [status, setStatus] = useState<"loading" | "signed-out" | "ready" | "busy" | "error">("loading");
+  const [email, setEmail] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    void fetch("/api/me").then(async (response) => {
+      if (!response.ok) return setStatus("signed-out");
+      const me = await response.json() as Me;
+      setEmail(me.email);
+      setStatus("ready");
+    }, () => setStatus("signed-out"));
+  }, []);
+
+  async function authorize() {
+    setStatus("busy");
+    setError("");
+    try {
+      const response = await fetch("/api/machines/authorize", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ redirectUri, state, challenge, name: machine }),
+      });
+      const result = await response.json() as { redirect?: string; error?: string };
+      if (!response.ok || !result.redirect) throw new Error(result.error ?? "Could not authorize this machine.");
+      window.location.assign(result.redirect);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not authorize this machine.");
+      setStatus("ready");
+    }
+  }
+
+  const validRequest = redirectUri.startsWith("http://127.0.0.1:") && /^[a-f0-9]{64}$/.test(state) && /^[a-f0-9]{64}$/.test(challenge);
+  if (status === "loading") return <Shell><div className="account-center"><Loader /></div></Shell>;
+  if (status === "signed-out") return <Shell><div className="account-card"><Empty title="Sign in to authorize a machine" description="Sign in to Midgard, then approve this machine." contents={<Button variant="primary" onClick={() => window.location.assign(`/login?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`)}>Sign in</Button>} /></div></Shell>;
+  if (!redirectUri && !state) return <Shell email={email}><div className="account-card"><Empty title="No machine waiting for approval" description="Run mix midgard.login in a terminal to connect a machine to Midgard." contents={<ClipboardText text="mix midgard.login" />} /></div></Shell>;
+
+  return <Shell email={email}>
+    <LayerCard className="account-card">
+      <LayerCard.Secondary>Machine authorization</LayerCard.Secondary>
+      <LayerCard.Primary>
+        <div className="account-form">
+          <div className="account-stack-sm">
+            <Text variant="heading2" as="h1">Authorize {machine}</Text>
+            <Text variant="secondary">This grants the Midgard CLI on this machine a revocable 90-day sign-in as {email}.</Text>
+          </div>
+          {!validRequest && <Banner variant="error" icon={<WarningCircle weight="fill" />} title="Invalid or expired authorization request." />}
+          {error && <Banner variant="error" icon={<WarningCircle weight="fill" />} title={error} />}
+          <div className="account-actions">
+            <Button variant="primary" loading={status === "busy"} disabled={!validRequest} onClick={() => void authorize()}>Authorize machine</Button>
+            <Button variant="ghost" onClick={() => window.location.assign("/dashboard")}>Cancel</Button>
+          </div>
+        </div>
+      </LayerCard.Primary>
+    </LayerCard>
+  </Shell>;
+}
+
 export function DashboardPage() {
   const [state, setState] = useState<{ status: "loading" } | { status: "signed-out" } | { status: "ready"; me: Me }>({ status: "loading" });
 
@@ -139,7 +206,7 @@ export function DashboardPage() {
     return (
       <Shell>
         <div className="account-card">
-          <Empty title="Sign in to see your workers" description="Your dashboard lists the workers you deploy while signed in." contents={<Button variant="primary" onClick={() => window.location.assign("/login")}>Sign in</Button>} />
+          <Empty title="Sign in to see your workers" description="Your dashboard lists the workers you deploy while signed in." contents={<Button variant="primary" onClick={() => window.location.assign(`/login?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`)}>Sign in</Button>} />
         </div>
       </Shell>
     );

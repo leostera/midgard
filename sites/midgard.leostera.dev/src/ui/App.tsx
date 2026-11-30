@@ -24,6 +24,7 @@ const gleamLanguage: LanguageFn = (highlighter) => ({
 // Account pages bring Kumo and its stylesheet; load them only on those routes.
 const LoginPage = lazy(() => import("./account").then((module) => ({ default: module.LoginPage })));
 const DashboardPage = lazy(() => import("./account").then((module) => ({ default: module.DashboardPage })));
+const MachinesPage = lazy(() => import("./account").then((module) => ({ default: module.MachinesPage })));
 
 hljs.registerLanguage("bash", bash);
 hljs.registerLanguage("elixir", elixir);
@@ -496,8 +497,8 @@ function WorkerPage({ slug }: { slug: string }) {
 export function App() {
   const pathname = window.location.pathname;
   const worker = pathname.match(/^\/workers\/([a-z][a-z0-9_]*_[0-9a-f]{16})$/);
-  if (pathname === "/login" || pathname === "/dashboard") {
-    return <Suspense fallback={null}>{pathname === "/login" ? <LoginPage /> : <DashboardPage />}</Suspense>;
+  if (pathname === "/login" || pathname === "/dashboard" || pathname === "/dashboard/machines") {
+    return <Suspense fallback={null}>{pathname === "/login" ? <LoginPage /> : pathname === "/dashboard/machines" ? <MachinesPage /> : <DashboardPage />}</Suspense>;
   }
   let page = <Landing />;
   if (pathname === "/workers") page = <InventoryPage />;

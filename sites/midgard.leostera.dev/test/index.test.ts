@@ -46,6 +46,8 @@ mock.module("cloudflare:workers", () => ({
 					if (path === "/start") return Response.json({ ok: true });
 					if (path === "/verify") return Response.json({ email: "joe@example.com", token: "b".repeat(64), expires: Date.now() + 1000 });
 					if (path === "/auth") return Response.json({ email: "joe@example.com" });
+					if (path === "/machine/authorize") return Response.json({ code: "c".repeat(64) });
+					if (path === "/machine/exchange") return Response.json({ email: "joe@example.com", token: "d".repeat(64), expires: Date.now() + 1000 });
 					return new Response("", { status: 404 });
 				} };
 			},
@@ -153,6 +155,31 @@ test("email login endpoints create a cookie or CLI token without exposing accoun
 	expect((await cli.json()).token).toMatch(/^[a-f0-9]{64}\.[a-f0-9]{64}$/);
 });
 
+test("browser machine authorization redirects to loopback and exchanges a one-time code", async () => {
+	const key = "a".repeat(64);
+	const secret = "b".repeat(64);
+	const state = "e".repeat(64);
+	const challenge = "f".repeat(64);
+	const response = await worker.fetch(new Request("https://midgard.leostera.dev/api/machines/authorize", {
+		method: "POST",
+		headers: { "cf-connecting-ip": "192.0.2.1", origin: "https://midgard.leostera.dev", cookie: `__Host-midgard_session=${key}.${secret}`, "content-type": "application/json" },
+		body: JSON.stringify({ redirectUri: "http://127.0.0.1:4567/callback", state, challenge, name: "test-machine" }),
+	}), env);
+	expect(response.status).toBe(200);
+	const { redirect } = await response.json() as { redirect: string };
+	const callback = new URL(redirect);
+	expect(callback.origin).toBe("http://127.0.0.1:4567");
+	expect(callback.searchParams.get("state")).toBe(state);
+	expect(callback.searchParams.get("code")).toBe(`${key}.${"c".repeat(64)}`);
+
+	const exchanged = await worker.fetch(new Request("https://midgard.leostera.dev/api/machines/exchange", {
+		method: "POST", headers: { "cf-connecting-ip": "192.0.2.1", "content-type": "application/json" },
+		body: JSON.stringify({ code: callback.searchParams.get("code"), state, verifier: "f".repeat(64) }),
+	}), env);
+	expect(exchanged.status).toBe(200);
+	expect((await exchanged.json() as { token: string }).token).toBe(`${key}.${"d".repeat(64)}`);
+});
+
 test("Account DO issues one-time codes, limits retries, and stores only revocable session hashes", async () => {
 	const { ctx } = runtimeHarness();
 	let mailed = "";
@@ -174,15 +201,37 @@ test("Account DO issues one-time codes, limits retries, and stores only revocabl
 	expect((await call("/auth", { token })).status).toBe(401);
 });
 
+test("machine authorization codes are state-bound and single-use", async () => {
+	const { ctx } = runtimeHarness();
+	const account = new Account(ctx, { ...env, EMAIL: { send: async () => undefined } } as unknown as Env);
+	const call = (path: string, body: unknown) => account.fetch(new Request(`https://account${path}`, {
+		method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+	}));
+	ctx.storage.sql.exec("INSERT INTO account (email) VALUES (?)", "joe@example.com");
+	const state = "a".repeat(64);
+	const verifier = "c".repeat(64);
+	const challenge = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)).then((digest) => [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join(""));
+	const authorization = await call("/machine/authorize", { state, challenge, name: "test-machine" });
+	const { code } = await authorization.json() as { code: string };
+	expect(code).toMatch(/^[a-f0-9]{64}$/);
+	expect((await call("/machine/exchange", { code, state: "b".repeat(64), verifier })).status).toBe(400);
+	expect((await call("/machine/exchange", { code, state, verifier: "d".repeat(64) })).status).toBe(400);
+	const exchanged = await call("/machine/exchange", { code, state, verifier });
+	expect(exchanged.status).toBe(200);
+	const { token } = await exchanged.json() as { token: string };
+	expect(token).toMatch(/^[a-f0-9]{64}$/);
+	expect((await call("/machine/exchange", { code, state, verifier })).status).toBe(400);
+});
+
 test("landing, dashboard, worker detail and assets are served by the Worker asset binding", async () => {
 	state.calls = 0;
 	state.assets = [];
-	for (const path of ["/", "/login", "/dashboard", "/workers", "/workers/hello_abcd1234567890ab", "/assets/app.css", "/assets/favicon.svg"]) {
+	for (const path of ["/", "/login", "/dashboard", "/dashboard/machines", "/workers", "/workers/hello_abcd1234567890ab", "/assets/app.css", "/assets/favicon.svg"]) {
 		const response = await worker.fetch(visit(path), env);
 		expect(response.status).toBe(200);
 		expect(response.headers.get("cache-control")).toBe(path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-store");
 	}
-	expect(state.assets).toEqual(["/", "/", "/", "/", "/", "/assets/app.css", "/assets/favicon.svg"]);
+	expect(state.assets).toEqual(["/", "/", "/", "/", "/", "/", "/assets/app.css", "/assets/favicon.svg"]);
 	expect((await worker.fetch(visit("/api/deployments/ready"), env)).status).toBe(204);
 	expect(state.calls).toBe(1);
 });

@@ -484,6 +484,7 @@ export class Account extends DurableObject<AccountEnv> {
 			ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS account (email TEXT NOT NULL)");
 			ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS login_code (hash TEXT NOT NULL, expires INTEGER NOT NULL, attempts INTEGER NOT NULL, sent_at INTEGER NOT NULL)");
 			ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, expires INTEGER NOT NULL, client TEXT NOT NULL)");
+			ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS machine_grants (hash TEXT PRIMARY KEY, state_hash TEXT NOT NULL, challenge TEXT NOT NULL, name TEXT NOT NULL, expires INTEGER NOT NULL)");
 		});
 	}
 
@@ -531,6 +532,35 @@ export class Account extends DurableObject<AccountEnv> {
 			sql.exec("INSERT INTO sessions (hash, expires, client) VALUES (?, ?, ?)", await sha256(secret), expiry, client === "cli" ? "cli" : "web");
 			return json({ email: account.email, token: secret, expires: expiry });
 		}
+		if (request.method === "POST" && url.pathname === "/machine/authorize") {
+			const { state, challenge, name } = await request.json() as { state?: string; challenge?: string; name?: string };
+			if (!state || !/^[a-f0-9]{64}$/.test(state) || !challenge || !/^[a-f0-9]{64}$/.test(challenge) || !name || name.length > 80) return json({ error: "invalid_request" }, 400);
+			const code = hex(crypto.getRandomValues(new Uint8Array(32)));
+			const expires = Date.now() + 5 * 60_000;
+			sql.exec("INSERT INTO machine_grants (hash, state_hash, challenge, name, expires) VALUES (?, ?, ?, ?, ?)", await sha256(code), await sha256(state), challenge, name, expires);
+			sql.exec("DELETE FROM machine_grants WHERE expires < ?", Date.now());
+			return json({ code });
+		}
+		if (request.method === "POST" && url.pathname === "/machine/exchange") {
+			const { code, state, verifier } = await request.json() as { code?: string; state?: string; verifier?: string };
+			if (!code || !/^[a-f0-9]{64}$/.test(code) || !state || !/^[a-f0-9]{64}$/.test(state) || !verifier || !/^[a-f0-9]{64}$/.test(verifier)) return json({ error: "invalid_grant" }, 400);
+			const codeHash = await sha256(code);
+			const stateHash = await sha256(state);
+			const challenge = await sha256(verifier);
+			const consumed = this.ctx.storage.transactionSync(() => {
+				const grant = sql.exec<{ hash: string; state_hash: string; challenge: string; expires: number }>("SELECT hash, state_hash, challenge, expires FROM machine_grants WHERE hash = ?", codeHash).toArray()[0];
+				if (!grant || grant.expires < Date.now() || grant.state_hash !== stateHash || grant.challenge !== challenge) return false;
+				sql.exec("DELETE FROM machine_grants WHERE hash = ?", grant.hash);
+				return true;
+			});
+			if (!consumed) return json({ error: "invalid_grant" }, 400);
+			const account = sql.exec<{ email: string }>("SELECT email FROM account").toArray()[0];
+			if (!account) return json({ error: "invalid_grant" }, 400);
+			const secret = hex(crypto.getRandomValues(new Uint8Array(32)));
+			const expiry = Date.now() + 90 * 86_400_000;
+			sql.exec("INSERT INTO sessions (hash, expires, client) VALUES (?, ?, ?)", await sha256(secret), expiry, "cli");
+			return json({ email: account.email, token: secret, expires: expiry });
+		}
 		if (request.method === "POST" && url.pathname === "/auth") {
 			const { token, revoke } = await request.json() as { token?: string; revoke?: boolean };
 			if (!token || !/^[a-f0-9]{64}$/.test(token)) return json({ error: "unauthorized" }, 401);
@@ -555,10 +585,10 @@ export default {
 		const isUpload = mainHost && request.method === "POST" && app !== null && appName.test(app) && !url.search;
 		const isReady = mainHost && request.method === "GET" && url.pathname === "/api/deployments/ready" && !url.search;
 		const isFrontend = mainHost && request.method === "GET" &&
-			(url.pathname === "/" || url.pathname === "/login" || url.pathname === "/dashboard" || url.pathname === "/workers" || /^\/workers\/[a-z][a-z0-9_]*_[0-9a-f]{16}$/.test(url.pathname));
+			(url.pathname === "/" || url.pathname === "/login" || url.pathname === "/dashboard" || url.pathname === "/dashboard/machines" || url.pathname === "/workers" || /^\/workers\/[a-z][a-z0-9_]*_[0-9a-f]{16}$/.test(url.pathname));
 		const isAsset = mainHost && request.method === "GET" && url.pathname.startsWith("/assets/");
 		const isWorkerRead = mainHost && request.method === "GET" && /^\/api\/workers(?:\/[a-z][a-z0-9_]*_[0-9a-f]{16})?$/.test(url.pathname) && !url.search;
-		const isAuth = mainHost && ["/api/login/start", "/api/login/verify", "/api/logout", "/api/me"].includes(url.pathname);
+		const isAuth = mainHost && ["/api/login/start", "/api/login/verify", "/api/logout", "/api/me", "/api/machines/authorize", "/api/machines/exchange"].includes(url.pathname);
 		const isCall = isWorkerHost && ["GET", "POST", "PUT", "DELETE", "PATCH"].includes(request.method);
 		if ((!mainHost && !isWorkerHost) || (!isUpload && !isReady && !isWorkerRead && !isAuth && !isCall && !isFrontend && !isAsset)) {
 			return text("Not found", 404);
@@ -595,6 +625,17 @@ export default {
 					return json({ email: payload.email }, 200, headers);
 				} catch { return json({ error: "invalid_request" }, 400); }
 			}
+			if (url.pathname === "/api/machines/exchange") {
+				try {
+					const { code, state, verifier } = await request.json() as { code?: string; state?: string; verifier?: string };
+					const [key, secret, extra] = (code ?? "").split(".");
+					if (extra || !key || !/^[a-f0-9]{64}$/.test(key) || !secret || !/^[a-f0-9]{64}$/.test(secret) || !state || !/^[a-f0-9]{64}$/.test(state) || !verifier || !/^[a-f0-9]{64}$/.test(verifier)) return json({ error: "invalid_grant" }, 400);
+					const result = await self.Account.getByName(key).fetch(new Request("https://account/machine/exchange", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: secret, state, verifier }) }));
+					if (!result.ok) return result;
+					const payload = await result.json() as { email: string; token: string; expires: number };
+					return json({ ...payload, token: `${key}.${payload.token}` });
+				} catch { return json({ error: "invalid_grant" }, 400); }
+			}
 			const authorization = request.headers.get("authorization")?.match(/^Bearer ([a-f0-9]{64}(?:\.[a-f0-9]{64})?)$/)?.[1];
 			const cookie = request.headers.get("cookie")?.match(/(?:^|;\s*)__Host-midgard_session=([a-f0-9]{64})\.([a-f0-9]{64})(?:;|$)/);
 			const token = authorization ? null : cookie?.[2];
@@ -611,6 +652,22 @@ export default {
 				return new Response(null, { status: 204, headers: { "set-cookie": "__Host-midgard_session=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0", "cache-control": "no-store" } });
 			}
 			if (!accountKey || !secret) return json({ error: "unauthorized" }, 401);
+			if (url.pathname === "/api/machines/authorize") {
+				if (authorization || !cookie) return json({ error: "unauthorized" }, 401);
+				try {
+					const { redirectUri, state, challenge, name } = await request.json() as { redirectUri?: string; state?: string; challenge?: string; name?: string };
+					const callback = new URL(redirectUri ?? "");
+					if (callback.protocol !== "http:" || callback.hostname !== "127.0.0.1" || !callback.port || callback.pathname !== "/callback" || callback.search || callback.hash || !state || !/^[a-f0-9]{64}$/.test(state) || !challenge || !/^[a-f0-9]{64}$/.test(challenge)) return json({ error: "invalid_request" }, 400);
+					const auth = await self.Account.getByName(accountKey).fetch(new Request("https://account/auth", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: secret }) }));
+					if (!auth.ok) return auth;
+					const grant = await self.Account.getByName(accountKey).fetch(new Request("https://account/machine/authorize", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ state, challenge, name: (name ?? "Midgard CLI").slice(0, 80) }) }));
+					if (!grant.ok) return grant;
+					const { code } = await grant.json() as { code: string };
+					callback.searchParams.set("code", `${accountKey}.${code}`);
+					callback.searchParams.set("state", state);
+					return json({ redirect: callback.toString() });
+				} catch { return json({ error: "invalid_request" }, 400); }
+			}
 			return self.Account.getByName(accountKey).fetch(new Request("https://account/auth", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: secret }) }));
 		}
 		if (isUpload) {
