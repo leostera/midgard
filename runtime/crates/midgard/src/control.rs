@@ -2,7 +2,6 @@
 //! socket or TCP with a bearer token. It is the only way to change what runs.
 
 use std::convert::Infallible;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -45,7 +44,7 @@ pub struct Control {
 pub enum ControlListener {
     Tcp(TcpListener),
     #[cfg(unix)]
-    Unix(tokio::net::UnixListener, PathBuf),
+    Unix(tokio::net::UnixListener, std::path::PathBuf),
 }
 
 pub async fn serve(listener: ControlListener, control: Arc<Control>, mut shutdown: watch::Receiver<bool>) {
