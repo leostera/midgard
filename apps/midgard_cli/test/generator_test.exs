@@ -65,7 +65,8 @@ defmodule Midgard.CLI.GeneratorTest do
 
       mix = File.read!(Path.join(destination, "mix.exs"))
       assert mix =~ ~s({:midgard, "~> 0.4"})
-      assert mix =~ ~s(hex: "midgard_packer", version: "~> 0.4")
+      assert mix =~ ~s({:packer, "~> 0.4", hex: "midgard_packer")
+      refute mix =~ ~s(version: "~> 0.4")
       refute mix =~ ":midgard_cli"
     after
       File.rm_rf!(destination)
