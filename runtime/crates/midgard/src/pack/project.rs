@@ -323,14 +323,33 @@ fn otp_root_from_erl() -> Result<PathBuf, PackError> {
     Ok(PathBuf::from(root))
 }
 
-/// The OTP release, from `releases/start_erl.data` (`<erts vsn> <release>`).
+/// The OTP release: the one `releases/start_erl.data` (`<erts vsn> <release>`)
+/// names for `erl` to boot, or else the only `releases/<release>` holding
+/// `OTP_VERSION`. OTP's Windows installer doesn't write `start_erl.data`.
 fn otp_release(root: &Path) -> Result<String, PackError> {
-    let path = root.join("releases").join("start_erl.data");
-    let text = read_text(&path).map_err(|_| toolchain_error(format!("{} isn't an OTP root", root.display())))?;
-    text.split_whitespace()
-        .nth(1)
-        .map(str::to_owned)
-        .ok_or_else(|| toolchain_error(format!("unexpected contents in {}", path.display())))
+    let releases = root.join("releases");
+    let start = releases.join("start_erl.data");
+    if start.is_file() {
+        return read_text(&start)?
+            .split_whitespace()
+            .nth(1)
+            .map(str::to_owned)
+            .ok_or_else(|| toolchain_error(format!("unexpected contents in {}", start.display())));
+    }
+    let not_otp = || toolchain_error(format!("{} isn't an OTP root", root.display()));
+    let entries = sorted_entries(&releases).map_err(|_| not_otp())?;
+    let mut found = entries
+        .iter()
+        .filter(|dir| dir.join("OTP_VERSION").is_file())
+        .filter_map(|dir| dir.file_name()?.to_str().map(str::to_owned));
+    match (found.next(), found.next()) {
+        (Some(release), None) => Ok(release),
+        (Some(_), Some(_)) => Err(toolchain_error(format!(
+            "{} holds several OTP releases and no releases/start_erl.data to pick one",
+            root.display()
+        ))),
+        (None, _) => Err(not_otp()),
+    }
 }
 
 /// Elixir's home, found the way the `elixir` script finds it: resolve the
@@ -375,5 +394,25 @@ mod tests {
         let toml = "name = \"gleam_worker\"\nversion = \"0.1.0\"\n\n[dependencies]\nname = \"other\"\n";
         assert_eq!(gleam_name(toml).as_deref(), Some("gleam_worker"));
         assert_eq!(gleam_name("[package]\nname = \"x\"\n"), None);
+    }
+
+    #[test]
+    fn finds_the_otp_release_with_or_without_start_erl_data() {
+        let root = tempfile::tempdir().unwrap();
+        let releases = root.path().join("releases");
+        fs::create_dir_all(releases.join("29")).unwrap();
+        assert!(otp_release(root.path()).unwrap_err().to_string().contains("isn't an OTP root"));
+
+        // As OTP's Windows installer leaves it.
+        fs::write(releases.join("29/OTP_VERSION"), "29.1.3\n").unwrap();
+        assert_eq!(otp_release(root.path()).unwrap(), "29");
+
+        fs::create_dir_all(releases.join("28")).unwrap();
+        fs::write(releases.join("28/OTP_VERSION"), "28.3\n").unwrap();
+        assert!(otp_release(root.path()).unwrap_err().to_string().contains("several OTP releases"));
+
+        // As OTP's Install script leaves it.
+        fs::write(releases.join("start_erl.data"), "17.1.1 29\n").unwrap();
+        assert_eq!(otp_release(root.path()).unwrap(), "29");
     }
 }
