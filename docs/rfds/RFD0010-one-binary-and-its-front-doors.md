@@ -1,14 +1,14 @@
 # RFD0010 - One binary and its front doors
 
 - Feature Name: `midgard-distribution`
-- Status: Draft
+- Status: Accepted
 - Author: Leandro Ostera
 - Start Date: 2026-11-30
 - Updated: 2026-11-30
 
 ## Summary
 
-The `midgard` binary becomes the one tool that creates, builds, packs, serves and deploys workers in every BEAM language. Each ecosystem reaches it through the front door it already knows. Elixir developers run `mix archive.install hex midgard_cli`, then `mix midgard.new`, `mix midgard.dev` and `mix midgard.deploy`; the archive downloads the binary the project pins in `midgard.exs` and runs it. rebar3 developers get the same through the `rebar3_midgard` plugin. Gleam developers, and anyone else, install the binary itself with Homebrew, a release archive or Cargo. Hex keeps the three SDKs and the two front doors; `midgard_packer` is retired. Everything ships at one MAJOR.MINOR version from one release.
+The `midgard` binary becomes the one tool that builds, packs, serves and deploys workers in every BEAM language. Each ecosystem reaches it through the front door it already knows. Elixir developers run `mix archive.install hex midgard_cli`, then `mix midgard.new`, `mix midgard.dev` and `mix midgard.deploy`; the archive scaffolds projects itself, and for everything else downloads the binary the project pins in `midgard.exs` and runs it. rebar3 developers get the same through the `rebar3_midgard` plugin. Gleam developers, and anyone else, install the binary itself with Homebrew, a release archive or Cargo. Hex keeps the three SDKs and the two front doors; `midgard_packer` is retired. Everything ships at one MAJOR.MINOR version from one release.
 
 ## Motivation
 
@@ -43,17 +43,17 @@ Midgard has two sets of tools that do the same work, and each user needs the wro
 ```console
 $ mix archive.install hex midgard_cli
 $ mix midgard.new hello_worker
-✓ midgard 0.6.0 (aarch64-apple-darwin) 1.9 MB 0.8s
 * creating hello_worker/mix.exs
 * creating hello_worker/midgard.exs
 ...
 $ cd hello_worker && mix deps.get && mix test
 $ mix midgard.dev
+✓ midgard 0.6.0 (aarch64-apple-darwin) 1.9 MB 0.8s
 serving hello_worker on http://127.0.0.1:8080
 $ mix midgard.deploy
 ```
 
-Mix archives can't run code when they're installed, so the binary arrives the first time a task needs it, here during `mix midgard.new`. `mix midgard.install` fetches it ahead of time, for CI images.
+Mix archives can't run code when they're installed, so the binary arrives the first time a task needs it, here `mix midgard.dev`. `mix midgard.new` writes the project from templates in the archive and needs no binary. `mix midgard.install` fetches it ahead of time, for CI images.
 
 The project describes itself in `midgard.exs`, which reads like `mix.exs`:
 
@@ -88,7 +88,7 @@ The plugin is a project plugin, fetched from Hex by rebar3 itself. It reads the 
 ```console
 $ brew tap leostera/midgard https://github.com/leostera/midgard
 $ brew install leostera/midgard/midgard
-$ midgard new --gleam hello_worker && cd hello_worker
+$ gleam new hello_worker && cd hello_worker && gleam add midgard_gleam
 $ midgard dev
 $ midgard deploy
 ```
@@ -112,13 +112,14 @@ The binary is also an archive on every GitHub release and, once the name is ours
 
 The binary gains three commands, next to `serve`, `check`, `pack` and `dev`:
 
-- `midgard new [--elixir | --erlang | --gleam] NAME` writes a project. The templates live in the binary and pin the SDK at the binary's own MAJOR.MINOR (`{:midgard, "~> 0.6"}`), so the one-version rule keeps them in step. The Elixir template writes `midgard.exs`.
 - `midgard login` and `midgard logout` own the credentials, at the path `midgard_cli` uses today (`credentials.json` in the user configuration directory, mode 0600), so existing sign-ins keep working.
 - `midgard deploy [DIR]` builds and packs like `midgard dev`, then uploads to the hosted platform through its current API, as `mix midgard.deploy` does: it waits for `GET /api/deployments/ready`, then sends the shipment to `POST /api/deployments/:app`. When the platform runs the binary (RFD0006 stage 3), the same command speaks the control API and uploads only the modules the platform lacks.
 
 ### The front doors
 
-`midgard_cli` and `rebar3_midgard` do three things, and nothing else:
+`mix midgard.new` stays in Elixir, in the archive: its templates write `mix.exs` with the SDK at the archive's own MAJOR.MINOR (`{:midgard, "~> 0.6"}`), and `midgard.exs` with the same pin (`midgard: "0.6"`), so the one-version rule keeps them in step. Erlang and Gleam projects start with `rebar3 new` and `gleam new`, as today.
+
+Otherwise, `midgard_cli` and `rebar3_midgard` do three things, and nothing else:
 
 1. **Find the binary.** `MIDGARD_BIN`, when set, wins. Otherwise the pinned version (from `midgard.exs` or `rebar.config`, or the front door's own version when there's no pin) is looked up in the cache, `midgard/bin/VERSION/` under the user cache directory (`:filename.basedir(:user_cache, "midgard")`). The `PATH` isn't consulted, so a Homebrew binary of another version is never picked by accident.
 2. **Download it when it's missing.** The target comes from `:os.type()` and `:erlang.system_info(:system_architecture)`: `aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` or `x86_64-pc-windows-msvc`. The archive and `SHA256SUMS` come from `https://github.com/leostera/midgard/releases/download/vVERSION/`; the archive must match its checksum. It is unpacked into a temporary directory and renamed into place, so two tasks downloading at once leave one good copy. Progress is one line: `✓ midgard 0.6.0 (aarch64-apple-darwin) 1.9 MB 0.8s`.
@@ -128,7 +129,7 @@ The download is one Erlang module, kept in one place in the repository and compi
 
 | Task | Runs |
 | --- | --- |
-| `mix midgard.new NAME` | `midgard new --elixir NAME` |
+| `mix midgard.new NAME` | nothing: the archive writes the project |
 | `mix midgard.install` | only the download |
 | `mix midgard.dev` | `midgard dev` |
 | `mix midgard.build` | `mix compile`, then `midgard pack` |
@@ -139,13 +140,13 @@ The download is one Erlang module, kept in one place in the repository and compi
 
 ### Releases
 
-One tag releases everything, `vMAJOR.MINOR.0`; there are no patch versions (RELEASING.md). Today `scripts/release.sh publish` sends the six Hex packages from a laptop and `scripts/release.sh tag` starts the workflow for the rest. This RFD moves Hex publishing into the release workflow too, after the GitHub release, so a release can't ship front doors whose binary doesn't exist yet. Hex has no trusted publishing, so this needs a Hex API key as a repository secret, scoped to publishing these packages.
+One tag releases everything, `vMAJOR.MINOR.0`; there are no patch versions (RELEASING.md). Today `scripts/release.sh publish` sends the six Hex packages from a laptop and `scripts/release.sh tag` starts the workflow for the rest. This RFD moves Hex publishing into the release workflow too, after the GitHub release, so a release can't ship front doors whose binary doesn't exist yet. Hex has no trusted publishing, so the workflow reads a Hex API key with permission to publish, `HEX_API_KEY`, a secret of the `release` environment that only the publishing jobs can read.
 
 ### Invariants
 
 - Every front-door task runs exactly one binary, of exactly one version, and says which when it downloads one.
 - A downloaded binary is used only after its archive matched the release's `SHA256SUMS`.
-- The front doors contain no packing, shaking or deploy logic; a bug fixed in the binary is fixed for every language.
+- Apart from `mix midgard.new`'s templates, the front doors contain no build, packing or deploy logic; a bug fixed in the binary is fixed for every language.
 - A project's `midgard.exs` or `rebar.config` pin decides the binary, not the version of the front door installed.
 - The SDKs never depend on the front doors, so nothing from them ships inside a worker.
 
@@ -155,7 +156,7 @@ One tag releases everything, `vMAJOR.MINOR.0`; there are no patch versions (RELE
 - `midgard.config.exs` and the `packer:` key go in one cut: `mix midgard.new` writes `midgard.exs`, and the examples move to it. A project with `midgard.config.exs` gets an error naming the file to write instead.
 - `midgard_cli` 0.4.0 keeps working against the hosted platform until the new archive is out.
 - Elixir deploys to the hosted platform without the pinned Elixir need the platform's runtime image rebuilt on the current libbeam, as RFD0007 notes; until then, `mix midgard.deploy` keeps refusing other Elixir builds.
-- `midgard_packer` is retired on Hex (`mix hex.retire midgard_packer 0.4.0 deprecated`) with a message pointing to `midgard_cli`, once the front doors no longer need it.
+- `midgard_packer` is retired on Hex (`mix hex.retire midgard_packer 0.4.0 deprecated`) with a message pointing to `midgard_cli`, as soon as both front doors run the binary. Elixir workers then deploy unshaken until the binary shakes (RFD0007 phase 3): an unshaken `hello_worker` packs to 7.5 MB, under the platform's 24 MB upload limit, and its 443 modules take about 4 s to load.
 
 ### Security, privacy, and observability
 
@@ -163,12 +164,12 @@ The front doors download and run code, so the trust root is the GitHub release, 
 
 ### Rollout and validation
 
-1. **Binary:** `midgard new`, `login`, `logout` and `deploy`, tested against a local platform (`apps/midgard_platform`) the way `mix midgard.deploy` is today.
+1. **Binary:** `login`, `logout` and `deploy`, tested against a local platform (`apps/midgard_platform`) the way `mix midgard.deploy` is today.
 2. **`midgard_cli`:** `Midgard.Project` and `midgard.exs`, the download, and the tasks above. Tested by installing the built archive in a fresh `MIX_HOME`, creating a project and serving it, on macOS, Linux and Windows.
 3. **`rebar3_midgard`:** the same, against the Erlang example.
 4. **Release:** Hex publishing moves into the release workflow.
 5. **Docs:** the README quickstarts switch to the front doors; `scripts/smoke-test-quickstarts.sh` follows them from Hex.
-6. **Retire** `midgard_packer` and delete `apps/packer` (RFD0007 phase 4) once shaking is in the binary (RFD0007 phase 3), or earlier if unshaken deploys are accepted.
+6. **Retire** `midgard_packer` and delete `apps/packer` (RFD0007 phase 4), without waiting for shaking in the binary.
 
 ## Drawbacks
 
@@ -195,6 +196,10 @@ Ship Homebrew, archives and Cargo, and retire every Hex tool. It is the least co
 
 No download, so no first-run network access. But every install would carry five binaries of about 2 MB each, and Mix archives are built per Elixir version, not per platform. Rejected.
 
+### Scaffold in the binary
+
+`midgard new --elixir | --erlang | --gleam` would be one generator for three languages. Rejected: `mix midgard.new` already exists and works in Elixir, and `rebar3 new` and `gleam new` already start Erlang and Gleam projects. A Gleam project then needs `gleam add midgard_gleam`, and a rebar3 project the SDK, the plugin and the pin in `rebar.config`.
+
 ### Keep Packer and the Elixir tools
 
 Every step keeps two implementations, Erlang and Gleam keep needing Elixir, and Elixir keeps its pin.
@@ -212,11 +217,11 @@ The Hex tools and the binary drift further apart with each feature, and the bina
 
 ## Unresolved questions
 
-### Before acceptance
+### Decided before acceptance
 
-- Should `mix midgard.new` scaffold in the binary (proposed: one generator for three languages) or stay in Elixir, as today?
-- May `midgard_packer` be retired before the binary shakes, deploying unshaken Elixir workers? An unshaken `hello_worker` packs to 7.5 MB, under the platform's 24 MB upload limit, but its 443 modules take about 4 s to load (RFD0007).
-- Is a Hex API key in the repository's secrets acceptable for publishing from CI?
+- `mix midgard.new` stays in Elixir, in `midgard_cli`; the binary gets no `new` command.
+- `midgard_packer` is retired before the binary shakes, and Elixir workers deploy unshaken until it does.
+- A Hex API key, as a secret of the `release` environment, publishes from CI.
 
 ### During implementation
 
@@ -234,3 +239,4 @@ The Hex tools and the binary drift further apart with each feature, and the bina
 - A `leostera/homebrew-midgard` tap, so `brew install leostera/midgard/midgard` works without `brew tap URL` first, and the tap stops cloning this repository.
 - `midgard upgrade`, which moves a project's pin and migrates its configuration across versions.
 - An npm package carrying every binary, as git-twig has, for JavaScript tooling.
+- `midgard new` for Erlang and Gleam, if starting from `rebar3 new` and `gleam new` proves to be a stumbling block.
