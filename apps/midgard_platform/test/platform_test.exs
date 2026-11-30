@@ -103,14 +103,18 @@ defmodule MidgardPlatformTest do
   end
 
   @tag :native
-  test "a valid but incomplete shipment refuses atomic admission and receives no traffic" do
+  test "a shipment that calls a module it doesn't ship fails that call" do
     {directory, _beam_path} = echo_shipment("platform_helper:help(Bytes)")
     on_exit(fn -> File.rm_rf!(directory) end)
     assert {:ok, %Shipment{}} = Shipment.read(directory)
     {:ok, platform} = Platform.start_link()
-    assert {:error, %Libbeam.Error{message: message}} = Platform.deploy("incomplete", directory)
-    assert message =~ "unresolved import"
-    assert {:error, :not_deployed} = Platform.call("incomplete", <<1>>)
+    # As in OTP, libbeam loads code whose calls don't resolve; running one raises undef.
+    # Packer's preflight is what refuses unresolved imports.
+    assert {:ok, _hash} = Platform.deploy("incomplete", directory)
+
+    assert {:error, %Libbeam.Error{message: "guest exception"}} =
+             Platform.call("incomplete", <<1>>)
+
     Supervisor.stop(platform)
   end
 
