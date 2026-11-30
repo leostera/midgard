@@ -13,8 +13,9 @@ import re
 import sys
 
 version, directory = sys.argv[1], pathlib.Path(sys.argv[2])
-if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
-    raise SystemExit(f"expected a stable semantic version, not {version!r}")
+# Releases are MAJOR.MINOR.0: we don't release patch versions (RELEASING.md).
+if not re.fullmatch(r"[0-9]+\.[0-9]+\.0", version):
+    raise SystemExit(f"expected a release version, MAJOR.MINOR.0, not {version!r}")
 
 targets = [
     "aarch64-apple-darwin",

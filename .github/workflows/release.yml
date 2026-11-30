@@ -46,6 +46,10 @@ jobs:
               echo "::error::The tag is $GITHUB_REF_NAME, but the workspace's version is $version (Cargo.toml)."
               exit 1
             fi
+            if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.0$ ]]; then
+              echo "::error::Releases are MAJOR.MINOR.0; we don't release patch versions (RELEASING.md)."
+              exit 1
+            fi
             echo "name=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
           else
             echo "name=v$version-dev.${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
@@ -60,10 +64,10 @@ jobs:
           eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           archives=$(mktemp -d)
           for target in aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
-            echo "$target" > "$archives/midgard-v1.2.3-$target.tar.gz"
+            echo "$target" > "$archives/midgard-v1.2.0-$target.tar.gz"
           done
           brew tap-new --no-git midgard/check
-          python3 scripts/release-formula.py 1.2.3 "$archives" > "$(brew --repository midgard/check)/Formula/midgard.rb"
+          python3 scripts/release-formula.py 1.2.0 "$archives" > "$(brew --repository midgard/check)/Formula/midgard.rb"
           brew style midgard/check/midgard
           brew trust midgard/check
           brew audit --strict --formula midgard/check/midgard

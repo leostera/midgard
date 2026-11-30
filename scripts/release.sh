@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Reproducible release for all six Midgard packages. They share one version
-# and are always published together. See RELEASING.md for the full process.
+# Reproducible release for all six Midgard Hex packages, the midgard binary
+# and the Rust crates. They share one version, MAJOR.MINOR.0 (we don't release
+# patch versions), and are always released together. See RELEASING.md.
 #
-#   scripts/release.sh bump VERSION   set VERSION everywhere; point examples at local SDKs
+#   scripts/release.sh bump MAJOR.MINOR  set the version everywhere; point examples at local SDKs
 #   scripts/release.sh check          run every test suite and build all six tarballs
 #   scripts/release.sh publish [--dry-run]  publish all six packages to Hex (resumable)
+#   scripts/release.sh tag            push the version's tag: CI releases the binary and crates
 #   scripts/release.sh finalize       point examples at Hex, refresh locks, test, commit, push
 #   scripts/release.sh smoke          run the website quickstarts against Hex
 #   scripts/release.sh deploy-site    deploy midgard.leostera.dev and verify it
-#   scripts/release.sh all            check, publish, finalize, smoke, deploy-site
+#   scripts/release.sh all            check, publish, tag, finalize, smoke, deploy-site
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -39,6 +41,29 @@ current_version() {
 
 minor() { echo "$1" | cut -d. -f1,2; }
 
+# Releases are MAJOR.MINOR. Hex and crates.io need three numbers, so the patch
+# is always 0: `bump 0.6` and `bump 0.6.0` mean the same, and `bump 0.6.1` fails.
+release_version() {
+  [[ "$1" =~ ^([0-9]+)\.([0-9]+)(\.0)?$ ]] ||
+    die "usage: scripts/release.sh bump MAJOR.MINOR (we don't release patch versions)"
+  echo "${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.0"
+}
+
+# The Cargo workspace's version, which the binary and the crates share, and
+# the two path dependencies that must name it.
+cargo_versions() {
+  sed -nE '/^\[workspace\.package\]/,/^\[/ s/^version = "([^"]+)"/\1/p' Cargo.toml
+  sed -nE 's/^libbeam(-sys)? = \{ path = "[^"]+", version = "([^"]+)" \}$/\2/p' Cargo.toml
+}
+
+set_cargo_version() {
+  sed -i.bak -E \
+    -e '/^\[workspace\.package\]/,/^\[/ s/^version = "[^"]+"/version = "'"$1"'"/' \
+    -e 's/^(libbeam(-sys)? = \{ path = "[^"]+", version = )"[^"]+"/\1"'"$1"'"/' Cargo.toml
+  rm Cargo.toml.bak
+  cargo update --workspace --offline --quiet
+}
+
 strip_ansi() { sed -E $'s/\x1b\\[[0-9;]*m//g'; }
 
 hex_has_version() {
@@ -52,6 +77,7 @@ assert_versions_consistent() {
     sed -nE 's/^ *version: "([^"]+)",?$/\1/p' apps/midgard/mix.exs apps/packer/mix.exs apps/midgard_cli/mix.exs
     sed -nE 's/.*\{vsn, "([^"]+)"\}.*/\1/p' packages/erlang/src/midgard.app.src packages/rebar3_midgard/src/rebar3_midgard.app.src
     sed -nE 's/^version = "([^"]+)"/\1/p' packages/gleam/gleam.toml
+    cargo_versions
   )"
   [ "$(echo "$found" | sort -u)" = "$version" ] ||
     die "package versions disagree (expected $version):"$'\n'"$found"
@@ -65,8 +91,8 @@ gleam_example_dep() {
 }
 
 cmd_bump() {
-  local new="${1:-}" old
-  [[ "$new" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: scripts/release.sh bump X.Y.Z"
+  local new old
+  new="$(release_version "${1:-}")"
   old="$(current_version)"
   [ "$old" != "$new" ] || die "already at $new"
   step "Bumping $old -> $new"
@@ -76,6 +102,7 @@ cmd_bump() {
     sed -i.bak -E "s/~> ${old_minor_re}\"/~> $(minor "$new")\"/g; s/${old_re}/${new}/g" "$file"
     rm "$file.bak"
   done
+  set_cargo_version "$new"
   assert_versions_consistent "$new"
 
   step "Pointing the Gleam example at the local SDK until $new is published"
@@ -175,6 +202,22 @@ cmd_publish() {
   done
 }
 
+cmd_tag() {
+  local version; version="$(current_version)"
+  assert_versions_consistent "$version"
+  [ -z "$(git status --porcelain)" ] || die "working tree is not clean"
+  git fetch -q --tags origin
+  [ "$(git rev-parse HEAD)" = "$(git rev-parse '@{upstream}')" ] || die "HEAD is not pushed to its upstream"
+  if git rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
+    echo "v$version already exists"
+    return
+  fi
+  step "Tagging v$version: the release workflow publishes the binary and the crates"
+  git tag "v$version"
+  git push -q origin "v$version"
+  echo "Follow it with: gh run list --workflow release.yml"
+}
+
 cmd_finalize() {
   local version; version="$(current_version)"
   for package in "${packages[@]}"; do
@@ -256,6 +299,7 @@ cmd_deploy_site() {
 cmd_all() {
   cmd_check
   cmd_publish
+  cmd_tag
   cmd_finalize
   cmd_smoke
   cmd_deploy_site
@@ -267,6 +311,7 @@ case "$command" in
   bump) cmd_bump "$@" ;;
   check) cmd_check ;;
   publish) cmd_publish "$@" ;;
+  tag) cmd_tag ;;
   finalize) cmd_finalize ;;
   smoke) cmd_smoke "$@" ;;
   deploy-site) cmd_deploy_site ;;
