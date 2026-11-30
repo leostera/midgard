@@ -140,7 +140,8 @@ defmodule Packer.ShakeTest do
       defmodule ShakeFixture.Worker do
         defmodule Point, do: defstruct(x: 0, y: 0)
 
-        def call(:inspect), do: inspect(%{a: [1, :b, "c", 2.5], r: 1..3, s: MapSet.new([1, 2]), p: %Point{x: 1}})
+        # Sorted, since atom keys print in the order the VM created the atoms.
+        def call(:inspect), do: inspect(%{a: [1, :b, "c", 2.5], r: 1..3, s: MapSet.new([1, 2]), p: %Point{x: 1}}, custom_options: [sort_maps: true])
         def call(:enum), do: inspect([Enum.map(%{a: 1}, fn {k, v} -> {k, v * 2} end), Enum.sum(1..10), MapSet.new([3, 1]) |> Enum.to_list()])
         def call(:interp), do: "\#{123} \#{:atom} \#{1.5} \#{[?a]}"
         def call(:uri), do: URI.parse("https://example.com:8443/a?x=1") |> URI.to_string()
