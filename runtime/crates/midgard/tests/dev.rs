@@ -18,7 +18,10 @@ const STEP: Duration = Duration::from_secs(60);
 
 async fn next(events: &mut mpsc::UnboundedReceiver<DevEvent>, wanted: impl Fn(&DevEvent) -> bool) -> DevEvent {
     loop {
-        let event = tokio::time::timeout(STEP, events.recv()).await.expect("the dev loop went quiet").expect("the dev loop ended");
+        let event = tokio::time::timeout(STEP, events.recv())
+            .await
+            .expect("the dev loop went quiet")
+            .expect("the dev loop ended");
         if wanted(&event) {
             return event;
         }
@@ -82,7 +85,8 @@ async fn redeploys_when_the_build_output_changes() {
     let scratch = root.join("garbage.beam");
     std::fs::write(&scratch, b"not a BEAM file").unwrap();
     std::fs::rename(&scratch, root.join("lib/dep/ebin/dep.beam")).unwrap();
-    let DevEvent::Failed { stage, serving, .. } = next(&mut events, |e| matches!(e, DevEvent::Failed { .. })).await else {
+    let DevEvent::Failed { stage, serving, .. } = next(&mut events, |e| matches!(e, DevEvent::Failed { .. })).await
+    else {
         unreachable!()
     };
     assert_eq!((stage, serving), ("pack", Some(second)));

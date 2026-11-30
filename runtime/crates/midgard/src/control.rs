@@ -69,7 +69,11 @@ pub async fn serve(listener: ControlListener, control: Arc<Control>, mut shutdow
     let _ = tokio::time::timeout(DRAIN_LIMIT, graceful.shutdown()).await;
 }
 
-async fn accept(listener: &ControlListener, control: &Arc<Control>, graceful: &GracefulShutdown) -> std::io::Result<()> {
+async fn accept(
+    listener: &ControlListener,
+    control: &Arc<Control>,
+    graceful: &GracefulShutdown,
+) -> std::io::Result<()> {
     match listener {
         ControlListener::Tcp(listener) => {
             let (stream, _) = listener.accept().await?;
@@ -349,9 +353,7 @@ async fn call(
     match control.engine.invoke(invocation).await {
         Ok(output) => {
             let mut response = Response::new(Full::new(Bytes::from(output)));
-            response
-                .headers_mut()
-                .insert(header::CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
+            response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
             response
         }
         Err(failure) => call_failure(failure),

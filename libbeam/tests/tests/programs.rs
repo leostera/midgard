@@ -5,7 +5,13 @@
 
 use libbeam_tests::{c_test, fixture, generated, source};
 
-c_test!(api_batch_admission, "api_batch_admission_test", fixture("batch_alpha"), fixture("batch_beta"), fixture("batch_unsupported"));
+c_test!(
+    api_batch_admission,
+    "api_batch_admission_test",
+    fixture("batch_alpha"),
+    fixture("batch_beta"),
+    fixture("batch_unsupported")
+);
 
 c_test!(api_binary_build, "api_binary_build_test", fixture("binary_construct_slice"), fixture("binary_control_slice"));
 
@@ -18,14 +24,33 @@ c_test!(api_literal_funs_test, "api_literal_funs_test", fixture("literal_dispatc
 c_test!(api_memory_execution, "api_memory_test", fixture("memory_slice"));
 c_test!(api_memory_gate, "api_memory_test");
 
-c_test!(api_send_execution, "api_send_test", fixture("send_slice"), fixture("monitor_slice"), fixture("group_leader_slice"), fixture("process_flag_slice"));
+c_test!(
+    api_send_execution,
+    "api_send_test",
+    fixture("send_slice"),
+    fixture("monitor_slice"),
+    fixture("group_leader_slice"),
+    fixture("process_flag_slice")
+);
 
 c_test!(api_settled_test, "api_settled_test", fixture("async_slice"));
 
 c_test!(api_work_gate, "api_work_test");
 c_test!(api_work_runtime, "api_work_test", fixture("work_slice"));
 
-c_test!(api_world_execution, "api_world_test", fixture("async_slice"), fixture("code_large"), fixture("local_slice"), fixture("compare_slice"), fixture("shape_slice"), fixture("add_slice"), fixture("decimal_slice"), fixture("pid_slice"), fixture("fun_slice"));
+c_test!(
+    api_world_execution,
+    "api_world_test",
+    fixture("async_slice"),
+    fixture("code_large"),
+    fixture("local_slice"),
+    fixture("compare_slice"),
+    fixture("shape_slice"),
+    fixture("add_slice"),
+    fixture("decimal_slice"),
+    fixture("pid_slice"),
+    fixture("fun_slice")
+);
 
 c_test!(api_writable_init, "api_writable_init_test", fixture("writable_init_slice"));
 
@@ -35,12 +60,28 @@ c_test!(bor_test, "bor_test", source("libbeam/examples/hello_worker_http/bor_sli
 
 c_test!(c_api_test, "c_api_test", fixture("async_slice"), fixture("virtual_clock"));
 
-c_test!(callback_append_execution_test, "callback_append_execution_test", source("libbeam/examples/hello_worker_http/callback_append_slice.beam"));
+c_test!(
+    callback_append_execution_test,
+    "callback_append_execution_test",
+    source("libbeam/examples/hello_worker_http/callback_append_slice.beam")
+);
 
-c_test!(checked_list_rxr_test, "checked_list_test", source("libbeam/examples/hello_worker_http/checked_list_rxr_slice.beam"));
+c_test!(
+    checked_list_rxr_test,
+    "checked_list_test",
+    source("libbeam/examples/hello_worker_http/checked_list_rxr_slice.beam")
+);
 c_test!(checked_list_test, "checked_list_test", source("libbeam/examples/hello_worker_http/checked_list_slice.beam"));
-c_test!(checked_list_tl_test, "checked_list_test", source("libbeam/examples/hello_worker_http/checked_list_tl_slice.beam"));
-c_test!(checked_list_x_test, "checked_list_test", source("libbeam/examples/hello_worker_http/checked_list_x_slice.beam"));
+c_test!(
+    checked_list_tl_test,
+    "checked_list_test",
+    source("libbeam/examples/hello_worker_http/checked_list_tl_slice.beam")
+);
+c_test!(
+    checked_list_x_test,
+    "checked_list_test",
+    source("libbeam/examples/hello_worker_http/checked_list_x_slice.beam")
+);
 
 c_test!(unix codec_test, "codec_test", libbeam_tests::program("bridge"));
 
@@ -54,7 +95,15 @@ c_test!(core_apply_components, "core_apply_test", fixture("apply_host"), fixture
 
 c_test!(core_atom_list_execution, "core_atom_list_test", fixture("atom_list_slice"));
 
-c_test!(core_batch_admission, "core_batch_admission_test", fixture("batch_alpha"), fixture("batch_beta"), fixture("batch_unsupported"), fixture("batch_gamma"), fixture("batch_conflict/batch_alpha"));
+c_test!(
+    core_batch_admission,
+    "core_batch_admission_test",
+    fixture("batch_alpha"),
+    fixture("batch_beta"),
+    fixture("batch_unsupported"),
+    fixture("batch_gamma"),
+    fixture("batch_conflict/batch_alpha")
+);
 
 c_test!(core_beam_image_lifetime, "core_beam_image_test");
 c_test!(native_fixture, "core_beam_image_test", fixture("first_slice"));
@@ -66,27 +115,96 @@ c_test!(core_beam_program_lifetime, "core_beam_program_test");
 c_test!(native_program, "core_beam_program_test", fixture("first_slice"));
 
 c_test!(core_abs_work, "core_bif_work_test", fixture("abs_slice"), "abs_slice");
-c_test!(core_apply_fun_work, "core_bif_work_test", fixture("apply_host"), "apply_host", "--entry", "fun_copy", "fun_bad", "fun_badarity", "fun_badargs");
+c_test!(
+    core_apply_fun_work,
+    "core_bif_work_test",
+    fixture("apply_host"),
+    "apply_host",
+    "--entry",
+    "fun_copy",
+    "fun_bad",
+    "fun_badarity",
+    "fun_badargs"
+);
 c_test!(core_apply_work, "core_bif_work_test", fixture("apply_host"), "apply_host");
 c_test!(core_atom_list_work, "core_bif_work_test", fixture("atom_list_slice"), "atom_list_slice");
 c_test!(core_atom_predicate_work, "core_bif_work_test", fixture("atom_predicate_slice"), "atom_predicate_slice");
-c_test!(core_binary_list_range_work, "core_bif_work_test", fixture("binary_list_range_slice"), "binary_list_range_slice");
+c_test!(
+    core_binary_list_range_work,
+    "core_bif_work_test",
+    fixture("binary_list_range_slice"),
+    "binary_list_range_slice"
+);
 c_test!(core_binary_list_work, "core_bif_work_test", fixture("binary_list_slice"), "binary_list_slice");
 c_test!(core_binary_predicate_work, "core_bif_work_test", fixture("binary_predicate_slice"), "binary_predicate_slice");
 c_test!(core_bit_size_work, "core_bif_work_test", fixture("bit_size_slice"), "bit_size_slice", "bad");
-c_test!(core_boolean_work, "core_bif_work_test", fixture("boolean_slice"), "boolean_slice", "bad_and", "bad_or", "bad_xor");
+c_test!(
+    core_boolean_work,
+    "core_bif_work_test",
+    fixture("boolean_slice"),
+    "boolean_slice",
+    "bad_and",
+    "bad_or",
+    "bad_xor"
+);
 c_test!(core_dict_work, "core_bif_work_test", fixture("dict_slice"), "dict_slice");
 c_test!(core_div_work, "core_bif_work_test", fixture("div_slice"), "div_slice");
 c_test!(core_error2_work, "core_bif_work_test", fixture("error2_slice"), "error2_slice");
 c_test!(core_external_decode_work, "core_bif_work_test", fixture("external_slice"), "external_slice");
 c_test!(core_floor_work, "core_bif_work_test", fixture("floor_slice"), "floor_slice");
-c_test!(core_function_exported_work, "core_bif_work_test", fixture("function_exported_slice"), "function_exported_slice");
+c_test!(
+    core_function_exported_work,
+    "core_bif_work_test",
+    fixture("function_exported_slice"),
+    "function_exported_slice"
+);
 c_test!(core_gc_collect_work, "core_bif_work_test", fixture("gc_collect_slice"), "gc_collect_slice", "invalid");
-c_test!(core_group_leader_work, "core_bif_work_test", fixture("group_leader_slice"), "group_leader_slice", "invalid", "invalid_target", "dead_target");
-c_test!(core_hash_work, "core_bif_work_test", fixture("hash_slice"), "hash_slice", "zero", "negative", "too_large", "wrong_type");
-c_test!(core_integer_list_work, "core_bif_work_test", fixture("radix_slice"), "radix_slice", "--entry", "list_copy", "bad_integer", "bad_integer_two", "bad_integer_base");
-c_test!(core_integer_predicate_work, "core_bif_work_test", fixture("integer_predicate_slice"), "integer_predicate_slice");
-c_test!(core_iolist_size_work, "core_bif_work_test", fixture("iolist_size_slice"), "iolist_size_slice", "bad_head", "bad_negative", "bad_tail", "bad_bits");
+c_test!(
+    core_group_leader_work,
+    "core_bif_work_test",
+    fixture("group_leader_slice"),
+    "group_leader_slice",
+    "invalid",
+    "invalid_target",
+    "dead_target"
+);
+c_test!(
+    core_hash_work,
+    "core_bif_work_test",
+    fixture("hash_slice"),
+    "hash_slice",
+    "zero",
+    "negative",
+    "too_large",
+    "wrong_type"
+);
+c_test!(
+    core_integer_list_work,
+    "core_bif_work_test",
+    fixture("radix_slice"),
+    "radix_slice",
+    "--entry",
+    "list_copy",
+    "bad_integer",
+    "bad_integer_two",
+    "bad_integer_base"
+);
+c_test!(
+    core_integer_predicate_work,
+    "core_bif_work_test",
+    fixture("integer_predicate_slice"),
+    "integer_predicate_slice"
+);
+c_test!(
+    core_iolist_size_work,
+    "core_bif_work_test",
+    fixture("iolist_size_slice"),
+    "iolist_size_slice",
+    "bad_head",
+    "bad_negative",
+    "bad_tail",
+    "bad_bits"
+);
 c_test!(core_list_integer_work, "core_bif_work_test", fixture("list_integer_slice"), "list_integer_slice");
 c_test!(core_list_parts_work, "core_bif_work_test", fixture("list_parts_slice"), "list_parts_slice");
 c_test!(core_list_predicate_work, "core_bif_work_test", fixture("list_predicate_slice"), "list_predicate_slice");
@@ -99,22 +217,73 @@ c_test!(core_monitor_work, "core_bif_work_test", fixture("monitor_slice"), "moni
 c_test!(core_negate_work, "core_bif_work_test", fixture("negate_slice"), "negate_slice");
 c_test!(core_node_work, "core_bif_work_test", fixture("node_slice"), "node_slice", "bad_container");
 c_test!(core_not_work, "core_bif_work_test", fixture("not_slice"), "not_slice");
-c_test!(core_positive_work, "core_bif_work_test", fixture("negate_slice"), "negate_slice", "--entry", "positive_copy", "positive_bad");
-c_test!(core_process_flag_work, "core_bif_work_test", fixture("process_flag_slice"), "process_flag_slice", "bad_value", "bad_flag");
+c_test!(
+    core_positive_work,
+    "core_bif_work_test",
+    fixture("negate_slice"),
+    "negate_slice",
+    "--entry",
+    "positive_copy",
+    "positive_bad"
+);
+c_test!(
+    core_process_flag_work,
+    "core_bif_work_test",
+    fixture("process_flag_slice"),
+    "process_flag_slice",
+    "bad_value",
+    "bad_flag"
+);
 c_test!(core_process_info_work, "core_bif_work_test", fixture("process_info_slice"), "process_info_slice");
-c_test!(core_radix_work, "core_bif_work_test", fixture("radix_slice"), "radix_slice", "bad_digit", "bad_base", "bad_type", "bad_bits");
+c_test!(
+    core_radix_work,
+    "core_bif_work_test",
+    fixture("radix_slice"),
+    "radix_slice",
+    "bad_digit",
+    "bad_base",
+    "bad_type",
+    "bad_bits"
+);
 c_test!(core_rem_work, "core_bif_work_test", fixture("rem_slice"), "rem_slice");
 c_test!(core_send_work, "core_bif_work_test", fixture("send_slice"), "send_slice");
 c_test!(core_setelement_work, "core_bif_work_test", fixture("setelement_slice"), "setelement_slice");
-c_test!(core_time_unit_work, "core_bif_work_test", fixture("time_unit_slice"), "time_unit_slice", "bad_time", "bad_from", "bad_to");
+c_test!(
+    core_time_unit_work,
+    "core_bif_work_test",
+    fixture("time_unit_slice"),
+    "time_unit_slice",
+    "bad_time",
+    "bad_from",
+    "bad_to"
+);
 c_test!(core_times_work, "core_bif_work_test", fixture("times_slice"), "times_slice");
 c_test!(core_tuple_list_work, "core_bif_work_test", fixture("tuple_list_slice"), "tuple_list_slice");
-c_test!(core_unique_work, "core_bif_work_test", fixture("unique_slice"), "unique_slice", "bad_type", "bad_option", "bad_tail");
+c_test!(
+    core_unique_work,
+    "core_bif_work_test",
+    fixture("unique_slice"),
+    "unique_slice",
+    "bad_type",
+    "bad_option",
+    "bad_tail"
+);
 
 c_test!(core_big_components, "core_big_test");
 
-c_test!(binary_build_execution, "core_binary_build_test", fixture("binary_construct_slice"), fixture("binary_control_slice"));
-c_test!(binary_build_vectors, "core_binary_build_test", "--reference", fixture("binary_construct_slice"), fixture("binary_control_slice"));
+c_test!(
+    binary_build_execution,
+    "core_binary_build_test",
+    fixture("binary_construct_slice"),
+    fixture("binary_control_slice")
+);
+c_test!(
+    binary_build_vectors,
+    "core_binary_build_test",
+    "--reference",
+    fixture("binary_construct_slice"),
+    fixture("binary_control_slice")
+);
 c_test!(core_binary_build_gate, "core_binary_build_test");
 
 c_test!(binary_emission, "core_binary_emit_test", fixture("binary_create_slice"), fixture("binary_slice"));
@@ -163,10 +332,22 @@ c_test!(unix core_exact_comparison, "core_compare_test");
 c_test!(core_decimal_components, "core_decimal_test");
 c_test!(decimal_execution, "core_decimal_test", fixture("decimal_slice"));
 
-c_test!(core_dict_execution, "core_dict_test", fixture("dict_slice"), fixture("dict_locations"), fixture("apply_target"));
+c_test!(
+    core_dict_execution,
+    "core_dict_test",
+    fixture("dict_slice"),
+    fixture("dict_locations"),
+    fixture("apply_target")
+);
 
 c_test!(core_div_execution, "core_div_test", fixture("div_slice"), source("libbeam/tests/fixtures/div_vectors.txt"));
-c_test!(core_rem_execution, "core_div_test", fixture("rem_slice"), source("libbeam/tests/fixtures/div_vectors.txt"), "rem");
+c_test!(
+    core_rem_execution,
+    "core_div_test",
+    fixture("rem_slice"),
+    source("libbeam/tests/fixtures/div_vectors.txt"),
+    "rem"
+);
 
 c_test!(enabled_line_breakpoint_opcode_test, "core_enabled_line_breakpoint_test", fixture("system_limit_body_opcode"));
 
@@ -191,14 +372,24 @@ c_test!(binary_error_vectors, "core_flatmap_test", "--reference", fixture("binar
 c_test!(core_flatmap_components, "core_flatmap_test");
 c_test!(flatmap_execution, "core_flatmap_test", fixture("binary_slice"));
 
-c_test!(core_float_execution, "core_float_test", fixture("float_slice"), source("libbeam/tests/fixtures/float-vectors.txt"));
+c_test!(
+    core_float_execution,
+    "core_float_test",
+    fixture("float_slice"),
+    source("libbeam/tests/fixtures/float-vectors.txt")
+);
 
 c_test!(core_ceil_execution, "core_floor_test", fixture("ceil/rounding_slice"), "ceil");
 c_test!(core_floor_execution, "core_floor_test", fixture("floor_slice"));
 c_test!(core_round_execution, "core_floor_test", fixture("round/rounding_slice"), "round");
 c_test!(core_trunc_execution, "core_floor_test", fixture("trunc/rounding_slice"), "trunc");
 
-c_test!(core_function_exported_execution, "core_function_exported_test", fixture("function_exported_slice"), fixture("apply_target"));
+c_test!(
+    core_function_exported_execution,
+    "core_function_exported_test",
+    fixture("function_exported_slice"),
+    fixture("apply_target")
+);
 
 c_test!(core_gc_bif_forms, "core_gc_bif_forms_test", fixture("gc_bif_forms"));
 
@@ -206,10 +397,33 @@ c_test!(core_hamt_runtime, "core_hamt_test");
 
 c_test!(core_hash_test, "core_hash_test", fixture("hash_slice"));
 
-c_test!(core_atom_predicate_execution, "core_integer_predicate_test", fixture("atom_predicate_slice"), fixture("atom_predicate_literals"), "atom");
-c_test!(core_binary_predicate_execution, "core_integer_predicate_test", fixture("binary_predicate_slice"), fixture("binary_predicate_literals"), "binary");
-c_test!(core_integer_predicate_execution, "core_integer_predicate_test", fixture("integer_predicate_slice"), fixture("integer_predicate_literals"));
-c_test!(core_list_predicate_execution, "core_integer_predicate_test", fixture("list_predicate_slice"), fixture("list_predicate_literals"), "list");
+c_test!(
+    core_atom_predicate_execution,
+    "core_integer_predicate_test",
+    fixture("atom_predicate_slice"),
+    fixture("atom_predicate_literals"),
+    "atom"
+);
+c_test!(
+    core_binary_predicate_execution,
+    "core_integer_predicate_test",
+    fixture("binary_predicate_slice"),
+    fixture("binary_predicate_literals"),
+    "binary"
+);
+c_test!(
+    core_integer_predicate_execution,
+    "core_integer_predicate_test",
+    fixture("integer_predicate_slice"),
+    fixture("integer_predicate_literals")
+);
+c_test!(
+    core_list_predicate_execution,
+    "core_integer_predicate_test",
+    fixture("list_predicate_slice"),
+    fixture("list_predicate_literals"),
+    "list"
+);
 
 c_test!(core_iolist_size_test, "core_iolist_size_test", fixture("iolist_size_slice"));
 
@@ -237,11 +451,22 @@ c_test!(core_min_execution, "core_max_test", fixture("min_slice"), "min");
 c_test!(core_memory_gc, "core_memory_test", fixture("memory_slice"));
 c_test!(core_memory_scope, "core_memory_test");
 
-c_test!(core_module_loaded_execution, "core_module_loaded_test", fixture("module_loaded_slice"), fixture("apply_target"), fixture("module_on_load_refused"));
+c_test!(
+    core_module_loaded_execution,
+    "core_module_loaded_test",
+    fixture("module_loaded_slice"),
+    fixture("apply_target"),
+    fixture("module_on_load_refused")
+);
 
 c_test!(native_record_check_opcodes_test, "core_native_record_check_test", fixture("native_record_check_opcode"));
 
-c_test!(native_record_external_test, "core_native_record_external_test", fixture("native_record_public"), fixture("native_record_external"));
+c_test!(
+    native_record_external_test,
+    "core_native_record_external_test",
+    fixture("native_record_public"),
+    fixture("native_record_external")
+);
 
 c_test!(core_negate_execution, "core_negate_test", fixture("negate_slice"), fixture("positive_guard_slice"));
 
@@ -249,7 +474,14 @@ c_test!(nif_opcode_guest_refusal_test, "core_nif_opcode_test", fixture("native_r
 
 c_test!(core_node_execution, "core_node_test", fixture("node_slice"), fixture("node_locations"));
 
-c_test!(core_not_execution, "core_not_test", fixture("not_slice"), fixture("not_guard_slice"), fixture("boolean_slice"), fixture("boolean_guard_slice"));
+c_test!(
+    core_not_execution,
+    "core_not_test",
+    fixture("not_slice"),
+    fixture("not_guard_slice"),
+    fixture("boolean_slice"),
+    fixture("boolean_guard_slice")
+);
 
 c_test!(core_pid_gate, "core_pid_test");
 c_test!(pid_execution, "core_pid_test", fixture("pid_slice"), fixture("fun_target"), fixture("fun_slice"));
@@ -288,7 +520,12 @@ c_test!(trace_return_opcodes_test, "core_trace_return_test", fixture("system_lim
 c_test!(core_tuple_list_execution, "core_tuple_list_test", fixture("tuple_list_slice"));
 
 c_test!(core_type_predicates_execution, "core_type_predicates_test", fixture("type_predicates_slice"));
-c_test!(type_predicate_oracle_execution, "core_type_predicates_test", fixture("type_predicates_slice"), generated("type-predicates.txt"));
+c_test!(
+    type_predicate_oracle_execution,
+    "core_type_predicates_test",
+    fixture("type_predicates_slice"),
+    generated("type-predicates.txt")
+);
 
 c_test!(core_unique_test, "core_unique_test", fixture("unique_slice"), fixture("order_slice"));
 
@@ -298,14 +535,26 @@ c_test!(core_work_runtime_gate, "core_work_runtime_test");
 c_test!(core_work_ledger, "core_work_test");
 
 c_test!(core_world_lifetime, "core_world_test");
-c_test!(stateful_world_execution, "core_world_test", fixture("async_slice"), fixture("fun_slice"), fixture("probe_a/probe"), fixture("probe_b/probe"));
+c_test!(
+    stateful_world_execution,
+    "core_world_test",
+    fixture("async_slice"),
+    fixture("fun_slice"),
+    fixture("probe_a/probe"),
+    fixture("probe_b/probe")
+);
 c_test!(world_execution, "core_world_test", fixture("async_slice"), fixture("fun_slice"), fixture("monitor_slice"));
 
 c_test!(core_writable_init_gate, "core_writable_init_test");
 c_test!(writable_init_execution, "core_writable_init_test", fixture("writable_init_slice"));
 c_test!(writable_init_vectors, "core_writable_init_test", "--reference", fixture("writable_init_slice"));
 
-c_test!(float_execution_test, "float_execution_test", source("libbeam/examples/hello_worker_http/float_sub_slice.beam"), source("libbeam/examples/hello_worker_http/float_load_slice.beam"));
+c_test!(
+    float_execution_test,
+    "float_execution_test",
+    source("libbeam/examples/hello_worker_http/float_sub_slice.beam"),
+    source("libbeam/examples/hello_worker_http/float_load_slice.beam")
+);
 
 c_test!(gc_alias_reference_roots_test, "gc_roots_test", fixture("gc_roots"), "alias_reference");
 c_test!(gc_binary_backing_roots_test, "gc_roots_test", fixture("gc_roots"), "binary_views");
@@ -324,7 +573,11 @@ c_test!(opcode_profile_exclusions, "opcode_profile_test");
 
 c_test!(platform_test, "platform_test");
 
-c_test!(remote_append_execution_test, "remote_append_execution_test", source("libbeam/examples/hello_worker_http/remote_append_slice.beam"));
+c_test!(
+    remote_append_execution_test,
+    "remote_append_execution_test",
+    source("libbeam/examples/hello_worker_http/remote_append_slice.beam")
+);
 
 c_test!(skip_bits_test, "skip_bits_test", source("libbeam/examples/hello_worker_http/skip_bits_slice.beam"));
 
@@ -332,14 +585,21 @@ c_test!(skip_bits_test, "skip_bits_test", source("libbeam/examples/hello_worker_
 // environment, and stdin's flags and terminal modes, are as libbeam found
 // them after Engines and Isolates come and go.
 // The fuzz targets replay their seed corpora, as their regression tests.
-c_test!(beam_image_fuzz_corpus, "beam_image_fuzz",
+c_test!(
+    beam_image_fuzz_corpus,
+    "beam_image_fuzz",
     source("libbeam/tests/fuzz_corpus/beam_image/accepted_loop.beam"),
     source("libbeam/tests/fuzz_corpus/beam_image/runtime_invalid_pc.beam"),
-    fixture("probe_a/probe"), fixture("probe_b/probe"));
-c_test!(isolate_boundary_fuzz_corpus, "isolate_boundary_fuzz",
+    fixture("probe_a/probe"),
+    fixture("probe_b/probe")
+);
+c_test!(
+    isolate_boundary_fuzz_corpus,
+    "isolate_boundary_fuzz",
     source("libbeam/tests/fuzz_corpus/isolate_boundary/all_operations"),
     source("libbeam/tests/fuzz_corpus/isolate_boundary/cross_pid_both_directions"),
-    source("libbeam/tests/fuzz_corpus/isolate_boundary/interleaved_calls"));
+    source("libbeam/tests/fuzz_corpus/isolate_boundary/interleaved_calls")
+);
 
 // The examples run.
 c_test!(example_two_isolates, "two_isolates", fixture("probe_a/probe"), fixture("probe_b/probe"));

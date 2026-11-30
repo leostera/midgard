@@ -1,0 +1,3 @@
+# The width the Rust here was written to: one line per idea where it fits.
+max_width = 120
+use_small_heuristics = "Max"

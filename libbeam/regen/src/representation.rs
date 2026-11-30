@@ -259,7 +259,10 @@ mod tests {
     fn keeps_original_macros_and_chooses_branches_explicitly() {
         let source = "#define VALUE 1\n#define FN(x) ((x) + \\\n  VALUE)\n#define VALUE 2\n";
         let parsed = definitions(source).unwrap();
-        assert_eq!(macros(&parsed, "VALUE FN", Branch::First).unwrap(), "#define VALUE 1\n#define FN(x) ((x) + \\\n  VALUE)\n");
+        assert_eq!(
+            macros(&parsed, "VALUE FN", Branch::First).unwrap(),
+            "#define VALUE 1\n#define FN(x) ((x) + \\\n  VALUE)\n"
+        );
         assert_eq!(macros(&parsed, "VALUE", Branch::Last).unwrap(), "#define VALUE 2\n");
         assert!(!parsed["VALUE"][0].function_like);
         assert!(parsed["FN"][0].function_like);
@@ -287,7 +290,10 @@ mod tests {
 
     #[test]
     fn array_comments_do_not_change_values() {
-        assert_eq!(array_values("Eterm values[2] = { first, /* , ignored */ second, };", "values").unwrap(), ["first", "second"]);
+        assert_eq!(
+            array_values("Eterm values[2] = { first, /* , ignored */ second, };", "values").unwrap(),
+            ["first", "second"]
+        );
         assert!(array_values("", "values").is_err());
         assert!(array_values("Eterm values[2] = {};", "values").is_err());
     }

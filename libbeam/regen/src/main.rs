@@ -59,7 +59,11 @@ type Outputs = BTreeMap<String, Vec<u8>>;
 /// The repository root. Not canonicalized: on Windows that gives a verbatim
 /// `\\?\` path, which erl doesn't take.
 pub fn repository() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("libbeam/regen is inside the repository").to_path_buf()
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("libbeam/regen is inside the repository")
+        .to_path_buf()
 }
 
 pub fn read(path: &Path) -> Result<Vec<u8>> {
@@ -117,7 +121,8 @@ fn main() -> ExitCode {
 fn run(mode: Mode) -> Result<bool> {
     let repo = repository();
     let pin = otp::Pin::read(&repo.join(PIN))?;
-    let cache = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| repo.join("target"), PathBuf::from).join("libbeam-regen");
+    let cache =
+        std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| repo.join("target"), PathBuf::from).join("libbeam-regen");
     let otp = otp::sources(&pin.source, &cache)?;
 
     if let Mode::Inventory = mode {
@@ -208,10 +213,8 @@ fn generate(repo: &Path, otp: &Path, scratch: &Path) -> Result<Outputs> {
             .args(opcodes::MAKEOPS_INPUTS),
         "beam_makeops",
     )?;
-    let written: Vec<(&str, Vec<u8>)> = opcodes::MAKEOPS_OUTPUTS
-        .iter()
-        .map(|name| Ok((*name, read(&opcodes.join(name))?)))
-        .collect::<Result<_>>()?;
+    let written: Vec<(&str, Vec<u8>)> =
+        opcodes::MAKEOPS_OUTPUTS.iter().map(|name| Ok((*name, read(&opcodes.join(name))?))).collect::<Result<_>>()?;
     let beam_opcodes_c = read_string(&opcodes.join("beam_opcodes.c"))?;
     put("libbeam/generated/opcodes/beam_opcodes_generated.h", written[1].1.clone());
     put("libbeam/generated/opcodes/beam_opcodes_generated.inc", opcodes::tables(&beam_opcodes_c)?.into_bytes());
@@ -231,7 +234,12 @@ fn generate(repo: &Path, otp: &Path, scratch: &Path) -> Result<Outputs> {
     );
     let core_exception = read_string(&repo.join("libbeam/core/exception.h"))?;
     let inputs = representation::Inputs {
-        term: &term, binary: &binary, bits: &bits, map: &map, error: &error, core_exception: &core_exception,
+        term: &term,
+        binary: &binary,
+        bits: &bits,
+        map: &map,
+        error: &error,
+        core_exception: &core_exception,
     };
     for (name, text) in representation::headers(&inputs)? {
         put(&format!("libbeam/generated/representation/{name}"), text.into_bytes());
@@ -244,11 +252,8 @@ fn generate(repo: &Path, otp: &Path, scratch: &Path) -> Result<Outputs> {
     write(&preloaded_source, preloaded::extract(&erlang)?.as_bytes())?;
     write(&time_source, preloaded::pinned_time_reference(&erlang)?.as_bytes())?;
     let jobs = fixtures::jobs(repo)?;
-    let mut compiles: Vec<fixtures::Compile> = jobs
-        .erlc
-        .into_iter()
-        .map(|job| fixtures::Compile { outdir: out.join(&job.outdir), ..job })
-        .collect();
+    let mut compiles: Vec<fixtures::Compile> =
+        jobs.erlc.into_iter().map(|job| fixtures::Compile { outdir: out.join(&job.outdir), ..job }).collect();
     compiles.push(fixtures::Compile { source: preloaded_source, outdir: scratch.join("preloaded"), flags: Vec::new() });
     compiles.push(fixtures::Compile {
         source: time_source,

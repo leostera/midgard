@@ -120,11 +120,14 @@ fn index_apps(roots: &[(PathBuf, Origin)]) -> Result<BTreeMap<String, App>, Pack
             if !ebin.is_dir() {
                 continue;
             }
-            let app_files: Vec<PathBuf> =
-                sorted_entries(&ebin)?.into_iter().filter(|path| path.extension().is_some_and(|e| e == "app")).collect();
+            let app_files: Vec<PathBuf> = sorted_entries(&ebin)?
+                .into_iter()
+                .filter(|path| path.extension().is_some_and(|e| e == "app"))
+                .collect();
             let [app_file] = app_files.as_slice() else { continue };
             let text = super::project::read_text(app_file)?;
-            let file = AppFile::parse(&text).map_err(|error| closure_error(format!("{}: {error}", app_file.display())))?;
+            let file =
+                AppFile::parse(&text).map_err(|error| closure_error(format!("{}: {error}", app_file.display())))?;
             let app = App { file, ebin, origin: *origin };
             // Two versions of one application in one directory: the newer wins.
             match here.get(&app.file.name) {
@@ -226,16 +229,21 @@ fn walk(seeds: Vec<String>, index: &BTreeMap<String, Source>) -> Result<BTreeMap
             continue;
         }
         if found.len() == MAX_MODULES {
-            return Err(closure_error(format!("the closure exceeds {MAX_MODULES} modules, the most an artifact holds")));
+            return Err(closure_error(format!(
+                "the closure exceeds {MAX_MODULES} modules, the most an artifact holds"
+            )));
         }
         let source = index.get(&module).ok_or_else(|| match &needed_by {
             Some(importer) => closure_error(format!("{importer} needs module {module}, which no application provides")),
             None => closure_error(format!("module {module} has no BEAM file")),
         })?;
-        let bytes = fs::read(&source.path).map_err(|source_error| PackError::Io { path: source.path.clone(), source: source_error })?;
+        let bytes = fs::read(&source.path)
+            .map_err(|source_error| PackError::Io { path: source.path.clone(), source: source_error })?;
         let original_size = bytes.len();
-        let beam = Beam::parse(bytes).map_err(|error| PackError::Beam { path: source.path.clone(), message: error.to_string() })?;
-        let edges = edges(&beam, &module, index).map_err(|message| PackError::Beam { path: source.path.clone(), message })?;
+        let beam = Beam::parse(bytes)
+            .map_err(|error| PackError::Beam { path: source.path.clone(), message: error.to_string() })?;
+        let edges =
+            edges(&beam, &module, index).map_err(|message| PackError::Beam { path: source.path.clone(), message })?;
         for edge in edges {
             if queued.insert(edge.clone()) {
                 queue.push_back((edge, Some(module.clone())));
@@ -282,9 +290,7 @@ fn edges(beam: &Beam, module: &str, index: &BTreeMap<String, Source>) -> Result<
 /// Orders `8.1.1` before `8.10`: numeric runs compare as numbers.
 fn compare_versions(a: &str, b: &str) -> Ordering {
     let parts = |s: &str| -> Vec<Result<u64, String>> {
-        s.split(['.', '-', '+'])
-            .map(|part| part.parse::<u64>().map_err(|_| part.to_owned()))
-            .collect()
+        s.split(['.', '-', '+']).map(|part| part.parse::<u64>().map_err(|_| part.to_owned())).collect()
     };
     parts(a).cmp(&parts(b))
 }

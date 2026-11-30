@@ -87,22 +87,102 @@ pub const ORIGINALS: [(&str, &str); 67] = [
 /// The opcode tables: OTP's original, libbeam's admitted copy, the original's
 /// SHA-256, and the copy's when libbeam's profile changed it.
 pub const OPCODE_INPUTS: [(&str, &str, &str, Option<&str>); 16] = [
-    ("lib/compiler/src/genop.tab", "libbeam/core/otp/opcodes/genop.tab", "0f999b3797672f28bfbd4007245a95637bd38b68ac67dcfcb95eacce29e0780e", None),
-    ("erts/emulator/beam/predicates.tab", "libbeam/core/otp/opcodes/predicates.tab", "6aa371b05724f1c762093d8555ed64b2711f98143571c9455b81fa7c578183f2", None),
-    ("erts/emulator/beam/generators.tab", "libbeam/core/otp/opcodes/generators.tab", "cddd948034d8cf1d07b59c34885d4766cd7d929aae79ebb776909ec1b735758a", None),
-    ("erts/emulator/beam/emu/ops.tab", "libbeam/core/otp/opcodes/emu/ops.tab", "d204cbdd007a51df81203211675354274b5fcabd67e8fe65e0f4badf4071e234", Some("9a44048355fe9586eb3111453c32f12aa9bff68835b8a6c0a9ea76ec786ca46d")),
-    ("erts/emulator/beam/emu/predicates.tab", "libbeam/core/otp/opcodes/emu/predicates.tab", "cce20c6cbb968d8d579cfe1e4f481cb51a891eb20edb71ef4681e523b0e2db0d", Some("7d66baddcb010a13daa1515e74c417d9019b7a8a54121033a93ebc3ba07cafd1")),
-    ("erts/emulator/beam/emu/generators.tab", "libbeam/core/otp/opcodes/emu/generators.tab", "e2980f167ddb6f30a920c1bd9fe5bda682d0e73b8b744a7abfba4723e7965138", Some("bbcbf91aaed1c54f0ba2dfb08636482c27c5f13dfa1d585a8b1dce81d3fc3155")),
-    ("erts/emulator/beam/emu/macros.tab", "libbeam/core/otp/opcodes/emu/macros.tab", "7cdce7719cde9115a88c8a4dd0299d4dbda31be2fb40c6eea5f045d293d212c4", None),
-    ("erts/emulator/beam/emu/instrs.tab", "libbeam/core/otp/opcodes/emu/instrs.tab", "6191258ed0710adad9cdfd67779a8680461e695487fa5471594e1001a93d9647", Some("aefa41989ca5b12c0d1040767738046f5a91f5d5fbb25ab7cea20c9a797b2020")),
-    ("erts/emulator/beam/emu/arith_instrs.tab", "libbeam/core/otp/opcodes/emu/arith_instrs.tab", "cd590350432e121b374141c9a8df73b6862e5ec5c8a291701643018606b2f5b2", None),
-    ("erts/emulator/beam/emu/bif_instrs.tab", "libbeam/core/otp/opcodes/emu/bif_instrs.tab", "efa0551d5ffa27a197de60fb6759530a00a891031627b58d948442fe0f313aee", None),
-    ("erts/emulator/beam/emu/bs_instrs.tab", "libbeam/core/otp/opcodes/emu/bs_instrs.tab", "49f203f8c900e9da964e3c483f186c7562fdb4ddb9bb2fa8a0f9af574c2d3279", None),
-    ("erts/emulator/beam/emu/float_instrs.tab", "libbeam/core/otp/opcodes/emu/float_instrs.tab", "47ce63c83e9a870583e350571e055bb804842c274a78af6ca09c1ce926d7a085", None),
-    ("erts/emulator/beam/emu/map_instrs.tab", "libbeam/core/otp/opcodes/emu/map_instrs.tab", "7caa5a8ef0f03b4be7f1a9c9ea6a5d461abe615f4c94bebf7da53acedff56684", None),
-    ("erts/emulator/beam/emu/msg_instrs.tab", "libbeam/core/otp/opcodes/emu/msg_instrs.tab", "3ff33000c76eb4598340289478f65a62538b9f9a0adb1deb2321d3c8d6d46ac4", None),
-    ("erts/emulator/beam/emu/select_instrs.tab", "libbeam/core/otp/opcodes/emu/select_instrs.tab", "dbc20d1ea53a7c5f87931c5ee0f283738489c5220e79d2472cf84368f3295bd4", None),
-    ("erts/emulator/beam/emu/trace_instrs.tab", "libbeam/core/otp/opcodes/emu/trace_instrs.tab", "fa49760f1c1e8d3ff68eb83127a2d02df1d6d8210cdc27ba822e67ac7106d9fb", None),
+    (
+        "lib/compiler/src/genop.tab",
+        "libbeam/core/otp/opcodes/genop.tab",
+        "0f999b3797672f28bfbd4007245a95637bd38b68ac67dcfcb95eacce29e0780e",
+        None,
+    ),
+    (
+        "erts/emulator/beam/predicates.tab",
+        "libbeam/core/otp/opcodes/predicates.tab",
+        "6aa371b05724f1c762093d8555ed64b2711f98143571c9455b81fa7c578183f2",
+        None,
+    ),
+    (
+        "erts/emulator/beam/generators.tab",
+        "libbeam/core/otp/opcodes/generators.tab",
+        "cddd948034d8cf1d07b59c34885d4766cd7d929aae79ebb776909ec1b735758a",
+        None,
+    ),
+    (
+        "erts/emulator/beam/emu/ops.tab",
+        "libbeam/core/otp/opcodes/emu/ops.tab",
+        "d204cbdd007a51df81203211675354274b5fcabd67e8fe65e0f4badf4071e234",
+        Some("9a44048355fe9586eb3111453c32f12aa9bff68835b8a6c0a9ea76ec786ca46d"),
+    ),
+    (
+        "erts/emulator/beam/emu/predicates.tab",
+        "libbeam/core/otp/opcodes/emu/predicates.tab",
+        "cce20c6cbb968d8d579cfe1e4f481cb51a891eb20edb71ef4681e523b0e2db0d",
+        Some("7d66baddcb010a13daa1515e74c417d9019b7a8a54121033a93ebc3ba07cafd1"),
+    ),
+    (
+        "erts/emulator/beam/emu/generators.tab",
+        "libbeam/core/otp/opcodes/emu/generators.tab",
+        "e2980f167ddb6f30a920c1bd9fe5bda682d0e73b8b744a7abfba4723e7965138",
+        Some("bbcbf91aaed1c54f0ba2dfb08636482c27c5f13dfa1d585a8b1dce81d3fc3155"),
+    ),
+    (
+        "erts/emulator/beam/emu/macros.tab",
+        "libbeam/core/otp/opcodes/emu/macros.tab",
+        "7cdce7719cde9115a88c8a4dd0299d4dbda31be2fb40c6eea5f045d293d212c4",
+        None,
+    ),
+    (
+        "erts/emulator/beam/emu/instrs.tab",
+        "libbeam/core/otp/opcodes/emu/instrs.tab",
+        "6191258ed0710adad9cdfd67779a8680461e695487fa5471594e1001a93d9647",
+        Some("aefa41989ca5b12c0d1040767738046f5a91f5d5fbb25ab7cea20c9a797b2020"),
+    ),
+    (
+        "erts/emulator/beam/emu/arith_instrs.tab",
+        "libbeam/core/otp/opcodes/emu/arith_instrs.tab",
+        "cd590350432e121b374141c9a8df73b6862e5ec5c8a291701643018606b2f5b2",
+        None,
+    ),
+    (
+        "erts/emulator/beam/emu/bif_instrs.tab",
+        "libbeam/core/otp/opcodes/emu/bif_instrs.tab",
+        "efa0551d5ffa27a197de60fb6759530a00a891031627b58d948442fe0f313aee",
+        None,
+    ),
+    (
+        "erts/emulator/beam/emu/bs_instrs.tab",
+        "libbeam/core/otp/opcodes/emu/bs_instrs.tab",
+        "49f203f8c900e9da964e3c483f186c7562fdb4ddb9bb2fa8a0f9af574c2d3279",
+        None,
+    ),
+    (
+        "erts/emulator/beam/emu/float_instrs.tab",
+        "libbeam/core/otp/opcodes/emu/float_instrs.tab",
+        "47ce63c83e9a870583e350571e055bb804842c274a78af6ca09c1ce926d7a085",
+        None,
+    ),
+    (
+        "erts/emulator/beam/emu/map_instrs.tab",
+        "libbeam/core/otp/opcodes/emu/map_instrs.tab",
+        "7caa5a8ef0f03b4be7f1a9c9ea6a5d461abe615f4c94bebf7da53acedff56684",
+        None,
+    ),
+    (
+        "erts/emulator/beam/emu/msg_instrs.tab",
+        "libbeam/core/otp/opcodes/emu/msg_instrs.tab",
+        "3ff33000c76eb4598340289478f65a62538b9f9a0adb1deb2321d3c8d6d46ac4",
+        None,
+    ),
+    (
+        "erts/emulator/beam/emu/select_instrs.tab",
+        "libbeam/core/otp/opcodes/emu/select_instrs.tab",
+        "dbc20d1ea53a7c5f87931c5ee0f283738489c5220e79d2472cf84368f3295bd4",
+        None,
+    ),
+    (
+        "erts/emulator/beam/emu/trace_instrs.tab",
+        "libbeam/core/otp/opcodes/emu/trace_instrs.tab",
+        "fa49760f1c1e8d3ff68eb83127a2d02df1d6d8210cdc27ba822e67ac7106d9fb",
+        None,
+    ),
 ];
 
 /// The committed inputs of OTP's generators, by their reviewed SHA-256.
@@ -203,8 +283,10 @@ fn preloaded_dependencies(otp: &Path, repo: &Path) -> Result<Vec<String>> {
     };
     let mut functions: BTreeMap<Mfa, &Value> = BTreeMap::new();
     for function in report["functions"].as_array().into_iter().flatten() {
-        let key = Mfa { function: function["name"].as_str().unwrap_or_default().to_string(),
-                        arity: function["arity"].as_u64().unwrap_or(u64::MAX) as u32 };
+        let key = Mfa {
+            function: function["name"].as_str().unwrap_or_default().to_string(),
+            arity: function["arity"].as_u64().unwrap_or(u64::MAX) as u32,
+        };
         if functions.insert(key.clone(), function).is_some() {
             bail!("erlang.erl's AST defines {}/{} twice", key.function, key.arity);
         }

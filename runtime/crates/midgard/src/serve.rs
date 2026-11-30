@@ -242,7 +242,8 @@ impl Runtime {
         };
         for ((listener, worker), bound) in listeners.into_iter().zip(&self.sockets) {
             info!(address = %bound.address, worker = %worker, "listening");
-            let task = traffic::serve(listener, worker, self.engine.clone(), Arc::clone(&ids), self.shutdown.subscribe());
+            let task =
+                traffic::serve(listener, worker, self.engine.clone(), Arc::clone(&ids), self.shutdown.subscribe());
             self.tasks.push(tokio::spawn(task));
         }
         if let Some(listener) = control_listener {
@@ -307,12 +308,15 @@ pub async fn check(path: &Path, engine_threads: u32) -> Result<Vec<Checked>, Ser
 
 /// Loads each worker into a throwaway Engine and probes it, as `check` does.
 pub async fn check_workers(workers: &[WorkerConfig], engine_threads: u32) -> Result<Vec<Checked>, ServeError> {
-    let (engine, thread) = EngineHandle::start(EngineConfig { worker_threads: engine_threads }).map_err(ServeError::Engine)?;
+    let (engine, thread) =
+        EngineHandle::start(EngineConfig { worker_threads: engine_threads }).map_err(ServeError::Engine)?;
     let store = ModuleStore::new(usize::MAX);
     let mut results = Vec::with_capacity(workers.len());
     for worker in workers {
         let checked = match load_artifact(&store, worker).await {
-            Err(error) => Checked { worker: worker.name.clone(), modules: 0, bytes: 0, outcome: Err(error.to_string()) },
+            Err(error) => {
+                Checked { worker: worker.name.clone(), modules: 0, bytes: 0, outcome: Err(error.to_string()) }
+            }
             Ok(plan) => {
                 let (modules, bytes) = (plan.manifest.modules.len(), plan.manifest.total_bytes());
                 let outcome = engine.deploy(worker.name.clone(), plan).await.map_err(|error| error.to_string());
@@ -328,8 +332,9 @@ pub async fn check_workers(workers: &[WorkerConfig], engine_threads: u32) -> Res
 
 /// `ADDRESS=WORKER`, as `--listen` takes it.
 pub fn parse_listen(value: &str) -> Result<SocketConfig, String> {
-    let (address, worker) =
-        value.rsplit_once('=').ok_or_else(|| format!("--listen {value:?} must be ADDRESS=WORKER, as in 127.0.0.1:8080=app"))?;
+    let (address, worker) = value
+        .rsplit_once('=')
+        .ok_or_else(|| format!("--listen {value:?} must be ADDRESS=WORKER, as in 127.0.0.1:8080=app"))?;
     config::check_address(address)?;
     let worker = worker.parse::<WorkerName>().map_err(|error| error.to_string())?;
     Ok(SocketConfig { address: address.to_owned(), worker })

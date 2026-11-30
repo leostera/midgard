@@ -23,10 +23,17 @@ pub enum Term {
     /// A list of bytes (`STRING_EXT`), or a string in an `.app` file.
     Bytes(Vec<u8>),
     Binary(Vec<u8>),
-    BitBinary { bytes: Vec<u8>, last_byte_bits: u8 },
+    BitBinary {
+        bytes: Vec<u8>,
+        last_byte_bits: u8,
+    },
     Map(Vec<(Term, Term)>),
     /// `fun Module:Function/Arity`.
-    Export { module: String, function: String, arity: u8 },
+    Export {
+        module: String,
+        function: String,
+        arity: u8,
+    },
 }
 
 impl Term {
@@ -248,9 +255,10 @@ impl<'a> Decoder<'a> {
                     return Err(self.error_at(start, "invalid integer sign"));
                 }
                 // Little-endian magnitude; fold it into an i64 when it fits.
-                let magnitude = bytes.iter().rev().try_fold(0u64, |value, &byte| {
-                    value.checked_mul(256).and_then(|v| v.checked_add(byte as u64))
-                });
+                let magnitude = bytes
+                    .iter()
+                    .rev()
+                    .try_fold(0u64, |value, &byte| value.checked_mul(256).and_then(|v| v.checked_add(byte as u64)));
                 match magnitude.and_then(|m| i64::try_from(m).ok()) {
                     Some(value) if sign == 0 => Term::Integer(value),
                     Some(value) => Term::Integer(-value),
@@ -543,15 +551,12 @@ mod tests {
     fn decodes_external_terms() {
         // term_to_binary({ok, [1, 300, -5], <<"hi">>, fun lists:map/2, #{a => 2.5}, 18446744073709551616})
         let bytes = [
-            131, 104, 6, 119, 2, b'o', b'k', 108, 0, 0, 0, 3, 97, 1, 98, 0, 0, 1, 44, 98, 255, 255, 255, 251, 106,
-            109, 0, 0, 0, 2, b'h', b'i', 113, 119, 5, b'l', b'i', b's', b't', b's', 119, 3, b'm', b'a', b'p', 97,
-            2, 116, 0, 0, 0, 1, 119, 1, b'a', 70, 64, 4, 0, 0, 0, 0, 0, 0, 110, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+            131, 104, 6, 119, 2, b'o', b'k', 108, 0, 0, 0, 3, 97, 1, 98, 0, 0, 1, 44, 98, 255, 255, 255, 251, 106, 109,
+            0, 0, 0, 2, b'h', b'i', 113, 119, 5, b'l', b'i', b's', b't', b's', 119, 3, b'm', b'a', b'p', 97, 2, 116, 0,
+            0, 0, 1, 119, 1, b'a', 70, 64, 4, 0, 0, 0, 0, 0, 0, 110, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
         ];
         let term = decode(&bytes).unwrap();
-        assert_eq!(
-            term.to_string(),
-            "{ok,[1,300,-5],<<\"hi\">>,fun lists:map/2,#{a=>2.5},<bignum>}"
-        );
+        assert_eq!(term.to_string(), "{ok,[1,300,-5],<<\"hi\">>,fun lists:map/2,#{a=>2.5},<bignum>}");
         let mut exports = Vec::new();
         term.visit(&mut |t| {
             if let Term::Export { module, .. } = t {

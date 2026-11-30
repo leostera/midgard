@@ -4,8 +4,8 @@
 //! libbeam runs as BEAM code, copied whole, compiled by erlc and embedded as
 //! bytes in beam_preloaded_generated.inc.
 
-use crate::text::lines_regex;
 use crate::Result;
+use crate::text::lines_regex;
 
 /// The functions to copy, by the first line of each, which must be unique.
 const STARTS: [&str; 4] = [
@@ -109,7 +109,9 @@ mod tests {
     #[test]
     fn keeps_all_clauses_and_the_helper_without_unselected_code() {
         let result = extract(SOURCE).unwrap();
-        assert!(result.contains("spawn(F) when erlang:is_function(F) ->\n    retained(F);\nspawn(F) -> badarg_with_info([F]).\n"));
+        assert!(result.contains(
+            "spawn(F) when erlang:is_function(F) ->\n    retained(F);\nspawn(F) -> badarg_with_info([F]).\n"
+        ));
         assert!(result.contains(
             "spawn_monitor(F) when erlang:is_function(F, 0) ->\n    monitor_body(F);\nspawn_monitor(F) -> badarg_with_info([F]).\n"
         ));
@@ -156,7 +158,9 @@ mod tests {
     fn the_time_reference_copies_one_whole_function() {
         let source = "x() -> y.\nconvert_time_unit(Time, FromUnit, ToUnit) ->\n    case 1 of\n        _ -> ok\n    end.\nz() -> w.\n";
         let module = pinned_time_reference(source).unwrap();
-        assert!(module.starts_with("-module(pinned_time_reference).\n-export([convert_time_unit/3]).\nconvert_time_unit("));
+        assert!(
+            module.starts_with("-module(pinned_time_reference).\n-export([convert_time_unit/3]).\nconvert_time_unit(")
+        );
         assert!(module.contains("        _ -> ok\n    end.\nerror_with_info("));
         assert!(!module.contains("z() -> w."));
         assert!(pinned_time_reference("x() -> y.\n").is_err());

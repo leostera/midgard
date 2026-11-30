@@ -135,7 +135,14 @@ impl Project {
         let build = root.join("_build").join(&profile);
         // Checkouts build into their own directory beside lib.
         let lib_dirs = vec![build.join("lib"), build.join("checkouts")];
-        Ok(Project { kind: Kind::Rebar3, root: root.to_owned(), application, lib_dirs, consolidated: None, gleam_version: None })
+        Ok(Project {
+            kind: Kind::Rebar3,
+            root: root.to_owned(),
+            application,
+            lib_dirs,
+            consolidated: None,
+            gleam_version: None,
+        })
     }
 
     fn gleam(root: &Path, options: &ProjectOptions) -> Result<Project, PackError> {
@@ -212,8 +219,8 @@ fn rebar3_app_name(root: &Path) -> Result<String, PackError> {
     let [source] = sources.as_slice() else {
         return Err(project_error("expected exactly one src/*.app.src; pass --app"));
     };
-    let app = AppFile::parse(&read_text(source)?)
-        .map_err(|error| project_error(format!("{}: {error}", source.display())))?;
+    let app =
+        AppFile::parse(&read_text(source)?).map_err(|error| project_error(format!("{}: {error}", source.display())))?;
     Ok(app.name)
 }
 

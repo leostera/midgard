@@ -37,16 +37,8 @@ fn replace_once(text: &mut String, before: &str, after: &str) -> Result<()> {
 /// `source` and `header` are make_tables' erl_atom_table.c and .h, and
 /// `bif_header` its erl_bif_table.h.
 pub fn project(mut source: String, mut header: String, bif_header: &str) -> Result<Atoms> {
-    replace_once(
-        &mut source,
-        "char* erl_atom_names[]",
-        "static const char *const beam_predefined_names[]",
-    )?;
-    replace_once(
-        &mut header,
-        "extern char* erl_atom_names[];",
-        "/* Names are private immutable data in atoms.c. */",
-    )?;
+    replace_once(&mut source, "char* erl_atom_names[]", "static const char *const beam_predefined_names[]")?;
+    replace_once(&mut header, "extern char* erl_atom_names[];", "/* Names are private immutable data in atoms.c. */")?;
     header = header.replace("__ERL_ATOM_TABLE_H__", "LIBBEAM_GENERATED_ATOMS_H");
 
     let names = lines_regex(r#"^  ".*",$"#).find_iter(&source).count();
@@ -69,10 +61,7 @@ pub fn project(mut source: String, mut header: String, bif_header: &str) -> Resu
         header.push_str(&format!("\n#define am_{name} make_atom({index})\n"));
     }
 
-    let ids: Vec<&str> = lines_regex(r"^#define BIF_\w+ [0-9]+$")
-        .find_iter(bif_header)
-        .map(|m| m.as_str())
-        .collect();
+    let ids: Vec<&str> = lines_regex(r"^#define BIF_\w+ [0-9]+$").find_iter(bif_header).map(|m| m.as_str()).collect();
     if ids.is_empty() {
         bail!("missing BIF identities");
     }

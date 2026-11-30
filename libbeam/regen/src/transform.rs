@@ -5,28 +5,58 @@
 //! to libbeam's allocation and error handling. A case that calls anything
 //! else becomes TE_UNSUPPORTED as a whole, never partially.
 
-use crate::text::{
-    lines_regex, regex_replace_all, reject_unowned_allocation, replace_all, replace_exactly_once,
-    whole_function,
-};
 use crate::Result;
+use crate::text::{
+    lines_regex, regex_replace_all, reject_unowned_allocation, replace_all, replace_exactly_once, whole_function,
+};
 use regex::Regex;
 use std::collections::BTreeSet;
 
 /// Predicates copied from OTP unchanged, or with the edits in `adapt_predicate`.
 const PURE_PREDICATES: [&str; 17] = [
-    "distinct", "equal", "independent_moves", "is_offset", "negation_is_small", "never",
-    "succ", "succ3", "succ4", "fixed_size_values", "floats_or_bignums", "mixed_types",
-    "use_jump_tab", "is_empty_map", "is_small_map_literal_keys", "literal_is_map", "map_key_sort",
+    "distinct",
+    "equal",
+    "independent_moves",
+    "is_offset",
+    "negation_is_small",
+    "never",
+    "succ",
+    "succ3",
+    "succ4",
+    "fixed_size_values",
+    "floats_or_bignums",
+    "mixed_types",
+    "use_jump_tab",
+    "is_empty_map",
+    "is_small_map_literal_keys",
+    "literal_is_map",
+    "map_key_sort",
 ];
 /// Predicates libbeam implements itself.
 const OWNED_PREDICATES: [&str; 4] =
     ["needs_nif_padding", "is_heavy_bif", "smp_already_locked", "smp_mark_target_label"];
 const TRANSFORM_GENERATORS: [&str; 21] = [
-    "allocate", "allocate_heap", "init_yregs", "select_tuple_arity", "increment",
-    "increment_from_minus", "plus_from_minus", "create_bin", "call_fun2", "make_fun3",
-    "is_function2", "get", "element", "literal_timeout", "literal_timeout_locked", "select_val",
-    "bs_match", "const_select_val", "jump_tab", "select_literals", "split_values",
+    "allocate",
+    "allocate_heap",
+    "init_yregs",
+    "select_tuple_arity",
+    "increment",
+    "increment_from_minus",
+    "plus_from_minus",
+    "create_bin",
+    "call_fun2",
+    "make_fun3",
+    "is_function2",
+    "get",
+    "element",
+    "literal_timeout",
+    "literal_timeout_locked",
+    "select_val",
+    "bs_match",
+    "const_select_val",
+    "jump_tab",
+    "select_literals",
+    "split_values",
 ];
 
 pub const NOTICE: &str = "/* SPDX-License-Identifier: Apache-2.0\n \
@@ -63,7 +93,11 @@ fn adapt_predicate(name: &str, mut body: String) -> String {
             replace_all(body_ref, "is_map(term)", "beam_is_flatmap(term)");
         }
         "map_key_sort" => {
-            replace_all(body_ref, "beam_load_map_key_sort(S, Size, Rest)", "beam_transform_map_key_sort(S, Size, Rest)");
+            replace_all(
+                body_ref,
+                "beam_load_map_key_sort(S, Size, Rest)",
+                "beam_transform_map_key_sort(S, Size, Rest)",
+            );
         }
         _ => {}
     }
@@ -192,9 +226,7 @@ pub fn adapt_transform_generator(name: &str, mut body: String) -> Result<String>
             if fatal.find_iter(b).count() != 1 {
                 bail!("changed bs_match fatal boundary");
             }
-            *b = fatal
-                .replace_all(b, "S->program->error.status=BEAM_BEAM_BAD_FORMAT; return NULL;")
-                .into_owned();
+            *b = fatal.replace_all(b, "S->program->error.status=BEAM_BEAM_BAD_FORMAT; return NULL;").into_owned();
         }
         "select_val" => adapt_select_val(b),
         "select_tuple_arity" => adapt_select_tuple(b),
@@ -250,10 +282,8 @@ pub fn project(text: &str) -> Result<String> {
     let Some(finish) = engine.rfind("    default: ASSERT(0); return TE_FAIL;") else {
         bail!("missing transform default boundary");
     };
-    let starts: Vec<usize> = lines_regex(r"^    case (\d+): /\* ([^\n]+) \*/")
-        .find_iter(engine)
-        .map(|m| m.start())
-        .collect();
+    let starts: Vec<usize> =
+        lines_regex(r"^    case (\d+): /\* ([^\n]+) \*/").find_iter(engine).map(|m| m.start()).collect();
     match starts.last() {
         Some(&last) if last < finish => {}
         _ => bail!("missing transform cases"),
@@ -272,9 +302,8 @@ pub fn project(text: &str) -> Result<String> {
         let body = &engine[start..next];
         let dependencies: Vec<&str> =
             dependency.captures_iter(body).map(|c| c.get(1).expect("group").as_str()).collect();
-        let missing = dependencies
-            .iter()
-            .any(|name| !pure.contains(name) && !owned.contains(name) && !generators.contains(name));
+        let missing =
+            dependencies.iter().any(|name| !pure.contains(name) && !owned.contains(name) && !generators.contains(name));
         if i > 0 {
             result.push('\n');
         }
@@ -339,7 +368,10 @@ mod tests {
     fn missing_structure_and_helpers_are_errors() {
         assert!(project("").is_err());
         assert!(project(&engine("")).is_err());
-        assert!(project(&engine("    case 2: /* safe */\n      /* Call predicate never */\n      return TE_OK;\n")).is_err());
+        assert!(
+            project(&engine("    case 2: /* safe */\n      /* Call predicate never */\n      return TE_OK;\n"))
+                .is_err()
+        );
     }
 
     #[test]

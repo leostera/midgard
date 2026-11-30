@@ -153,7 +153,8 @@ async fn midgard_bytes(socket: &Socket, request: Request<Incoming>, request_id: 
         Err(BodyError::TooLarge) => return text(StatusCode::PAYLOAD_TOO_LARGE, "the request body exceeds 32 KiB\n"),
         Err(BodyError::Read) => return text(StatusCode::BAD_REQUEST, "cannot read the request body\n"),
     };
-    let headers: Vec<(&str, &[u8])> = parts.headers.iter().map(|(name, value)| (name.as_str(), value.as_bytes())).collect();
+    let headers: Vec<(&str, &[u8])> =
+        parts.headers.iter().map(|(name, value)| (name.as_str(), value.as_bytes())).collect();
     let frame = protocol::encode_request(&protocol::Request {
         method: parts.method.as_str(),
         path: parts.uri.path(),
@@ -164,7 +165,10 @@ async fn midgard_bytes(socket: &Socket, request: Request<Incoming>, request_id: 
     let frame = match frame {
         Ok(frame) => frame,
         Err(error) => {
-            return text(StatusCode::BAD_REQUEST, format!("the request exceeds the worker protocol's limits: {error}\n"));
+            return text(
+                StatusCode::BAD_REQUEST,
+                format!("the request exceeds the worker protocol's limits: {error}\n"),
+            );
         }
     };
     let reply = match invoke(socket, Protocol::MidgardBytesV1, frame, request_id).await {
@@ -198,9 +202,7 @@ async fn raw_bytes(socket: &Socket, request: Request<Incoming>, request_id: u64)
     match invoke(socket, Protocol::RawBytesV1, body.to_vec(), request_id).await {
         Ok(reply) => {
             let mut response = Response::new(Full::new(Bytes::from(reply)));
-            response
-                .headers_mut()
-                .insert(header::CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
+            response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
             response
         }
         Err(failure) => failure_response(failure),
@@ -229,7 +231,9 @@ fn failure_response(failure: CallFailure) -> Response<Body> {
         CallFailure::NotDeployed => text(StatusCode::SERVICE_UNAVAILABLE, "no version of this worker is deployed\n"),
         CallFailure::Overloaded => retry(text(StatusCode::SERVICE_UNAVAILABLE, "the worker is overloaded\n")),
         CallFailure::Restarting => retry(text(StatusCode::SERVICE_UNAVAILABLE, "the worker is restarting\n")),
-        CallFailure::ProtocolChanged => retry(text(StatusCode::SERVICE_UNAVAILABLE, "the worker is being redeployed\n")),
+        CallFailure::ProtocolChanged => {
+            retry(text(StatusCode::SERVICE_UNAVAILABLE, "the worker is being redeployed\n"))
+        }
         CallFailure::ShuttingDown => {
             let mut response = text(StatusCode::SERVICE_UNAVAILABLE, "the runtime is shutting down\n");
             response.headers_mut().insert(header::CONNECTION, HeaderValue::from_static("close"));

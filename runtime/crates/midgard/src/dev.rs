@@ -48,17 +48,46 @@ pub struct DevOptions {
 /// What the loop did, for the CLI to print and tests to wait on.
 #[derive(Debug, Clone)]
 pub enum DevEvent {
-    Serving { address: SocketAddr, worker: WorkerName },
-    Watching { paths: Vec<PathBuf> },
-    Changed { paths: Vec<PathBuf> },
-    Built { command: String, elapsed: Duration },
+    Serving {
+        address: SocketAddr,
+        worker: WorkerName,
+    },
+    Watching {
+        paths: Vec<PathBuf>,
+    },
+    Changed {
+        paths: Vec<PathBuf>,
+    },
+    Built {
+        command: String,
+        elapsed: Duration,
+    },
     /// The build failed; `serving` is what still serves.
-    BuildFailed { command: String, output: String, serving: Option<VersionId> },
-    Packed { modules: usize, bytes: usize, changed: usize, elapsed: Duration },
-    Deployed { version: VersionId, previous: Option<VersionId>, load_ms: f64 },
-    Unchanged { version: VersionId },
+    BuildFailed {
+        command: String,
+        output: String,
+        serving: Option<VersionId>,
+    },
+    Packed {
+        modules: usize,
+        bytes: usize,
+        changed: usize,
+        elapsed: Duration,
+    },
+    Deployed {
+        version: VersionId,
+        previous: Option<VersionId>,
+        load_ms: f64,
+    },
+    Unchanged {
+        version: VersionId,
+    },
     /// Packing or deploying failed; `serving` is what still serves.
-    Failed { stage: &'static str, message: String, serving: Option<VersionId> },
+    Failed {
+        stage: &'static str,
+        message: String,
+        serving: Option<VersionId>,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -116,7 +145,9 @@ pub async fn run(
     })
     .map_err(|source| DevError::Watch { path: located.root.clone(), source })?;
     for path in &watched {
-        watcher.watch(path, RecursiveMode::Recursive).map_err(|source| DevError::Watch { path: path.clone(), source })?;
+        watcher
+            .watch(path, RecursiveMode::Recursive)
+            .map_err(|source| DevError::Watch { path: path.clone(), source })?;
     }
     let _ = events.send(DevEvent::Watching { paths: watched });
 
@@ -241,9 +272,11 @@ impl Session<'_> {
                 self.serving = Some(report.version);
                 let _ = self.events.send(match report.result {
                     DeployResult::Unchanged => DevEvent::Unchanged { version: report.version },
-                    DeployResult::Created | DeployResult::Replaced => {
-                        DevEvent::Deployed { version: report.version, previous: report.previous, load_ms: report.load_ms }
-                    }
+                    DeployResult::Created | DeployResult::Replaced => DevEvent::Deployed {
+                        version: report.version,
+                        previous: report.previous,
+                        load_ms: report.load_ms,
+                    },
                 });
             }
             Err(error) => self.failed("deploy", error.to_string()),
@@ -361,9 +394,7 @@ impl Sources {
     fn changed(&mut self, path: &Path) -> bool {
         match std::fs::symlink_metadata(path) {
             Ok(metadata) if metadata.is_dir() => self.descends(path) && self.scan(path),
-            Ok(metadata) if metadata.is_file() => {
-                relevant(path, self.kind, &self.root) && self.file_changed(path)
-            }
+            Ok(metadata) if metadata.is_file() => relevant(path, self.kind, &self.root) && self.file_changed(path),
             // Gone, or a link: forget it and whatever was under it.
             _ => self.forget(path),
         }
@@ -555,7 +586,8 @@ mod tests {
         // Older than the edit: rebar3 sees it is stale.
         at(&ebin.join("older.beam"), second);
         at(&root.join("src/older.erl"), second + Duration::from_secs(1));
-        let changed: Vec<PathBuf> = ["same", "during", "older"].iter().map(|m| root.join(format!("src/{m}.erl"))).collect();
+        let changed: Vec<PathBuf> =
+            ["same", "during", "older"].iter().map(|m| root.join(format!("src/{m}.erl"))).collect();
         forget_stale_beams(&lib_dirs, &changed);
 
         assert!(!ebin.join("same.beam").exists());

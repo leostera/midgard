@@ -30,8 +30,11 @@ struct Beams {
 
 fn scratch() -> PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("runtime-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        "runtime-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -259,7 +262,10 @@ async fn deploys_by_content_hash() {
     assert_eq!(harness.get("app", "/").await.text(), "v2");
 
     let wrong = harness.control(Method::PUT, &format!("/v1/modules/{}", Sha256::of(b"other")), "bytes").await;
-    assert_eq!((wrong.status, wrong.json()["error"]["code"].clone()), (StatusCode::BAD_REQUEST, json!("invalid_module")));
+    assert_eq!(
+        (wrong.status, wrong.json()["error"]["code"].clone()),
+        (StatusCode::BAD_REQUEST, json!("invalid_module"))
+    );
 
     let status = harness.worker_status("app").await;
     assert_eq!(status["state"], "live");
@@ -275,7 +281,10 @@ async fn deploys_by_content_hash() {
 #[tokio::test(flavor = "multi_thread")]
 async fn refuses_versions_that_cannot_load_or_answer() {
     let harness = Harness::start(&["app"]).await;
-    assert_eq!(harness.deploy("app", &artifact("demo", "midgard.bytes.v1", &beams().demo_v1), json!({})).await.status, StatusCode::CREATED);
+    assert_eq!(
+        harness.deploy("app", &artifact("demo", "midgard.bytes.v1", &beams().demo_v1), json!({})).await.status,
+        StatusCode::CREATED
+    );
 
     let garbage = harness.deploy("app", &artifact("garbage", "midgard.bytes.v1", b"not a BEAM file"), json!({})).await;
     assert_eq!(garbage.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", garbage.text());
@@ -343,7 +352,8 @@ async fn queues_past_the_isolate_call_slots() {
     let deadline = Instant::now() + Duration::from_secs(10);
     let in_flight = loop {
         let status = harness.worker_status("app").await;
-        let (in_flight, overloaded) = (status["inFlight"].as_u64().unwrap(), status["stats"]["overloaded"].as_u64().unwrap());
+        let (in_flight, overloaded) =
+            (status["inFlight"].as_u64().unwrap(), status["stats"]["overloaded"].as_u64().unwrap());
         if in_flight + overloaded == 64 {
             break in_flight;
         }
@@ -414,7 +424,8 @@ async fn virtual_time_moves_only_when_told() {
     assert_eq!(harness.deploy("clocked", &app, clock).await.status, StatusCode::CREATED);
     let now = || harness.control(Method::POST, "/v1/workers/clocked/call/demo/now", "");
     assert_eq!(now().await.text(), "946684800000");
-    let advanced = harness.control(Method::POST, "/v1/workers/clocked/time", json!({"advanceMs": 1500}).to_string()).await;
+    let advanced =
+        harness.control(Method::POST, "/v1/workers/clocked/time", json!({"advanceMs": 1500}).to_string()).await;
     assert_eq!(advanced.status, StatusCode::OK, "{}", advanced.text());
     assert_eq!(now().await.text(), "946684801500");
 
@@ -483,7 +494,9 @@ async fn serves_control_on_a_unix_socket() {
     let response = sender.send_request(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
 
-    let second = Runtime::start(ServeOptions { control: Some(ControlAddress::Unix(path.clone())), ..ServeOptions::default() }).await;
+    let second =
+        Runtime::start(ServeOptions { control: Some(ControlAddress::Unix(path.clone())), ..ServeOptions::default() })
+            .await;
     assert!(second.err().unwrap().to_string().contains("another process"));
     runtime.shutdown().await;
     assert!(!path.exists(), "shutdown removes the socket file");

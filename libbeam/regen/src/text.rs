@@ -80,10 +80,7 @@ mod tests {
     #[test]
     fn whole_functions_end_at_the_first_closing_brace_line() {
         let text = "static int f(void) {\n  if (x) {\n  }\n}\nstatic int g(void) {\n}\n";
-        assert_eq!(
-            whole_function(text, "static int f(").unwrap(),
-            "static int f(void) {\n  if (x) {\n  }\n}"
-        );
+        assert_eq!(whole_function(text, "static int f(").unwrap(), "static int f(void) {\n  if (x) {\n  }\n}");
         assert!(whole_function(text, "static int h(").is_err());
         assert!(whole_function(&format!("{text}{text}"), "static int f(").is_err());
     }

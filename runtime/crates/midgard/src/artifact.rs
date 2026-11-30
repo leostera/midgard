@@ -77,8 +77,8 @@ pub fn read(path: &Path) -> Result<Artifact, ArtifactError> {
     real_directory(path)?;
     exact_entries(path, &["manifest.json".to_owned(), "modules".to_owned()].into())?;
     let manifest_bytes = bounded_file(&path.join("manifest.json"), MAX_MANIFEST_BYTES)?;
-    let manifest = Manifest::parse(&manifest_bytes)
-        .map_err(|source| ArtifactError::Manifest { path: path.to_owned(), source })?;
+    let manifest =
+        Manifest::parse(&manifest_bytes).map_err(|source| ArtifactError::Manifest { path: path.to_owned(), source })?;
 
     let directory = path.join("modules");
     real_directory(&directory)?;

@@ -106,8 +106,7 @@ references! {
 /// source's equal-unit quirk libbeam keeps.
 #[test]
 fn time_unit_edge_reference() {
-    let run =
-        reference("time_unit_reference", R, &["time_unit_slice", "time_unit_reference", "pinned_time_reference"]);
+    let run = reference("time_unit_reference", R, &["time_unit_slice", "time_unit_reference", "pinned_time_reference"]);
     assert!(run.stdout.contains("pinned_equal_unit_quirk=true"), "{}", run.output());
 }
 
@@ -424,7 +423,6 @@ fn metadata_function_boundaries_match_otp() {
     }
 }
 
-
 /// audit_preloaded_dependencies.escript fails on a parse error instead of
 /// reporting what it parsed.
 #[test]
@@ -450,11 +448,8 @@ fn bif_lowering_records_body_dynamic_guard_predicate_and_send() {
         r#"{"entries":[{"function":"+","arity":1},{"function":"is_pid","arity":1},{"function":"halt","arity":0},{"function":"send","arity":2}]}"#,
     )
     .unwrap();
-    let run = escript(&[
-        source("libbeam/tools/audit_bif_lowering.escript"),
-        inventory,
-        directory.path().join("output"),
-    ]);
+    let run =
+        escript(&[source("libbeam/tools/audit_bif_lowering.escript"), inventory, directory.path().join("output")]);
     expect_success("audit_bif_lowering.escript", &run);
     let report: serde_json::Value = serde_json::from_str(&run.stdout).unwrap();
     let mut counts = std::collections::BTreeMap::new();

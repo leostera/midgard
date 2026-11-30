@@ -118,9 +118,8 @@ fn check(raw: *mut sys::libbeam_error) -> Result<(), Error> {
     // is NUL-terminated and valid until we delete it, which we do last.
     unsafe {
         let code = ErrorCode::from_raw(sys::libbeam_error_code_of(raw.as_ptr()));
-        let message = CStr::from_ptr(sys::libbeam_error_message(raw.as_ptr(), null_mut()))
-            .to_string_lossy()
-            .into_owned();
+        let message =
+            CStr::from_ptr(sys::libbeam_error_message(raw.as_ptr(), null_mut())).to_string_lossy().into_owned();
         sys::libbeam_error_delete(raw.as_ptr());
         Err(Error { code, message })
     }
@@ -275,10 +274,8 @@ impl Drop for Engine {
 }
 
 fn non_null<T>(raw: *mut T, function: &str) -> Result<NonNull<T>, Error> {
-    NonNull::new(raw).ok_or_else(|| Error {
-        code: ErrorCode::Internal,
-        message: format!("{function} succeeded without a handle"),
-    })
+    NonNull::new(raw)
+        .ok_or_else(|| Error { code: ErrorCode::Internal, message: format!("{function} succeeded without a handle") })
 }
 
 /// A virtual clock for an Isolate (tests): its system time starts at the

@@ -15,9 +15,9 @@ use libbeam_tests::{run, run_program, source};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::OnceLock;
 use std::sync::mpsc;
 
@@ -57,8 +57,13 @@ fn built() -> &'static Built {
              {:ok, _, _} = Kernel.ParallelCompiler.compile_to_path(sources, output, return_diagnostics: true)\n",
         )
         .unwrap();
-        let sdk = ["sdk_boundary_worker.ex", "hello_worker/midgard/worker.ex", "hello_worker/midgard/protocol.ex", "hello_worker/midgard/request.ex"]
-            .map(|file| source(&format!("libbeam/tests/fixtures/{file}")));
+        let sdk = [
+            "sdk_boundary_worker.ex",
+            "hello_worker/midgard/worker.ex",
+            "hello_worker/midgard/protocol.ex",
+            "hello_worker/midgard/request.ex",
+        ]
+        .map(|file| source(&format!("libbeam/tests/fixtures/{file}")));
         std::thread::scope(|scope| {
             scope.spawn(|| elixir(&[&script, &sources, &built.bundle]));
             scope.spawn(|| elixir(&[&script, &sources, &built.repeat]));
@@ -355,7 +360,11 @@ impl Worker {
 
     fn settle_entry(&mut self, entry: &str, input: &[u8]) -> Result<Vec<u8>, libbeam::Error> {
         let isolate = self.isolate.as_mut().unwrap();
-        let call = if self.started { isolate.call(entry, "__midgard_call__", input) } else { isolate.start(entry, "__midgard_call__", input) };
+        let call = if self.started {
+            isolate.call(entry, "__midgard_call__", input)
+        } else {
+            isolate.start(entry, "__midgard_call__", input)
+        };
         self.started = true;
         let mut call = call?;
         match call.wait(DEADLINE) {
@@ -462,8 +471,14 @@ fn regex_input_boundaries() {
 #[test]
 fn real_jason_json() {
     shared(|worker| {
-        assert_eq!(worker.invoke(&post("/json", br#"{"name":"Leo"}"#)), response(200, br#"{"greeting":"Hello, Leo!\n"}"#));
-        assert_eq!(worker.invoke(&post("/json", br#"{"name":"a\"b"}"#)), response(200, br#"{"greeting":"Hello, a\"b!\n"}"#));
+        assert_eq!(
+            worker.invoke(&post("/json", br#"{"name":"Leo"}"#)),
+            response(200, br#"{"greeting":"Hello, Leo!\n"}"#)
+        );
+        assert_eq!(
+            worker.invoke(&post("/json", br#"{"name":"a\"b"}"#)),
+            response(200, br#"{"greeting":"Hello, a\"b!\n"}"#)
+        );
     });
 }
 

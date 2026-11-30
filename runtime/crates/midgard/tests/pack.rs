@@ -53,7 +53,11 @@ async fn packs_applications_and_what_they_reach() {
         assert!(beam.chunk(b"Code").is_some());
     }
 
-    let worker = WorkerConfig { name: "demo".parse().unwrap(), artifact: packed.path.clone(), settings: WorkerSettings::default() };
+    let worker = WorkerConfig {
+        name: "demo".parse().unwrap(),
+        artifact: packed.path.clone(),
+        settings: WorkerSettings::default(),
+    };
     let checked = serve::check_workers(&[worker], 2).await.unwrap().pop().unwrap();
     let report = checked.outcome.expect("libbeam loads the packed artifact and its probe answers");
     assert!(report.probe_ms.is_some());

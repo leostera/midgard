@@ -169,7 +169,13 @@ mod tests {
     fn decodes_exact_response_frames() {
         assert_eq!(decode_response(&[2, 0, 200, 0, 2, b'o', b'k']).unwrap(), (200, &b"ok"[..]));
         assert_eq!(decode_response(&[2, 1, 144, 0, 0]).unwrap(), (400, &b""[..]));
-        for bad in [&[][..], &[2, 0, 200, 0, 3, b'o', b'k'], &[2, 0, 200, 0, 1, b'o', b'k'], &[2, 2, 88, 0, 0], &[1, 0, 200, 0, 0]] {
+        for bad in [
+            &[][..],
+            &[2, 0, 200, 0, 3, b'o', b'k'],
+            &[2, 0, 200, 0, 1, b'o', b'k'],
+            &[2, 2, 88, 0, 0],
+            &[1, 0, 200, 0, 0],
+        ] {
             assert_eq!(decode_response(bad).unwrap_err(), FrameError::Response, "{bad:?}");
         }
     }

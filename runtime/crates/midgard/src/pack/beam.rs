@@ -5,8 +5,9 @@ use super::etf::{self, Term};
 
 /// The chunks a shipped module keeps, as `Packer.Shake` keeps them (RFD0003).
 /// Debug info, docs and Elixir's type-check data are dropped.
-pub const KEPT_CHUNKS: [&[u8; 4]; 13] =
-    [b"AtU8", b"Code", b"StrT", b"ImpT", b"ExpT", b"FunT", b"LitT", b"LocT", b"Attr", b"CInf", b"Line", b"Type", b"Meta"];
+pub const KEPT_CHUNKS: [&[u8; 4]; 13] = [
+    b"AtU8", b"Code", b"StrT", b"ImpT", b"ExpT", b"FunT", b"LitT", b"LocT", b"Attr", b"CInf", b"Line", b"Type", b"Meta",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
@@ -52,7 +53,8 @@ impl Beam {
             return Err(invalid("not a BEAM file"));
         }
         let form = u32::from_be_bytes(bytes[4..8].try_into().unwrap()) as usize;
-        let end = form.checked_add(8).filter(|&end| end <= bytes.len()).ok_or_else(|| invalid("truncated BEAM file"))?;
+        let end =
+            form.checked_add(8).filter(|&end| end <= bytes.len()).ok_or_else(|| invalid("truncated BEAM file"))?;
         let mut chunks = Vec::new();
         let mut offset = 12;
         while offset < end {
@@ -294,7 +296,8 @@ mod tests {
     #[test]
     fn reads_both_atom_table_forms() {
         // Erlang/OTP 28: count -2, lengths in the compact encoding (3 -> 0x30).
-        let long = container(&[chunk(b"AtU8", &[0xFF, 0xFF, 0xFF, 0xFE, 0x30, b'f', b'o', b'o', 0x30, b'b', b'a', b'r'])]);
+        let long =
+            container(&[chunk(b"AtU8", &[0xFF, 0xFF, 0xFF, 0xFE, 0x30, b'f', b'o', b'o', 0x30, b'b', b'a', b'r'])]);
         assert_eq!(Beam::parse(long).unwrap().atoms().unwrap(), ["foo", "bar"]);
         let short = container(&[chunk(b"AtU8", &[0, 0, 0, 2, 3, b'f', b'o', b'o', 3, b'b', b'a', b'r'])]);
         assert_eq!(Beam::parse(short).unwrap().atoms().unwrap(), ["foo", "bar"]);

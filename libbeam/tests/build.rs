@@ -33,6 +33,8 @@ struct Program {
     posix: bool,
 }
 
+// One program a row: rustfmt would spread each over eight lines.
+#[rustfmt::skip]
 const PROGRAMS: &[Program] = &[
     Program { name: "api_batch_admission_test", sources: &["tests/api_batch_admission_test.cpp"], link: Link::Api, defines: &[], posix: false },
     Program { name: "api_binary_build_test", sources: &["tests/api_binary_build_test.cpp"], link: Link::Api, defines: &[], posix: false },
@@ -206,18 +208,20 @@ fn main() {
     let workers = std::thread::available_parallelism().map_or(4, |n| n.get());
     std::thread::scope(|scope| {
         for _ in 0..workers {
-            scope.spawn(|| loop {
-                let Some(program) = next.lock().unwrap().next() else { break };
-                let built = std::panic::catch_unwind(|| {
-                    build(program, &root, &out, &programs, &flags, &core, &api, zlib.as_deref(), windows)
-                });
-                if let Err(error) = built {
-                    let message = error
-                        .downcast_ref::<String>()
-                        .cloned()
-                        .or_else(|| error.downcast_ref::<&str>().map(|s| s.to_string()))
-                        .unwrap_or_default();
-                    failures.lock().unwrap().push(format!("{}: {message}", program.name));
+            scope.spawn(|| {
+                loop {
+                    let Some(program) = next.lock().unwrap().next() else { break };
+                    let built = std::panic::catch_unwind(|| {
+                        build(program, &root, &out, &programs, &flags, &core, &api, zlib.as_deref(), windows)
+                    });
+                    if let Err(error) = built {
+                        let message = error
+                            .downcast_ref::<String>()
+                            .cloned()
+                            .or_else(|| error.downcast_ref::<&str>().map(|s| s.to_string()))
+                            .unwrap_or_default();
+                        failures.lock().unwrap().push(format!("{}: {message}", program.name));
+                    }
                 }
             });
         }

@@ -373,7 +373,9 @@ async fn run_pack(args: PackArgs) -> ExitCode {
     let name = manifest.application.parse::<WorkerName>().unwrap_or_else(|_| "pack".parse().unwrap());
     let worker = WorkerConfig { name, artifact: packed.path.clone(), settings: WorkerSettings::default() };
     let outcome = match serve::check_workers(std::slice::from_ref(&worker), args.threads).await {
-        Ok(mut results) => results.pop().map(|checked| checked.outcome).unwrap_or_else(|| Err("nothing was checked".into())),
+        Ok(mut results) => {
+            results.pop().map(|checked| checked.outcome).unwrap_or_else(|| Err("nothing was checked".into()))
+        }
         Err(failure) => Err(failure.to_string()),
     };
     let entry = &manifest.entrypoint;
@@ -464,12 +466,9 @@ fn print_dev_event(event: DevEvent) {
         DevEvent::Deployed { version, previous: None, load_ms } => {
             println!("deployed {} (loaded in {:.1} s)", version.0.short(), load_ms / 1000.0)
         }
-        DevEvent::Deployed { version, previous: Some(previous), load_ms } => println!(
-            "redeployed {} -> {} (loaded in {:.1} s)",
-            previous.0.short(),
-            version.0.short(),
-            load_ms / 1000.0
-        ),
+        DevEvent::Deployed { version, previous: Some(previous), load_ms } => {
+            println!("redeployed {} -> {} (loaded in {:.1} s)", previous.0.short(), version.0.short(), load_ms / 1000.0)
+        }
         DevEvent::Unchanged { version } => println!("nothing changed; still serving {}", version.0.short()),
         DevEvent::Failed { stage, message, serving } => match serving {
             Some(version) => println!("{stage} failed: {message}\nstill serving {}", version.0.short()),

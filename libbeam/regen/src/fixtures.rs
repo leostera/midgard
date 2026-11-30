@@ -144,8 +144,14 @@ compile({Source, OutDir, Options}) ->
 pub fn compile(jobs: &[Compile], scratch: &Path) -> Result<()> {
     let mut terms = String::new();
     for job in jobs {
-        writeln!(terms, "{{{}, {}, {}}}.", erlang_string(&job.source), erlang_string(&job.outdir), options(&job.flags)?)
-            .expect("writing to a string");
+        writeln!(
+            terms,
+            "{{{}, {}, {}}}.",
+            erlang_string(&job.source),
+            erlang_string(&job.outdir),
+            options(&job.flags)?
+        )
+        .expect("writing to a string");
     }
     let driver = scratch.join("compile.escript");
     let list = scratch.join("compile.terms");
@@ -180,8 +186,10 @@ mod tests {
 
     #[test]
     fn erlc_flags_become_compile_options() {
-        assert_eq!(options(&["-DOP=ceil".into(), "+no_line_info".into(), "-DTEST".into()]).unwrap(),
-                   "[{d,'OP',ceil},no_line_info,{d,'TEST'}]");
+        assert_eq!(
+            options(&["-DOP=ceil".into(), "+no_line_info".into(), "-DTEST".into()]).unwrap(),
+            "[{d,'OP',ceil},no_line_info,{d,'TEST'}]"
+        );
         assert!(options(&["-o".into()]).is_err());
     }
 
@@ -189,11 +197,8 @@ mod tests {
     fn the_manifest_names_existing_sources() {
         let jobs = jobs(&crate::repository()).unwrap();
         assert!(jobs.erlc.len() > 300);
-        let outputs: BTreeSet<PathBuf> = jobs
-            .erlc
-            .iter()
-            .map(|job| job.outdir.join(job.source.file_stem().unwrap()))
-            .collect();
+        let outputs: BTreeSet<PathBuf> =
+            jobs.erlc.iter().map(|job| job.outdir.join(job.source.file_stem().unwrap())).collect();
         assert_eq!(outputs.len(), jobs.erlc.len(), "two fixtures compile to the same file");
     }
 }

@@ -101,7 +101,8 @@ mod tests {
         let gleam = "{application, gleam_worker, [\n    {vsn, \"0.1.0\"},\n    {applications, [midgard_gleam]},\n    {description, \"\"},\n    {modules, [gleam_worker]},\n    {registered, []}\n]}.\n";
         assert_eq!(AppFile::parse(gleam).unwrap().modules, ["gleam_worker"]);
 
-        let rebar_src = "{application, demo, [{vsn, git}, {applications, [kernel, stdlib, jsx]}, {optional_applications, [jsx]}]}.";
+        let rebar_src =
+            "{application, demo, [{vsn, git}, {applications, [kernel, stdlib, jsx]}, {optional_applications, [jsx]}]}.";
         let app = AppFile::parse(rebar_src).unwrap();
         assert_eq!(app.vsn, "");
         assert_eq!(

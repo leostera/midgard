@@ -163,7 +163,10 @@ unsafe extern "C" {
         input_size: usize,
         out: *mut *mut libbeam_call,
     ) -> *mut libbeam_error;
-    pub fn libbeam_isolate_stop(isolate: *mut libbeam_isolate, out: *mut *mut libbeam_reclamation) -> *mut libbeam_error;
+    pub fn libbeam_isolate_stop(
+        isolate: *mut libbeam_isolate,
+        out: *mut *mut libbeam_reclamation,
+    ) -> *mut libbeam_error;
 
     pub fn libbeam_call_wait(call: *mut libbeam_call, timeout_ns: u64) -> *mut libbeam_error;
     pub fn libbeam_call_result(call: *const libbeam_call, data: *mut *const u8, size: *mut usize);

@@ -175,7 +175,8 @@ pub struct Config {
 /// A `YYYY-MM-DD` date no later than this binary's.
 pub fn check_compatibility_date(date: &str) -> Result<(), String> {
     let digits = |range: std::ops::Range<usize>| date.get(range).is_some_and(|s| s.bytes().all(|b| b.is_ascii_digit()));
-    let shaped = date.len() == 10 && digits(0..4) && &date[4..5] == "-" && digits(5..7) && &date[7..8] == "-" && digits(8..10);
+    let shaped =
+        date.len() == 10 && digits(0..4) && &date[4..5] == "-" && digits(5..7) && &date[7..8] == "-" && digits(8..10);
     if !shaped {
         return Err(format!("compatibilityDate {date:?} must be YYYY-MM-DD"));
     }

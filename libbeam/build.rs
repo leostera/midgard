@@ -48,8 +48,12 @@ fn main() {
     // First, so the runtime precedes libstdc++ and libc: on Linux its
     // interceptors, pthread_create's among them, only work from there.
     // Unless rustc instruments the Rust too (-Zsanitizer) and links its own.
-    let rust_sanitized = |sanitizer: &str| env::var("CARGO_CFG_SANITIZE").is_ok_and(|cfg| cfg.split(',').any(|s| s == sanitizer));
-    if sanitizer().as_deref() == Some("thread") && !rust_sanitized("thread") && env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+    let rust_sanitized =
+        |sanitizer: &str| env::var("CARGO_CFG_SANITIZE").is_ok_and(|cfg| cfg.split(',').any(|s| s == sanitizer));
+    if sanitizer().as_deref() == Some("thread")
+        && !rust_sanitized("thread")
+        && env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
+    {
         println!(
             "cargo:warning=TSan on Linux misreads Rust's own synchronization unless rustc instruments it too: \
              RUSTFLAGS=-Zsanitizer=thread cargo +nightly test -Zbuild-std --target x86_64-unknown-linux-gnu --tests"
@@ -77,7 +81,12 @@ fn main() {
     if api.get_compiler().is_like_msvc() {
         api.flag("/Zc:__cplusplus").flag("/EHsc");
     }
-    api.includes([root.join("include"), root.join("core"), root.join("generated/atoms"), root.join("generated/opcodes")]);
+    api.includes([
+        root.join("include"),
+        root.join("core"),
+        root.join("generated/atoms"),
+        root.join("generated/opcodes"),
+    ]);
     api.files(sources(&root.join("src"), "cpp"));
     api.compile("libbeam");
 

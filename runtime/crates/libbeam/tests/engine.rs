@@ -36,7 +36,8 @@ impl Wakeups {
     }
     fn sleep_past(&self, seen: u64) {
         let count = self.count.lock().unwrap();
-        let (_count, timeout) = self.woken.wait_timeout_while(count, Duration::from_secs(10), |count| *count == seen).unwrap();
+        let (_count, timeout) =
+            self.woken.wait_timeout_while(count, Duration::from_secs(10), |count| *count == seen).unwrap();
         assert!(!timeout.timed_out(), "no settled notification within 10 s");
     }
 }

@@ -211,8 +211,12 @@ fn virtual_isolate(engine: &libbeam::Engine, auto_advance: bool) -> libbeam::Iso
 }
 
 fn clock_call(isolate: &mut libbeam::Isolate, function: &str, start: bool) -> Vec<u8> {
-    let mut call = if start { isolate.start("virtual_clock", function, &NIL) } else { isolate.call("virtual_clock", function, &NIL) }
-        .unwrap();
+    let mut call = if start {
+        isolate.start("virtual_clock", function, &NIL)
+    } else {
+        isolate.call("virtual_clock", function, &NIL)
+    }
+    .unwrap();
     ok(&mut call)
 }
 
@@ -257,4 +261,3 @@ fn virtual_time_advance_requires_opt_in_and_range() {
     }
     shutdown(engine);
 }
-

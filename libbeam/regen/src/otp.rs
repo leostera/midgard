@@ -59,10 +59,7 @@ pub fn sources(pin: &Source, cache: &Path) -> Result<PathBuf> {
     if !archive.is_file() || sha256_hex(&crate::read(&archive)?) != pin.sha256 {
         eprintln!("regen: fetching {}", pin.url);
         let partial = archive.with_extension("partial");
-        tools::run(
-            Command::new("curl").args(["-fsSL", "--retry", "3", "-o"]).arg(&partial).arg(&pin.url),
-            "curl",
-        )?;
+        tools::run(Command::new("curl").args(["-fsSL", "--retry", "3", "-o"]).arg(&partial).arg(&pin.url), "curl")?;
         let digest = sha256_hex(&crate::read(&partial)?);
         if digest != pin.sha256 {
             bail!("{} has SHA-256 {digest}, not the pinned {}", pin.url, pin.sha256);

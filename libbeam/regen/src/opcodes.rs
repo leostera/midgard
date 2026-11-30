@@ -9,15 +9,26 @@ pub const MAKEOPS_FLAGS: [&str; 5] = ["-wordsize", "64", "-jit", "no", "-DUSE_VM
 
 /// The opcode tables beam_makeops reads, from libbeam/core/otp/opcodes/, in order.
 pub const MAKEOPS_INPUTS: [&str; 16] = [
-    "genop.tab", "predicates.tab", "generators.tab", "emu/ops.tab", "emu/predicates.tab",
-    "emu/generators.tab", "emu/macros.tab", "emu/instrs.tab", "emu/arith_instrs.tab",
-    "emu/bif_instrs.tab", "emu/bs_instrs.tab", "emu/float_instrs.tab", "emu/map_instrs.tab",
-    "emu/msg_instrs.tab", "emu/select_instrs.tab", "emu/trace_instrs.tab",
+    "genop.tab",
+    "predicates.tab",
+    "generators.tab",
+    "emu/ops.tab",
+    "emu/predicates.tab",
+    "emu/generators.tab",
+    "emu/macros.tab",
+    "emu/instrs.tab",
+    "emu/arith_instrs.tab",
+    "emu/bif_instrs.tab",
+    "emu/bs_instrs.tab",
+    "emu/float_instrs.tab",
+    "emu/map_instrs.tab",
+    "emu/msg_instrs.tab",
+    "emu/select_instrs.tab",
+    "emu/trace_instrs.tab",
 ];
 
 /// What beam_makeops writes, in the order outputs.json records them.
-pub const MAKEOPS_OUTPUTS: [&str; 5] =
-    ["beam_opcodes.c", "beam_opcodes.h", "beam_hot.h", "beam_warm.h", "beam_cold.h"];
+pub const MAKEOPS_OUTPUTS: [&str; 5] = ["beam_opcodes.c", "beam_opcodes.h", "beam_hot.h", "beam_warm.h", "beam_cold.h"];
 
 /// The tables of beam_opcodes.c libbeam compiles, each from its first line
 /// through the next line that starts with `};`.

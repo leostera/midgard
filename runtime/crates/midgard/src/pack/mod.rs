@@ -81,10 +81,16 @@ pub fn pack(options: &PackOptions) -> Result<Packed, PackError> {
     let project = Project::detect(&options.project)?;
     let toolchain = Toolchain::discover(&options.toolchain)?;
     let prepared = prepare(&project, &toolchain, options)?;
-    let output = options.output.clone().unwrap_or_else(|| project.root.join(format!("{}.midgard", project.application)));
+    let output =
+        options.output.clone().unwrap_or_else(|| project.root.join(format!("{}.midgard", project.application)));
     publish(&output, &prepared.manifest, &prepared.closure)?;
     let written = artifact::read(&output)?;
-    Ok(Packed { path: output, kind: project.kind, manifest: written.manifest, original_bytes: prepared.original_bytes() })
+    Ok(Packed {
+        path: output,
+        kind: project.kind,
+        manifest: written.manifest,
+        original_bytes: prepared.original_bytes(),
+    })
 }
 
 /// A resolved pack, before anything is written: what `pack` writes and what
@@ -157,8 +163,7 @@ fn check_entrypoint(closure: &Closure, entry: &ModuleName, function: &str) -> Re
             module.owner, closure.application
         )));
     }
-    let beam = Beam::parse(module.bytes.clone())
-        .map_err(|error| PackError::Entrypoint(format!("{entry}: {error}")))?;
+    let beam = Beam::parse(module.bytes.clone()).map_err(|error| PackError::Entrypoint(format!("{entry}: {error}")))?;
     let atoms = beam.atoms().map_err(|error| PackError::Entrypoint(format!("{entry}: {error}")))?;
     let exports = beam.exports(&atoms).map_err(|error| PackError::Entrypoint(format!("{entry}: {error}")))?;
     if !exports.iter().any(|f| f.name == function && f.arity == 1) {
@@ -252,7 +257,8 @@ fn publish(output: &Path, manifest: &Value, closure: &Closure) -> Result<(), Pac
 /// A directory holding exactly `manifest.json` and `modules/`.
 fn is_artifact(path: &Path) -> bool {
     let Ok(entries) = fs::read_dir(path) else { return false };
-    let mut names: Vec<String> = entries.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    let mut names: Vec<String> =
+        entries.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     names.sort();
     names == ["manifest.json", "modules"]
 }

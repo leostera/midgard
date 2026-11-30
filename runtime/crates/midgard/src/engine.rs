@@ -312,11 +312,16 @@ impl EngineHandle {
 // --- The Engine thread -----------------------------------------------------
 
 enum Waiter {
-    Request { reply: Reply<Result<Vec<u8>, CallFailure>>, request_id: u64 },
+    Request {
+        reply: Reply<Result<Vec<u8>, CallFailure>>,
+        request_id: u64,
+    },
     Probe,
     /// Answered already (deadline or departed client); kept until it settles
     /// so the Isolate's call slots and draining stay accurate.
-    Abandoned { since: Instant },
+    Abandoned {
+        since: Instant,
+    },
 }
 
 struct InFlight {
@@ -607,7 +612,10 @@ impl Version {
             Waiter::Probe => Some(match outcome {
                 Ok(frame) => match protocol::decode_response(&frame) {
                     Ok(_) => Ok(()),
-                    Err(_) => Err("the entrypoint answered with something other than a midgard.bytes.v1 response frame".into()),
+                    Err(_) => {
+                        Err("the entrypoint answered with something other than a midgard.bytes.v1 response frame"
+                            .into())
+                    }
                 },
                 Err(error) => Err(error.to_string()),
             }),
@@ -904,10 +912,8 @@ impl EngineThread {
     }
 
     fn forget_if_empty(&mut self, name: &WorkerName) {
-        let empty = self
-            .workers
-            .get(name)
-            .is_some_and(|w| w.live.is_none() && w.deploying.is_none() && w.deploys.is_empty());
+        let empty =
+            self.workers.get(name).is_some_and(|w| w.live.is_none() && w.deploying.is_none() && w.deploys.is_empty());
         if empty {
             self.workers.remove(name);
         }

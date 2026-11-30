@@ -73,8 +73,8 @@ fn read_text(path: &Path) -> Result<(String, Vec<u8>)> {
 }
 
 fn c_files(directory: &Path, into: &mut Vec<PathBuf>) -> Result<()> {
-    let entries = std::fs::read_dir(directory)
-        .map_err(|e| crate::Error(format!("cannot list {}: {e}", directory.display())))?;
+    let entries =
+        std::fs::read_dir(directory).map_err(|e| crate::Error(format!("cannot list {}: {e}", directory.display())))?;
     for entry in entries {
         let path = entry.map_err(|e| crate::Error(format!("cannot list {}: {e}", directory.display())))?.path();
         if path.is_dir() {
@@ -166,8 +166,8 @@ pub fn audit(otp: &Path, repo: &Path, request: &Path) -> Result<Value> {
         if let Some(native) = table.get(mfa) {
             native_count += 1;
             let symbol = native["symbol"].as_str().expect("symbol").to_string();
-            let binding = Regex::new(&format!(r"(?:\{{BIF_|BEAM_DENIAL\(BIF_){}\s*,", regex::escape(&symbol)))
-                .expect("escaped");
+            let binding =
+                Regex::new(&format!(r"(?:\{{BIF_|BEAM_DENIAL\(BIF_){}\s*,", regex::escape(&symbol))).expect("escaped");
             row["native_declaration"] = native.clone();
             row["native_source_candidates"] = Value::Array(definitions.get(&symbol).cloned().unwrap_or_default());
             row["native_id_in_engine_catalog"] =
@@ -217,8 +217,21 @@ mod tests {
 
     #[test]
     fn invalid_or_duplicate_requests_fail() {
-        for input in ["", "# empty\n", "foo/-1", "foo/256", "foo", "'foo/1", "foo'/1", "''/1", "foo/1\n'foo'/1",
-                      "foo/1\nfoo/1", "foo /1", "foo/+1", "foo/9999999999999999999999"] {
+        for input in [
+            "",
+            "# empty\n",
+            "foo/-1",
+            "foo/256",
+            "foo",
+            "'foo/1",
+            "foo'/1",
+            "''/1",
+            "foo/1\n'foo'/1",
+            "foo/1\nfoo/1",
+            "foo /1",
+            "foo/+1",
+            "foo/9999999999999999999999",
+        ] {
             assert!(requested(input).is_err(), "{input:?}");
         }
     }
@@ -238,7 +251,10 @@ mod tests {
                 "otp/erts/preloaded/src/erlang.erl",
                 "apply(Fun, Args) -> erlang:apply(Fun, Args).\napply(Module, Name, Args) -> erlang:apply(Module, Name, Args).\n",
             );
-            tree.put("libbeam/core/engine.c", "{BIF_splus_1, {am_erlang, am_Plus, 1, implementation, BIF_KIND_GUARD}}\n");
+            tree.put(
+                "libbeam/core/engine.c",
+                "{BIF_splus_1, {am_erlang, am_Plus, 1, implementation, BIF_KIND_GUARD}}\n",
+            );
             tree
         }
         fn put(&self, name: &str, text: &str) {
