@@ -3,6 +3,18 @@
 The landing page's hero compares how long the same hello-world worker takes to
 go from the deploy command to a first response from the new version.
 
+For paired request-level comparisons between a Midgard isolate and an equivalent
+Fly.io Elixir app, see [`latency/README.md`](latency/README.md). That runner
+measures fresh-connection and keep-alive latency across hello, JSON, and echo
+payloads; cold runtime startup remains a separate lifecycle experiment.
+
+In one controlled cold-start trial (October 2026), Midgard served its first
+correct response in **453 ms versus Fly's 2,776 ms (about 6.1× faster)**. For
+warm/reused connections, Fly's p50 was 24–35% lower across the four request
+cases; fresh-connection p50s were mixed and close. Fly also had recurring
+~3.2–3.4 s p99 outliers. See [`latency/RESULTS.md`](latency/RESULTS.md) for the
+full measurements and caveats.
+
 - **Midgard:** `scripts/measure-deploy.sh elixir gleam erlang` deploys to the
   public demo. "Live" includes DNS for the new per-deploy hostname.
 - **Cloudflare Containers:** `bench/cloudflare-containers/measure.sh ARTIFACT_DIR 3`
