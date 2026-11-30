@@ -78,7 +78,7 @@ redeployed 71195ea02284 -> d065c0744be7 (loaded in 3.9 s)
 
 ### From Mix
 
-`mix midgard.build` becomes `mix compile` followed by `midgard pack` with the entry from `midgard.exs` (or today's `packer:` key). `mix midgard.dev` runs `midgard dev`. The tasks find the binary at `MIDGARD_BIN` or on `PATH`. The `packer` dependency disappears from projects.
+`mix midgard.build` becomes `mix compile` followed by `midgard pack` with the entry from `midgard.exs` (or today's `packer:` key). `mix midgard.dev` runs `midgard dev`. The tasks find the binary at `MIDGARD_BIN` or on `PATH`. The `packer` dependency disappears from projects. [RFD0010](RFD0010-one-binary-and-its-front-doors.md) replaces this: the tasks download the version the project pins and never look on the `PATH`.
 
 ## Reference-level explanation
 
