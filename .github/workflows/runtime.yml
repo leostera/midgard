@@ -89,3 +89,21 @@ jobs:
       - name: Lint
         if: success() || failure()
         run: cargo clippy --locked --all-targets -p libbeam -p midgard -- -D warnings
+
+  # The crates build from their packages alone, as crates.io users get them
+  # (RELEASING.md).
+  package:
+    name: package the crates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      - name: Package
+        run: cargo publish --workspace --dry-run --locked

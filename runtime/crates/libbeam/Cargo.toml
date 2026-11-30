@@ -6,6 +6,8 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+keywords = ["beam", "erlang", "elixir", "isolate", "embedding"]
+categories = ["api-bindings"]
 
 [dependencies]
 libbeam-sys.workspace = true

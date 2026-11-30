@@ -20,6 +20,11 @@ use std::time::Duration;
 
 use libbeam_sys as sys;
 
+// So `cargo test` compiles the README's example.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeExample;
+
 /// The C API version these bindings were written against; [`Engine::new`]
 /// refuses a library built from any other.
 pub const C_API_VERSION: u32 = sys::LIBBEAM_C_API_VERSION;
