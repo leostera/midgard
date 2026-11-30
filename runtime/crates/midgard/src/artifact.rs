@@ -110,17 +110,15 @@ mod tests {
         path
     }
 
-    fn scratch(test: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("midgard-artifact-{}-{test}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).unwrap();
-        root
+    /// A directory for one test, removed when it drops.
+    fn scratch(test: &str) -> tempfile::TempDir {
+        tempfile::Builder::new().prefix(&format!("midgard-artifact-{test}-")).tempdir().unwrap()
     }
 
     #[test]
     fn reads_modules_in_manifest_order() {
         let root = scratch("reads");
-        let path = write_artifact(&root, &[("demo", b"one"), ("demo_lib", b"two")]);
+        let path = write_artifact(root.path(), &[("demo", b"one"), ("demo_lib", b"two")]);
         let artifact = read(&path).unwrap();
         assert_eq!(artifact.modules.iter().map(|m| &m[..]).collect::<Vec<_>>(), [&b"one"[..], &b"two"[..]]);
     }
@@ -128,17 +126,17 @@ mod tests {
     #[test]
     fn rejects_tampering_and_strays() {
         let root = scratch("tamper");
-        let path = write_artifact(&root, &[("demo", b"one")]);
+        let path = write_artifact(root.path(), &[("demo", b"one")]);
         fs::write(path.join("modules/demo.beam"), b"ONE").unwrap();
         assert!(read(&path).unwrap_err().to_string().contains("SHA-256"));
 
         let root = scratch("stray");
-        let path = write_artifact(&root, &[("demo", b"one")]);
+        let path = write_artifact(root.path(), &[("demo", b"one")]);
         fs::write(path.join("modules/extra.beam"), b"x").unwrap();
         assert!(read(&path).unwrap_err().to_string().contains("undeclared"));
 
         let root = scratch("missing");
-        let path = write_artifact(&root, &[("demo", b"one")]);
+        let path = write_artifact(root.path(), &[("demo", b"one")]);
         fs::remove_file(path.join("modules/demo.beam")).unwrap();
         assert!(read(&path).unwrap_err().to_string().contains("missing"));
     }
@@ -147,10 +145,10 @@ mod tests {
     #[test]
     fn rejects_symlinked_modules() {
         let root = scratch("symlink");
-        let path = write_artifact(&root, &[("demo", b"one")]);
-        fs::write(root.join("elsewhere"), b"one").unwrap();
+        let path = write_artifact(root.path(), &[("demo", b"one")]);
+        fs::write(root.path().join("elsewhere"), b"one").unwrap();
         fs::remove_file(path.join("modules/demo.beam")).unwrap();
-        std::os::unix::fs::symlink(root.join("elsewhere"), path.join("modules/demo.beam")).unwrap();
+        std::os::unix::fs::symlink(root.path().join("elsewhere"), path.join("modules/demo.beam")).unwrap();
         assert!(read(&path).unwrap_err().to_string().contains("symlink"));
     }
 }
