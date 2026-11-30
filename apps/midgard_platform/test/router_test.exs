@@ -4,7 +4,7 @@ defmodule MidgardPlatformRouterTest do
 
   setup do
     root =
-      Path.join(System.tmp_dir!(), "midgard-router-test-#{System.unique_integer([:positive])}")
+      Path.join(Path.expand(System.tmp_dir!()), "midgard-router-test-#{System.unique_integer([:positive])}")
 
     File.mkdir_p!(root)
     old = Application.get_env(:midgard_platform, :workspace)
@@ -174,6 +174,8 @@ defmodule MidgardPlatformRouterTest do
     assert raw_details =~ "http://127.0.0.1:4000/run/z_erlang/"
   end
 
+  # Runs the worker in libbeam, through the native host.
+  @tag :native
   test "raw-byte workers serve a text GET preview and bounded exact binary POSTs", %{root: root} do
     source = Path.join(root, "raw_echo.erl")
     File.write!(source, "-module(raw_echo).\n-export([handle/1]).\nhandle(Bytes) -> Bytes.\n")
