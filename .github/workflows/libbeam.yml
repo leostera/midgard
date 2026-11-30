@@ -110,13 +110,18 @@ jobs:
       - name: Set up Rust
         shell: bash
         run: |
-          rustup toolchain install stable --profile minimal --component clippy --no-self-update
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt --no-self-update
           rustup default stable
 
       - name: Test
         run: cargo test --locked --no-fail-fast -p libbeam-sys -p libbeam-tests -p libbeam-regen -p libbeam-dist
 
-      # Also after failed tests, so one run reports both.
+      # Also after failed tests, so one run reports everything. rustfmt.toml
+      # says how; the formatting is the same on every OS.
+      - name: Check formatting
+        if: (success() || failure()) && runner.os == 'Linux'
+        run: cargo fmt --check -p libbeam-sys -p libbeam-tests -p libbeam-regen -p libbeam-dist
+
       - name: Lint
         if: success() || failure()
         run: cargo clippy --locked --all-targets -p libbeam-sys -p libbeam-tests -p libbeam-regen -p libbeam-dist -- -D warnings
