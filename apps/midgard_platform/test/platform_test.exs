@@ -123,7 +123,10 @@ defmodule MidgardPlatformTest do
     @tag native: true, timeout: 180_000
     test "Elixir source compiles in a restricted container and its exact closure runs in an Isolate" do
       directory =
-        Path.join(Path.expand(System.tmp_dir!()), "midgard-compiler-e2e-#{System.unique_integer([:positive])}")
+        Path.join(
+          Path.expand(System.tmp_dir!()),
+          "midgard-compiler-e2e-#{System.unique_integer([:positive])}"
+        )
 
       File.mkdir_p!(directory)
       on_exit(fn -> File.rm_rf!(directory) end)
@@ -213,7 +216,10 @@ defmodule MidgardPlatformTest do
 
   defp echo_shipment(body \\ "Bytes") do
     directory =
-      Path.join(Path.expand(System.tmp_dir!()), "midgard-platform-#{System.unique_integer([:positive])}")
+      Path.join(
+        Path.expand(System.tmp_dir!()),
+        "midgard-platform-#{System.unique_integer([:positive])}"
+      )
 
     module_dir = Path.join(directory, "modules")
     File.mkdir_p!(module_dir)

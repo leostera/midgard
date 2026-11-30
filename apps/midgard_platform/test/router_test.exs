@@ -4,7 +4,10 @@ defmodule MidgardPlatformRouterTest do
 
   setup do
     root =
-      Path.join(Path.expand(System.tmp_dir!()), "midgard-router-test-#{System.unique_integer([:positive])}")
+      Path.join(
+        Path.expand(System.tmp_dir!()),
+        "midgard-router-test-#{System.unique_integer([:positive])}"
+      )
 
     File.mkdir_p!(root)
     old = Application.get_env(:midgard_platform, :workspace)

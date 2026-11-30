@@ -217,7 +217,12 @@ defmodule LibbeamPortTest do
   end
 
   defp echo_module do
-    directory = Path.join(Path.expand(System.tmp_dir!()), "libbeam-port-#{System.unique_integer([:positive])}")
+    directory =
+      Path.join(
+        Path.expand(System.tmp_dir!()),
+        "libbeam-port-#{System.unique_integer([:positive])}"
+      )
+
     File.mkdir_p!(directory)
     source = Path.join(directory, "port_echo.erl")
 

@@ -70,7 +70,10 @@ defmodule Packer.GleamTest do
 
   test "rejects native sources and missing lock before compilation" do
     workspace =
-      Path.join(Path.expand(System.tmp_dir!()), "gleam-safety-#{System.unique_integer([:positive])}")
+      Path.join(
+        Path.expand(System.tmp_dir!()),
+        "gleam-safety-#{System.unique_integer([:positive])}"
+      )
 
     project = Path.join(workspace, "examples/gleam_worker")
     dependency = Path.join(project, "build/packages/midgard_gleam")

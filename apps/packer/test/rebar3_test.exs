@@ -62,7 +62,12 @@ defmodule Packer.Rebar3Test do
   end
 
   test "uses the active rebar3 source when stale lib and checkout builds coexist" do
-    root = Path.join(Path.expand(System.tmp_dir!()), "rebar3-stale-#{System.unique_integer([:positive])}")
+    root =
+      Path.join(
+        Path.expand(System.tmp_dir!()),
+        "rebar3-stale-#{System.unique_integer([:positive])}"
+      )
+
     output = Path.join(root, "out.midgard")
 
     try do

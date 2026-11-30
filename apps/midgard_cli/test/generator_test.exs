@@ -3,7 +3,10 @@ defmodule Midgard.CLI.GeneratorTest do
 
   test "creates a complete worker project without overwriting existing files" do
     destination =
-      Path.join(Path.expand(System.tmp_dir!()), "midgard-new-#{System.unique_integer([:positive])}")
+      Path.join(
+        Path.expand(System.tmp_dir!()),
+        "midgard-new-#{System.unique_integer([:positive])}"
+      )
 
     root = Midgard.CLI.Generator.default_root()
 
@@ -36,7 +39,10 @@ defmodule Midgard.CLI.GeneratorTest do
     revision = String.duplicate("a", 40)
 
     destination =
-      Path.join(Path.expand(System.tmp_dir!()), "midgard-git-new-#{System.unique_integer([:positive])}")
+      Path.join(
+        Path.expand(System.tmp_dir!()),
+        "midgard-git-new-#{System.unique_integer([:positive])}"
+      )
 
     try do
       assert {:ok, ^destination} =
@@ -57,7 +63,10 @@ defmodule Midgard.CLI.GeneratorTest do
 
   test "Hex archive generator emits versioned package dependencies" do
     destination =
-      Path.join(Path.expand(System.tmp_dir!()), "midgard-hex-new-#{System.unique_integer([:positive])}")
+      Path.join(
+        Path.expand(System.tmp_dir!()),
+        "midgard-hex-new-#{System.unique_integer([:positive])}"
+      )
 
     try do
       assert {:ok, ^destination} =
