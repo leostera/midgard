@@ -33,6 +33,23 @@ Unknown fields are errors. Each worker takes `limits` (`memoryMib`,
 `workUnits`, `requestTimeoutMs`, `maxQueued`) and a `clock` (`{"mode": "real"}`,
 or `{"mode": "virtual", "epochMs": 0, "autoAdvance": false}` for tests).
 
+## Install
+
+With Homebrew, on macOS or Linux:
+
+```sh
+brew tap leostera/midgard https://github.com/leostera/midgard
+brew install leostera/midgard/midgard
+```
+
+Binaries for macOS, Linux and Windows are on the
+[releases page](https://github.com/leostera/midgard/releases). Cargo builds it
+from source, with a C11 and C++17 compiler:
+
+```sh
+cargo install --locked --git https://github.com/leostera/midgard midgard
+```
+
 ## Commands
 
 - `midgard serve [CONFIG]` deploys the config's workers, opens its sockets and

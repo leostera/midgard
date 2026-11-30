@@ -1,6 +1,8 @@
 # Releasing
 
-All six packages share one version and are published together: `midgard`, `midgard_packer`, `midgard_cli`, `midgard_erlang`, `rebar3_midgard`, and `midgard_gleam`. Never publish a subset; the scaffold, SDKs, plugin, examples, and docs pin each other's versions.
+The Hex packages and the `midgard` binary release separately. For the binary and the Rust crates, see [the `midgard` binary and the Rust crates](#the-midgard-binary-and-the-rust-crates).
+
+All six Hex packages share one version and are published together: `midgard`, `midgard_packer`, `midgard_cli`, `midgard_erlang`, `rebar3_midgard`, and `midgard_gleam`. Never publish a subset; the scaffold, SDKs, plugin, examples, and docs pin each other's versions.
 
 `scripts/release.sh` runs the whole process. Each step refuses to run if an earlier one hasn't completed.
 
@@ -50,3 +52,32 @@ Runs `scripts/smoke-test-quickstarts.sh`. It follows the website quickstarts in 
 ### 6. `deploy-site`
 
 The website shows the new install commands, so this refuses to run until all six packages are live. It deploys the site and checks that the live bundle shows the new version.
+
+## The `midgard` binary and the Rust crates
+
+The binary, libbeam's C and C++ bundle, and the `libbeam-sys` and `libbeam` crates share the Cargo workspace's version, not the Hex packages'. To release them:
+
+```sh
+# 1. Set the version in Cargo.toml: [workspace.package] and the libbeam-sys
+#    and libbeam dependencies. Then update Cargo.lock, commit, and push.
+cargo check --workspace
+# 2. Tag that commit with the same version, and push the tag.
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+The tag starts [the release workflow](.github/workflows/release.yml). It:
+
+1. Refuses a tag that doesn't name the workspace's version.
+2. Builds `midgard` and libbeam's bundle for macOS (arm64 and x86_64, macOS 11 and later), Linux (x86_64 and arm64, glibc 2.35 and later) and Windows (x86_64), and checks that each binary runs.
+3. Builds each crate from its package, as crates.io users will.
+4. Publishes the GitHub release, with the archives and `SHA256SUMS`.
+5. Commits `Formula/midgard.rb`, pointing at the new archives, to `main`.
+6. Publishes the crates that aren't on crates.io yet.
+
+If a step fails, fix the cause and rerun the workflow: it replaces the release's archives and skips crates already published. A push that changes the workflow runs steps 1–3, so it can be tested.
+
+### crates.io
+
+The workflow signs in to crates.io with trusted publishing, so the repository holds no crates.io token. A crate's first version can't be published that way. Publish it by hand (`cargo publish -p libbeam-sys`, then `cargo publish -p libbeam`). Then, in each crate's settings on crates.io, add a trusted publisher: repository `leostera/midgard`, workflow `release.yml`, environment `release`.
+
+The `midgard` crate isn't published, because its name on crates.io belongs to another project. Until it's ours, `cargo install --locked --git https://github.com/leostera/midgard midgard` builds it.

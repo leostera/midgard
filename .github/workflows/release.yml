@@ -1,54 +1,99 @@
 name: release
 
-# Builds libbeam's C and C++ bundle and the midgard binary for each target
-# with Cargo (RFD0009). A v* tag attaches them to a draft GitHub release, published by
-# hand; a change to this workflow only builds, so it can be tested.
+# Builds the midgard binary and libbeam's C and C++ bundle for each target,
+# and packages the crates. A v* tag naming the workspace's version publishes
+# them: a GitHub release with the archives, the Homebrew formula in Formula/,
+# and the crates on crates.io (RELEASING.md). Any other push of this workflow
+# only builds, so it can be tested.
 
 on:
-  # Tags run whatever changed; branches only when this workflow does.
+  # Tags run whatever changed; branches only when the release does.
   push:
     branches: ["**"]
     tags: ["v*"]
     paths:
       - .github/workflows/release.yml
+      - scripts/release-formula.py
+      - scripts/test_release_formula.py
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
+  check:
+    name: name the release
+    runs-on: ubuntu-24.04
+    outputs:
+      name: ${{ steps.name.outputs.name }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Name the release
+        id: name
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "midgard") | .version')
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+              echo "::error::The tag is $GITHUB_REF_NAME, but the workspace's version is $version (Cargo.toml)."
+              exit 1
+            fi
+            echo "name=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=v$version-dev.${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Test the formula generator
+        run: python3 -m unittest discover -s scripts -p 'test_release_*.py'
+
+      # On a formula made from stand-in archives, before a release commits one.
+      - name: Check the formula with Homebrew
+        run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          archives=$(mktemp -d)
+          for target in aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
+            echo "$target" > "$archives/midgard-v1.2.3-$target.tar.gz"
+          done
+          brew tap-new --no-git midgard/check
+          python3 scripts/release-formula.py 1.2.3 "$archives" > "$(brew --repository midgard/check)/Formula/midgard.rb"
+          brew style midgard/check/midgard
+          brew trust midgard/check
+          brew audit --strict --formula midgard/check/midgard
+
   build:
     name: build (${{ matrix.target }})
+    needs: check
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.experimental }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { target: x86_64-linux, os: ubuntu-24.04, runtime: true, experimental: false }
-          - { target: aarch64-linux, os: ubuntu-24.04-arm, runtime: true, experimental: false }
-          - { target: aarch64-macos, os: macos-15, runtime: true, experimental: false }
-          # The runtime's Unix socket and signal handling aren't portable yet.
-          - { target: x86_64-windows, os: windows-2025, runtime: false, experimental: true }
+          - { target: aarch64-apple-darwin, os: macos-15 }
+          - { target: x86_64-apple-darwin, os: macos-15-intel }
+          # The oldest Ubuntu GitHub runs, so the binaries need no newer glibc.
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
+          - { target: x86_64-pc-windows-msvc, os: windows-2025 }
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - name: Check out
         uses: actions/checkout@v7
-
-      - name: Name the version
-        id: version
-        shell: bash
-        run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=0.0.0-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
-          fi
 
       # libbeam builds with clang-cl on Windows, and the runner's Visual
       # Studio standard library requires clang-cl 22.
       - name: Set up LLVM (Windows)
         if: runner.os == 'Windows'
+        shell: pwsh
         run: |
           choco upgrade llvm -y --no-progress
           & 'C:\Program Files\LLVM\bin\clang-cl.exe' --version
@@ -65,32 +110,58 @@ jobs:
       - name: Build libbeam's bundle
         run: cargo run --release --locked -p libbeam-dist -- out/libbeam-dist
 
+      # On Windows, with the C runtime linked in: a fresh install lacks the
+      # Visual C++ Redistributable.
       - name: Build midgard
-        if: matrix.runtime
-        run: cargo build --release --locked --bin midgard
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release --locked -p midgard --bin midgard
+
+      - name: Check that midgard needs no Visual C++ Redistributable (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("target/release/midgard.exe"))
+          foreach ($runtime in "VCRUNTIME140.dll", "MSVCP140.dll") {
+            if ($text.IndexOf($runtime, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+              throw "midgard.exe imports $runtime"
+            }
+          }
+
+      - name: Check that midgard runs and names its version
+        shell: bash
+        env:
+          NAME: ${{ needs.check.outputs.name }}
+        run: |
+          version=$(target/release/midgard --version)
+          echo "$version"
+          [[ "v${version#midgard }" == "${NAME%%-dev.*}" ]] || { echo "::error::midgard --version says $version"; exit 1; }
 
       - name: Package
         shell: bash
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          NAME: ${{ needs.check.outputs.name }}
           TARGET: ${{ matrix.target }}
         run: |
-          mkdir -p out
-          libbeam="libbeam-$VERSION-$TARGET"
+          libbeam="libbeam-$NAME-$TARGET"
           mv out/libbeam-dist "out/$libbeam"
           cp libbeam/LICENSE "out/$libbeam/LICENSE"
-          (cd out && tar -czf "$libbeam.tar.gz" "$libbeam" && rm -rf "$libbeam")
-          if [[ "${{ matrix.runtime }}" == true ]]; then
-            midgard="midgard-$VERSION-$TARGET"
-            mkdir -p "out/$midgard"
-            cp target/release/midgard LICENSE "out/$midgard/"
-            (cd out && tar -czf "$midgard.tar.gz" "$midgard" && rm -rf "$midgard")
+          tar -czf "out/$libbeam.tar.gz" -C out "$libbeam"
+          rm -rf "out/$libbeam"
+
+          # The binary at the archive's root, as Homebrew installs it.
+          mkdir package
+          cp LICENSE README.md package/
+          cp libbeam/LICENSE package/LICENSE-libbeam
+          midgard="midgard-$NAME-$TARGET"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cp target/release/midgard.exe package/
+            (cd package && 7z a -tzip "../out/$midgard.zip" . > /dev/null)
+          else
+            cp target/release/midgard package/
+            tar -czf "out/$midgard.tar.gz" -C package .
           fi
-          cd out
-          for archive in *.tar.gz; do
-            if command -v sha256sum >/dev/null; then sha256sum "$archive"; else shasum -a 256 "$archive"; fi > "$archive.sha256"
-          done
-          ls -la
+          ls -l out
 
       - name: Keep the archives
         uses: actions/upload-artifact@v7
@@ -99,21 +170,125 @@ jobs:
           path: out/*
           retention-days: 7
 
-  publish:
-    name: draft the release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+  crates:
+    name: package the crates
+    needs: check
     runs-on: ubuntu-24.04
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      # Builds each crate from its package, as crates.io users will.
+      - name: Package
+        run: cargo publish --workspace --dry-run --locked
+
+  release:
+    name: publish the release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [check, build, crates]
+    runs-on: ubuntu-24.04
+    environment: release
     permissions:
       contents: write
     steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
       - name: Collect the archives
         uses: actions/download-artifact@v8
         with:
-          path: out
+          path: dist
           merge-multiple: true
 
-      - name: Draft the release
+      - name: Write the checksums and the formula
+        run: |
+          (cd dist && sha256sum -- *) > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" dist/
+          python3 scripts/release-formula.py "${GITHUB_REF_NAME#v}" dist > "$RUNNER_TEMP/midgard.rb"
+
+      # A rerun replaces the archives of a release that already exists.
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+          fi
+
+      - name: Point the formula at the release
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git switch --detach origin/main
+          mkdir -p Formula
+          cp "$RUNNER_TEMP/midgard.rb" Formula/midgard.rb
+          git add Formula/midgard.rb
+          if git diff --cached --quiet; then
+            echo "Formula/midgard.rb already points at $GITHUB_REF_NAME"
+          else
+            git commit -m "chore: point the Homebrew formula at $GITHUB_REF_NAME"
+            git push origin HEAD:main
+          fi
+
+  crates-io:
+    name: publish the crates
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: release
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      # In dependency order. midgard joins once its name on crates.io is ours.
+      CRATES: libbeam-sys libbeam
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      # A rerun, or a release whose crates were published by hand, skips the
+      # crates already on crates.io.
+      - name: Find the crates to publish
+        id: missing
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          missing=()
+          for crate in $CRATES; do
+            if curl -fsS -o /dev/null -A "midgard release (https://github.com/leostera/midgard)" \
+                "https://crates.io/api/v1/crates/$crate/$version"; then
+              echo "$crate $version is already on crates.io"
+            else
+              missing+=("$crate")
+            fi
+          done
+          echo "crates=${missing[*]}" >> "$GITHUB_OUTPUT"
+
+      # Trusted publishing: crates.io trades this job's OIDC token for a
+      # short-lived publish token, so no secret exists (RELEASING.md).
+      - name: Sign in to crates.io
+        id: auth
+        if: steps.missing.outputs.crates != ''
+        uses: rust-lang/crates-io-auth-action@v1
+
+      - name: Publish
+        if: steps.missing.outputs.crates != ''
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          MISSING: ${{ steps.missing.outputs.crates }}
+        run: |
+          for crate in $MISSING; do
+            cargo publish --locked -p "$crate"
+          done
