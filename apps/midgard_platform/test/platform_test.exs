@@ -40,6 +40,7 @@ defmodule MidgardPlatformTest do
     assert {:error, "unsupported compiler metadata"} = Shipment.read(directory)
   end
 
+  @tag :symlinks
   test "a symlinked BEAM file is not accepted as local shipment input" do
     {directory, beam_path} = echo_shipment()
     on_exit(fn -> File.rm_rf!(directory) end)
@@ -122,7 +123,7 @@ defmodule MidgardPlatformTest do
     @tag native: true, timeout: 180_000
     test "Elixir source compiles in a restricted container and its exact closure runs in an Isolate" do
       directory =
-        Path.join(System.tmp_dir!(), "midgard-compiler-e2e-#{System.unique_integer([:positive])}")
+        Path.join(Path.expand(System.tmp_dir!()), "midgard-compiler-e2e-#{System.unique_integer([:positive])}")
 
       File.mkdir_p!(directory)
       on_exit(fn -> File.rm_rf!(directory) end)
@@ -156,7 +157,7 @@ defmodule MidgardPlatformTest do
     test "browser source can run a compile-time effect only inside the container" do
       root =
         Path.join(
-          System.tmp_dir!(),
+          Path.expand(System.tmp_dir!()),
           "midgard-compile-sandbox-#{System.unique_integer([:positive])}"
         )
 
@@ -187,7 +188,7 @@ defmodule MidgardPlatformTest do
     test "compiler output is bounded and a noisy build never publishes an artifact" do
       root =
         Path.join(
-          System.tmp_dir!(),
+          Path.expand(System.tmp_dir!()),
           "midgard-compile-noise-#{System.unique_integer([:positive])}"
         )
 
@@ -212,7 +213,7 @@ defmodule MidgardPlatformTest do
 
   defp echo_shipment(body \\ "Bytes") do
     directory =
-      Path.join(System.tmp_dir!(), "midgard-platform-#{System.unique_integer([:positive])}")
+      Path.join(Path.expand(System.tmp_dir!()), "midgard-platform-#{System.unique_integer([:positive])}")
 
     module_dir = Path.join(directory, "modules")
     File.mkdir_p!(module_dir)

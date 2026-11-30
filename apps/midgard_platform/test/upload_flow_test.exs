@@ -6,7 +6,7 @@ if System.get_env("MIDGARD_NATIVE_UPLOAD") == "1" do
     @tag timeout: 180_000
     test "generated Mix project deploys over HTTP, appears in inventory, and runs in an Isolate" do
       nonce = Base.encode16(:crypto.strong_rand_bytes(6), case: :lower)
-      root = Path.join(System.tmp_dir!(), "midgard-upload-#{nonce}")
+      root = Path.join(Path.expand(System.tmp_dir!()), "midgard-upload-#{nonce}")
       project = Path.join(root, "upload_sample")
       workspace = Path.join(root, "workspace")
       checkout = Path.expand("../../..", __DIR__)

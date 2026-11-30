@@ -6,7 +6,7 @@ if System.get_env("MIDGARD_COMPILER_IMAGE") == "1" do
     @tag native: true, timeout: 180_000
     test "a saved Elixir worker gets a live URL; failed edits keep the last deployment" do
       nonce = Base.encode16(:crypto.strong_rand_bytes(8), case: :lower)
-      root = Path.join(System.tmp_dir!(), "midgard-flow-test-#{nonce}")
+      root = Path.join(Path.expand(System.tmp_dir!()), "midgard-flow-test-#{nonce}")
 
       File.mkdir_p!(root)
       original = Application.get_env(:midgard_platform, :workspace)

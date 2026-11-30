@@ -2,7 +2,7 @@ defmodule Midgard.CLI.ConfigTest do
   use ExUnit.Case, async: true
 
   test "requires a midgard.config.exs file" do
-    root = Path.join(System.tmp_dir!(), "midgard-config-#{System.unique_integer([:positive])}")
+    root = Path.join(Path.expand(System.tmp_dir!()), "midgard-config-#{System.unique_integer([:positive])}")
     assert {:error, reason} = Midgard.CLI.Config.load(root)
     assert reason =~ "midgard.config.exs is required"
   end

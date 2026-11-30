@@ -2,7 +2,7 @@ defmodule PackerTest do
   use ExUnit.Case, async: false
 
   setup do
-    root = Path.join(System.tmp_dir!(), "packer-fixture-#{System.unique_integer([:positive])}")
+    root = Path.join(Path.expand(System.tmp_dir!()), "packer-fixture-#{System.unique_integer([:positive])}")
     File.mkdir_p!(root)
     on_exit(fn -> File.rm_rf!(root) end)
     {:ok, root: root}
@@ -164,6 +164,7 @@ defmodule PackerTest do
     end
   end
 
+  @tag :symlinks
   test "refuses symlink destinations, including dangling links", %{root: root} do
     {entry, beam} = compile_fixture("def __midgard_call__(bytes), do: bytes")
     record = %{name: entry, owner: "fixture", bytes: beam}
