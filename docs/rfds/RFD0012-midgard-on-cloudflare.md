@@ -89,7 +89,7 @@ defmodule Chat.Edge do
 end
 ```
 
-An object is one instance per name: every request for room `"lobby"` reaches the same Isolate, wherever it comes from. It has its own SQLite database:
+An object is one instance per name: every request for room `"lobby"` reaches the same Isolate, wherever it comes from. It has its own SQLite database. On Cloudflare, each object is a Durable Object and its database is the Durable Object's. The `midgard` runtime will fulfill the same API on your own machines, so the code doesn't change:
 
 ```elixir
 defmodule Chat.Room do
@@ -374,6 +374,10 @@ External term format doesn't sort in term order: small and large integers use di
 
 Mapping each Erlang process to a Durable Object would make processes durable. Processes are cheap and Durable Objects aren't: every message would cross the network. An object holds an Isolate and many processes, the way a node holds many processes.
 
+### Name the APIs after Cloudflare
+
+`Cloudflare.DurableObject.forward/3` would say plainly where the app runs. The same code is meant to run on the `midgard` runtime too, where nothing is a Durable Object, so it would be misnamed there, or every call would need a second name. Midgard's names describe the model, and each place to run fulfills it. Cloudflare stays visible where it is the fact: the docs and generated config say that each object is a Durable Object, each worker a Worker, and that Cloudflare's limits, pricing and guarantees apply.
+
 ### Route in JavaScript
 
 The Worker could pick each request's object in `src/index.ts`, without booting an Isolate. That would make every developer write JavaScript, and split the app's logic in two. Routing in Erlang costs one boot per Worker instance; shaking per entry point makes that small.
@@ -398,8 +402,6 @@ Cloudflare stays an experiment, and midgard apps run only on machines someone op
 - **npm names.** `midgard` is taken but dormant since 2022 (7 versions, 28 downloads a month), and could be requested from its owner, as the crate name was. The `@midgard` organization exists. `create-midgard` is free. Which name does the runtime package take?
 - **Routing.** Is Erlang routing in the Worker the default, with JavaScript routing as an option, or the reverse?
 - **Binaries in SQL.** Do binaries bind as `TEXT`, with `{blob, B}` for blobs, or the reverse?
-- **Self-hosted objects.** Is the runtime implementing objects a goal of the project, with this RFD keeping the APIs portable for it, or should the APIs be free to be Cloudflare's?
-- **Names in the SDKs.** `Midgard.Object` and `midgard_object`, or something closer to Cloudflare's "Durable Object"?
 - **Staying resident.** Should an object be able to stay in memory while idle (a pending `setTimeout` prevents hibernation), trading Cloudflare's idle duration charges and eviction after 70–140 seconds for fewer boots?
 
 ### During implementation
