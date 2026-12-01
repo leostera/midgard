@@ -99,6 +99,26 @@ packed 2 modules, 2.6 kB in 0.0 s; 1 changed
 redeployed eba4c413d090 -> 249ab601832e (loaded in 0.0 s)
 ```
 
+- `midgard deploy [DIR]` builds, packs and checks the project as `dev` and
+  `pack` do, then uploads the artifact to the hosted platform and prints the
+  worker's URL. Nothing is uploaded unless the artifact loads and answers its
+  probe; `--no-check` skips that, and `--artifact DIR` uploads an artifact as
+  it is. `--endpoint` (or `MIDGARD_ENDPOINT`) picks the platform,
+  `https://midgard.leostera.dev` by default. The public platform and
+  `localhost` take anonymous deploys; any other endpoint needs
+  `MIDGARD_DEPLOY_TOKEN` or the sign-in saved for it. HTTPS trusts the
+  system's certificates, so TLS-inspecting proxies work.
+
+```console
+$ midgard deploy --endpoint http://127.0.0.1:4000
+built with gleam export erlang-shipment in 0.6 s
+packed ./gleam_worker.midgard: 2 modules, 2.6 kB (stripped from 6.0 kB), Gleam project
+checked: loaded in 0.0 s; gleam_worker.handle/1 answered
+uploading 2 modules, 2.6 kB to http://127.0.0.1:4000
+deployed gleam_worker to http://127.0.0.1:4000/run/gleam_worker/
+try it: curl http://127.0.0.1:4000/run/gleam_worker/
+```
+
 Logs go to stderr, as text or `--log-format json`, filtered by `MIDGARD_LOG`
 (for example `MIDGARD_LOG=info,midgard::access=warn` to drop per-request lines).
 

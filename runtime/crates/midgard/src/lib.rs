@@ -5,6 +5,7 @@
 pub mod artifact;
 pub mod config;
 pub mod control;
+pub mod deploy;
 pub mod dev;
 pub mod engine;
 pub mod manifest;

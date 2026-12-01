@@ -219,27 +219,24 @@ impl Session<'_> {
     /// version alone.
     async fn cycle(&mut self, changed: &[PathBuf]) {
         let project_options = &self.options.pack.project;
-        if let Some(command) = build_command(self.kind, project_options.env.as_deref()) {
-            let root = project_options.root.clone();
-            let started = Instant::now();
-            let label = command.join(" ");
-            let stale = (self.kind == Kind::Rebar3).then(|| (self.lib_dirs.clone(), changed.to_vec()));
-            let outcome = tokio::task::spawn_blocking(move || {
-                if let Some((lib_dirs, changed)) = stale {
-                    forget_stale_beams(&lib_dirs, &changed);
-                }
-                run_build(&root, &command)
-            })
-            .await
-            .expect("build panicked");
-            match outcome {
-                Ok(()) => {
-                    let _ = self.events.send(DevEvent::Built { command: label, elapsed: started.elapsed() });
-                }
-                Err(output) => {
-                    let _ = self.events.send(DevEvent::BuildFailed { command: label, output, serving: self.serving });
-                    return;
-                }
+        let (kind, root, env) = (self.kind, project_options.root.clone(), project_options.env.clone());
+        let stale = (kind == Kind::Rebar3).then(|| (self.lib_dirs.clone(), changed.to_vec()));
+        let outcome = tokio::task::spawn_blocking(move || {
+            if let Some((lib_dirs, changed)) = stale {
+                forget_stale_beams(&lib_dirs, &changed);
+            }
+            build(kind, &root, env.as_deref())
+        })
+        .await
+        .expect("build panicked");
+        match outcome {
+            Ok(Some(Built { command, elapsed })) => {
+                let _ = self.events.send(DevEvent::Built { command, elapsed });
+            }
+            Ok(None) => {}
+            Err(BuildFailed { command, output }) => {
+                let _ = self.events.send(DevEvent::BuildFailed { command, output, serving: self.serving });
+                return;
             }
         }
 
@@ -296,6 +293,32 @@ fn may_change_content(kind: &EventKind) -> bool {
         EventKind::Access(AccessKind::Close(AccessMode::Write)) => true,
         EventKind::Access(_) => false,
         _ => true,
+    }
+}
+
+/// A build that ran.
+#[derive(Debug, Clone)]
+pub struct Built {
+    pub command: String,
+    pub elapsed: Duration,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("{command} failed:\n{}", output.trim_end())]
+pub struct BuildFailed {
+    pub command: String,
+    pub output: String,
+}
+
+/// Builds a project as `dev` does before each pack. Returns `None` for
+/// `--lib` projects, which someone else builds.
+pub fn build(kind: Kind, root: &Path, env: Option<&str>) -> Result<Option<Built>, BuildFailed> {
+    let Some(command) = build_command(kind, env) else { return Ok(None) };
+    let started = Instant::now();
+    let label = command.join(" ");
+    match run_build(root, &command) {
+        Ok(()) => Ok(Some(Built { command: label, elapsed: started.elapsed() })),
+        Err(output) => Err(BuildFailed { command: label, output }),
     }
 }
 

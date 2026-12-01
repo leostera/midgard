@@ -1,14 +1,15 @@
 use std::io::{IsTerminal, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use midgard::config::{self, WorkerConfig, WorkerSettings};
+use midgard::deploy::{self, DeployError, Endpoint, Progress, Shipment};
 use midgard::dev::{self, DevEvent, DevOptions};
-use midgard::manifest::Protocol;
+use midgard::manifest::{Entrypoint, Protocol};
 use midgard::names::WorkerName;
-use midgard::pack::{self, PackOptions, project::ProjectOptions, project::ToolchainOptions};
+use midgard::pack::{self, PackOptions, Packed, project::Project, project::ProjectOptions, project::ToolchainOptions};
 use midgard::serve::{self, ControlAddress, Runtime, ServeOptions};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
@@ -31,6 +32,8 @@ enum Command {
     Pack(PackArgs),
     /// Build, pack and serve a project, and redeploy it whenever its sources change.
     Dev(DevArgs),
+    /// Build, pack and check a project, then deploy it to the hosted platform.
+    Deploy(DeployArgs),
 }
 
 #[derive(Args)]
@@ -151,6 +154,33 @@ struct DevArgs {
     log: LogArgs,
 }
 
+#[derive(Args)]
+struct DeployArgs {
+    #[command(flatten)]
+    source: ProjectArgs,
+    /// Deploy this artifact as it is, instead of building and packing PROJECT.
+    #[arg(long, value_name = "DIR", conflicts_with = "output")]
+    artifact: Option<PathBuf>,
+    /// Where to write the artifact [default: PROJECT/APP.midgard].
+    #[arg(long, short)]
+    output: Option<PathBuf>,
+    /// The platform to deploy to. MIDGARD_DEPLOY_TOKEN, or the sign-in saved for it, authorizes the upload.
+    #[arg(long, env = "MIDGARD_ENDPOINT", value_name = "URL", default_value = deploy::PUBLIC_ENDPOINT, value_parser = parse_endpoint)]
+    endpoint: Endpoint,
+    /// Upload without loading the artifact into libbeam first.
+    #[arg(long)]
+    no_check: bool,
+    /// libbeam worker threads for the check; 0 means one per CPU.
+    #[arg(long, default_value_t = 0)]
+    threads: u32,
+    #[command(flatten)]
+    log: LogArgs,
+}
+
+fn parse_endpoint(value: &str) -> Result<Endpoint, String> {
+    value.parse().map_err(|error: DeployError| error.to_string())
+}
+
 fn parse_protocol(value: &str) -> Result<Protocol, String> {
     match value {
         "midgard.bytes.v1" => Ok(Protocol::MidgardBytesV1),
@@ -217,6 +247,11 @@ fn main() -> ExitCode {
             // dev reports its own builds and deploys; requests are worth seeing.
             init_logging(&args.log, "warn,midgard::access=info");
             runtime.block_on(run_dev(args))
+        }
+        Command::Deploy(args) => {
+            // As for pack: deploy reports each step itself.
+            init_logging(&args.log, "warn");
+            runtime.block_on(run_deploy(args))
         }
     };
     runtime.shutdown_timeout(Duration::from_secs(1));
@@ -345,16 +380,34 @@ async fn run_check(args: CheckArgs) -> ExitCode {
 }
 
 async fn run_pack(args: PackArgs) -> ExitCode {
-    let options = args.source.pack_options(args.output.clone());
+    let Some(packed) = pack_project(args.source.pack_options(args.output.clone())).await else {
+        return ExitCode::FAILURE;
+    };
+    if args.no_check {
+        return ExitCode::SUCCESS;
+    }
+    let manifest = &packed.manifest;
+    match check_artifact(&packed.path, &manifest.application, &manifest.entrypoint, args.threads).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            pack::discard(&packed);
+            error!("{} doesn't run on libbeam, so it was removed: {message}", packed.path.display());
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Packs a project, writes the artifact and says what it holds.
+async fn pack_project(options: PackOptions) -> Option<Packed> {
     let packed = match tokio::task::spawn_blocking(move || pack::pack(&options)).await {
         Ok(Ok(packed)) => packed,
         Ok(Err(failure)) => {
             error!("{failure}");
-            return ExitCode::FAILURE;
+            return None;
         }
         Err(panic) => {
             error!("packing panicked: {panic}");
-            return ExitCode::FAILURE;
+            return None;
         }
     };
     let manifest = &packed.manifest;
@@ -366,32 +419,117 @@ async fn run_pack(args: PackArgs) -> ExitCode {
         size(packed.original_bytes),
         packed.kind.as_str(),
     );
-    if args.no_check {
-        return ExitCode::SUCCESS;
-    }
+    Some(packed)
+}
 
-    let name = manifest.application.parse::<WorkerName>().unwrap_or_else(|_| "pack".parse().unwrap());
-    let worker = WorkerConfig { name, artifact: packed.path.clone(), settings: WorkerSettings::default() };
-    let outcome = match serve::check_workers(std::slice::from_ref(&worker), args.threads).await {
+/// Loads an artifact into libbeam and probes its entrypoint, as `check` does.
+async fn check_artifact(path: &Path, application: &str, entry: &Entrypoint, threads: u32) -> Result<(), String> {
+    let name = application.parse::<WorkerName>().unwrap_or_else(|_| "pack".parse().unwrap());
+    let worker = WorkerConfig { name, artifact: path.to_owned(), settings: WorkerSettings::default() };
+    let report = match serve::check_workers(std::slice::from_ref(&worker), threads).await {
         Ok(mut results) => {
             results.pop().map(|checked| checked.outcome).unwrap_or_else(|| Err("nothing was checked".into()))
         }
         Err(failure) => Err(failure.to_string()),
+    }?;
+    let answered = match report.probe_ms {
+        Some(_) => format!("{}.{}/1 answered", entry.module, entry.function),
+        None => format!("{} workers aren't probed", entry.protocol.as_str()),
     };
-    let entry = &manifest.entrypoint;
-    match outcome {
-        Ok(report) => {
-            let answered = match report.probe_ms {
-                Some(_) => format!("{}.{}/1 answered", entry.module, entry.function),
-                None => format!("{} workers aren't probed", entry.protocol.as_str()),
-            };
-            println!("checked: loaded in {:.1} s; {answered}", report.load_ms / 1000.0);
+    println!("checked: loaded in {:.1} s; {answered}", report.load_ms / 1000.0);
+    Ok(())
+}
+
+async fn run_deploy(args: DeployArgs) -> ExitCode {
+    let endpoint = &args.endpoint;
+    let token = std::env::var("MIDGARD_DEPLOY_TOKEN")
+        .ok()
+        .filter(|token| !token.is_empty())
+        .or_else(|| deploy::credentials_path().and_then(|path| deploy::saved_token(&path, endpoint)));
+    if token.is_none() && endpoint.needs_token() {
+        error!("{}", DeployError::TokenRequired(endpoint.clone()));
+        return ExitCode::FAILURE;
+    }
+
+    let (path, packed) = match &args.artifact {
+        Some(path) => (path.clone(), None),
+        None => {
+            let options = args.source.pack_options(args.output.clone());
+            if !build_project(&options).await {
+                return ExitCode::FAILURE;
+            }
+            let Some(packed) = pack_project(options).await else { return ExitCode::FAILURE };
+            (packed.path.clone(), Some(packed))
+        }
+    };
+    let shipment = match Shipment::read(&path) {
+        Ok(shipment) => shipment,
+        Err(failure) => {
+            error!("{failure}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if !args.no_check
+        && let Err(message) = check_artifact(&path, &shipment.application, &shipment.entrypoint, args.threads).await
+    {
+        // A fresh pack that doesn't run is removed, as `pack` removes it;
+        // an artifact the caller named is theirs to keep.
+        match &packed {
+            Some(packed) => {
+                pack::discard(packed);
+                error!("{} doesn't run on libbeam, so it was removed and not deployed: {message}", path.display());
+            }
+            None => error!("{} doesn't run on libbeam, so it wasn't deployed: {message}", path.display()),
+        }
+        return ExitCode::FAILURE;
+    }
+
+    println!("uploading {} modules, {} to {}", shipment.module_count(), size(shipment.total_bytes()), endpoint);
+    let progress = |progress: Progress| match progress {
+        Progress::Waiting { attempt, attempts, reason } => {
+            println!("{} isn't ready ({reason}); trying again ({attempt}/{attempts})", endpoint.host())
+        }
+    };
+    match deploy::upload(endpoint, token.as_deref(), &shipment, progress).await {
+        Ok(deployed) => {
+            let url = deployed.url(endpoint);
+            println!("deployed {} to {url}", deployed.slug);
+            match shipment.entrypoint.protocol {
+                Protocol::MidgardBytesV1 => println!("try it: curl {url}"),
+                Protocol::RawBytesV1 => println!("try it: curl --data-binary hello {url}"),
+            }
             ExitCode::SUCCESS
         }
-        Err(message) => {
-            pack::discard(&packed);
-            error!("{} doesn't run on libbeam, so it was removed: {message}", packed.path.display());
+        Err(failure) => {
+            error!("{failure}");
             ExitCode::FAILURE
+        }
+    }
+}
+
+/// Builds the project as `dev` does, saying how long it took.
+async fn build_project(options: &PackOptions) -> bool {
+    let project = match Project::locate(&options.project) {
+        Ok(project) => project,
+        Err(failure) => {
+            error!("{failure}");
+            return false;
+        }
+    };
+    let env = options.project.env.clone();
+    match tokio::task::spawn_blocking(move || dev::build(project.kind, &project.root, env.as_deref())).await {
+        Ok(Ok(Some(built))) => {
+            println!("built with {} in {:.1} s", built.command, built.elapsed.as_secs_f64());
+            true
+        }
+        Ok(Ok(None)) => true,
+        Ok(Err(failure)) => {
+            error!("{failure}");
+            false
+        }
+        Err(panic) => {
+            error!("the build panicked: {panic}");
+            false
         }
     }
 }
