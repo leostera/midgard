@@ -109,7 +109,9 @@ void beam_executor_shutdown(BeamEngine *engine)
     beam_mutex_unlock(&engine->mutex);
     unsigned started=engine->workers_started;
     for(unsigned i=0;i<started;++i) kick_worker(engine,&engine->workers[i]);
+#if !defined(BEAM_HOST_DRIVEN) /* its worker is the host's thread: nothing to join */
     for(unsigned i=0;i<started;++i) beam_thread_join(&engine->workers[i].thread);
+#endif
     for(unsigned i=0;i<started;++i) beam_waiter_destroy(&engine->workers[i].waiter);
     free_unrun_orphans(engine);
     for(unsigned i=0;i<engine->worker_count;++i) beam_mutex_destroy(&engine->workers[i].lock);
@@ -660,6 +662,7 @@ static uint64_t earliest_deadline(BeamEngine *engine)
     }
     return earliest;
 }
+uint64_t beam_executor_next_deadline(BeamEngine *engine) { return earliest_deadline(engine); }
 /* A worker just published `wake_at`. The timekeeper sleeps until the earliest
  * deadline; tell it about an earlier one. Without a timekeeper, a parked
  * worker becomes one. The timekeeper registers and then reads the deadlines,
@@ -1057,11 +1060,40 @@ static void *worker_main(void *context)
     current_worker=NULL;
     return NULL;
 }
+#if defined(BEAM_HOST_DRIVEN)
+/* One turn of worker_main's loop on the host's thread, which holds the world
+ * lock as its waits do: what a worker would run next, else due deadlines,
+ * virtual time and raw tasks. It never spins or parks. Returns whether it
+ * found work; when it didn't, nothing can run until a deadline passes, a
+ * virtual clock moves or the host does something. */
+int beam_executor_run_inline(BeamEngine *engine)
+{
+    if(!engine->worker_started || frozen(engine) || stopping(engine)) return 0;
+    BeamWorker *self=&engine->workers[0],*previous=current_worker;
+    current_worker=self;
+    int found=0;
+    release_if_due(engine,self);
+    if(begin_busy(engine,self)) {
+        BeamWorld *world=take_local(self);
+        if(world) { run(engine,self,world); found=1; }
+        end_busy(engine,self);
+        if(!found) found=idle_work(engine,self);
+    }
+    current_worker=previous;
+    return found;
+}
+#endif
 /* Engine mutex held. Workers start with the first task, as the single lazy
  * worker did; a partial start still runs, on fewer threads. */
 static int start_workers(BeamEngine *engine)
 {
     if(engine->worker_started) return 1;
+#if defined(BEAM_HOST_DRIVEN)
+    /* The one worker never gets a thread; the host runs it (run_inline). */
+    if(beam_waiter_init(&engine->workers[0].waiter)) return 0;
+    __atomic_store_n(&engine->workers_started,1,__ATOMIC_RELEASE);
+    engine->worker_started=1; return 1;
+#endif
     unsigned started=engine->workers_started;
     while(started<engine->worker_count) {
         BeamWorker *worker=&engine->workers[started];

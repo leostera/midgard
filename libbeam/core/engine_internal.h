@@ -125,6 +125,14 @@ void beam_engine_notify_settled(BeamEngine *);
 int beam_engine_reserve_world_locked(BeamEngine *);
 void beam_engine_unreserve_world_locked(BeamEngine *);
 BeamEngineStatus beam_executor_init(BeamEngine *,unsigned worker_threads);
+#if defined(BEAM_HOST_DRIVEN)
+/* World or Engine lock held by a waiting host: run one step of the Engine's
+ * only worker on this thread. Returns whether anything ran. */
+int beam_executor_run_inline(BeamEngine *);
+#endif
+/* The earliest real-time deadline any world waits on (beam_monotonic_ns), or
+ * UINT64_MAX when none does. Lock-free: a racing wait may publish an earlier one. */
+uint64_t beam_executor_next_deadline(BeamEngine *);
 void beam_executor_shutdown(BeamEngine *); /* no tasks; caller does not hold mutex */
 /* Inspect under the mutex (or before a worker exists). Dispose only on host
  * control after unlock, once no remaining child can mutate the ownership graph. */

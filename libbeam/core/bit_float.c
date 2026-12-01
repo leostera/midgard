@@ -26,7 +26,10 @@
 #if defined(__FLOAT_WORD_ORDER__) && __FLOAT_WORD_ORDER__ != __BYTE_ORDER__
 #error "The selected float writer requires ordinary IEEE word order"
 #endif
-#if defined(__clang__)
+#if defined(__wasm__)
+/* WebAssembly has one floating-point environment, round to nearest without
+ * traps, so there is nothing to access. */
+#elif defined(__clang__)
 #pragma STDC FENV_ACCESS ON
 #elif defined(__GNUC__)
 #pragma GCC optimize ("rounding-math")

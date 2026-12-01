@@ -188,6 +188,11 @@ public:
     // Requires reclaimed isolates and released handles; otherwise returns busy.
     // Success includes thread joins and engine resource release, without exit().
     Status shutdown(Deadline);
+    // Nanoseconds until the earliest timer an Isolate waits on: 0 once one is
+    // due, UINT64_MAX while none waits (or the handle is unusable). A host that
+    // runs the Engine on its own thread (BEAM_HOST_DRIVEN) lets that much time
+    // pass, then waits on its call again.
+    std::uint64_t next_timer_ns();
 private:
     struct Impl;
     explicit Engine(std::unique_ptr<Impl>);

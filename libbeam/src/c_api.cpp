@@ -209,6 +209,14 @@ libbeam_error* libbeam_engine_shutdown(libbeam_engine* engine) {
         return caught();
     }
 }
+uint64_t libbeam_engine_next_timer(libbeam_engine* engine) {
+    if (!engine) return UINT64_MAX;
+    try {
+        return engine->engine.next_timer_ns();
+    } catch (...) {
+        return UINT64_MAX;
+    }
+}
 void libbeam_engine_delete(libbeam_engine* engine) { delete engine; }
 
 libbeam_isolate_options libbeam_isolate_options_default(void) { return libbeam_isolate_options{}; }

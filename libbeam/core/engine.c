@@ -303,6 +303,9 @@ BeamEngineStatus beam_engine_create_with_options(const BeamSystemAllocator *allo
     if(!beam_resource_limits_valid(selected)) return BEAM_ENGINE_INVALID;
     if(options && options->worker_threads>256) return BEAM_ENGINE_INVALID;
     unsigned workers=options && options->worker_threads?options->worker_threads:default_workers(allocator);
+#if defined(BEAM_HOST_DRIVEN)
+    workers=1; /* the host's own thread, whatever was asked */
+#endif
     if(options && !options->settled && options->settled_context) return BEAM_ENGINE_INVALID;
     status=beam_alloc_domain_create(allocator,&domain);
     if(status!=BEAM_ALLOC_OK) return status==BEAM_ALLOC_INVALID?BEAM_ENGINE_INVALID:BEAM_ENGINE_NO_MEMORY;
@@ -345,6 +348,22 @@ void beam_engine_notify_settled(BeamEngine *engine)
 int beam_engine_is_open(const BeamEngine *engine)
 {
     return engine && engine->owner_live && !engine->closed;
+}
+int beam_engine_host_driven(void)
+{
+#if defined(BEAM_HOST_DRIVEN)
+    return 1;
+#else
+    return 0;
+#endif
+}
+uint64_t beam_engine_next_timer_ns(BeamEngine *engine)
+{
+    if(!engine) return UINT64_MAX;
+    uint64_t deadline=beam_executor_next_deadline(engine);
+    if(deadline==UINT64_MAX) return UINT64_MAX;
+    uint64_t now=beam_monotonic_ns();
+    return deadline>now?deadline-now:0;
 }
 BeamEngineStatus beam_engine_create(const BeamSystemAllocator *allocator,BeamEngine **out)
 { return beam_engine_create_with_limits(allocator,NULL,out); }

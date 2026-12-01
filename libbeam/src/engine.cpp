@@ -186,6 +186,10 @@ Status Isolate::advance_time(std::chrono::milliseconds amount) {
         return Error{ErrorCode::invalid_argument, "virtual time advance is out of range"};
     return world_error(status);
 }
+std::uint64_t Engine::next_timer_ns() {
+    if (!usable(impl_)) return std::numeric_limits<std::uint64_t>::max();
+    return beam_engine_next_timer_ns(impl_->runtime);
+}
 Status Engine::shutdown(Deadline deadline) {
     try {
         if (!usable(impl_)) return invalid_handle();
@@ -278,11 +282,15 @@ Result<Bytes> Call::wait_until(Deadline deadline) {
         BeamBytesView view{};
         BeamWorldStatus status;
         // The C wait sleeps until the call settles; loop only on its own clock's
-        // early return, so the steady_clock deadline stays authoritative.
+        // early return, so the steady_clock deadline stays authoritative. A
+        // host-driven wait returns early only when nothing can run before a
+        // timer is due: the host has to let time pass, so it times out now.
         for (;;) {
             const uint64_t left = timeout_ns(deadline);
             status = beam_call_wait(impl_->runtime, left, &view);
             if (status != BEAM_WORLD_PENDING) break;
+            if (beam_engine_host_driven())
+                return Error{ErrorCode::timeout, "nothing runs until a timer is due"};
             if (!left || std::chrono::steady_clock::now() >= deadline)
                 return Error{ErrorCode::timeout, "call deadline expired"};
         }

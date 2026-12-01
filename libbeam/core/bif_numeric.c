@@ -23,7 +23,10 @@
 #if defined(__FAST_MATH__) || (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__)
 #error "Native numeric semantics require IEEE floating-point behavior"
 #endif
-#if defined(__clang__)
+#if defined(__wasm__)
+/* WebAssembly has one floating-point environment, round to nearest without
+ * traps, so there is nothing to access. */
+#elif defined(__clang__)
 #pragma STDC FENV_ACCESS ON
 #elif defined(__GNUC__)
 #pragma GCC optimize ("rounding-math")

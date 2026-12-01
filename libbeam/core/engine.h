@@ -46,6 +46,13 @@ BeamEngineStatus beam_engine_create_with_options(const BeamSystemAllocator *,con
  * worker is stopped and joined before its synchronization storage is destroyed. */
 BeamEngineStatus beam_engine_shutdown(BeamEngine *);
 int beam_engine_is_open(const BeamEngine *);
+/* Nanoseconds until the earliest timer an Isolate waits on: 0 once one is due,
+ * UINT64_MAX while none waits. A host that runs the Engine itself
+ * (BEAM_HOST_DRIVEN) lets that much time pass, then waits on its call again. */
+uint64_t beam_engine_next_timer_ns(BeamEngine *);
+/* Whether this build runs the Engine on the host's thread (BEAM_HOST_DRIVEN):
+ * a wait that ends early then means nothing runs until a timer is due. */
+int beam_engine_host_driven(void);
 /* Consume the single host-owner reference. Existing children keep the substrate
  * alive; the last physical child release finishes cleanup if the host dropped it.
  * No owner resurrection, forced child free, retained singleton or host exit. */

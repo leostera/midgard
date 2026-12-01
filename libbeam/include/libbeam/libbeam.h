@@ -102,6 +102,11 @@ libbeam_error *libbeam_engine_create(const libbeam_engine_options *options, libb
 /* Busy, at once, while any Isolate, call or reclamation handle is alive.
  * Success stops and joins the workers; the Engine handle stays until deleted. */
 libbeam_error *libbeam_engine_shutdown(libbeam_engine *engine);
+/* Nanoseconds until the earliest timer an Isolate waits on: 0 once one is due,
+ * UINT64_MAX while none waits or for NULL. A host that runs the Engine on its
+ * own thread (BEAM_HOST_DRIVEN) lets that much time pass after a call's wait
+ * ends in LIBBEAM_ERROR_TIMEOUT, then waits on the call again. */
+uint64_t libbeam_engine_next_timer(libbeam_engine *engine);
 void libbeam_engine_delete(libbeam_engine *engine);
 
 /* --- Isolates ------------------------------------------------------------ */

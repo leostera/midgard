@@ -84,7 +84,14 @@ static void world_sleep_until(BeamWorld *world,WorldGuard guard,int (*done)(cons
     if(!mutex) return;
     while(!done(subject)) {
         ++world->host_sleepers; world->control_borrow=guard.borrow;
+#if defined(BEAM_HOST_DRIVEN)
+        /* No worker to wait for: the host is the worker. When nothing can run,
+         * nothing settles before a deadline this thread would have to sleep
+         * until, so the wait ends as if it timed out. */
+        int status=beam_monotonic_ns()<deadline_ns && beam_executor_run_inline(engine)?0:BEAM_TIMED_OUT;
+#else
         int status=beam_cond_wait_until(&world->settled,mutex,deadline_ns);
+#endif
         world->control_borrow=1; --world->host_sleepers;
         if(status==BEAM_TIMED_OUT) return;
     }

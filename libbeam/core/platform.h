@@ -13,6 +13,14 @@
  */
 #ifndef LIBBEAM_CORE_PLATFORM_H
 #define LIBBEAM_CORE_PLATFORM_H
+/* A host-driven Engine has no threads of its own: its one worker is the host's
+ * thread, which runs the worker's loop whenever it waits on a call or a
+ * reclamation (executor.c). WebAssembly without threads gets one, with
+ * Emscripten's pthread stubs: locks always succeed, waits return at once and
+ * no thread starts. Define BEAM_HOST_DRIVEN to build one anywhere. */
+#if !defined(BEAM_HOST_DRIVEN) && defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+#define BEAM_HOST_DRIVEN 1
+#endif
 #include <stddef.h>
 #include <stdint.h>
 #include <time.h>
