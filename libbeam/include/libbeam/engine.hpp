@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -125,6 +126,38 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
+// Native libraries (RFD0005): functions the host implements for one stub
+// module. Guest code still can't load native code. A module whose on_load
+// loads a NIF, and which a library added to its Isolate names, is bound at
+// load instead of running on_load: each export the library defines calls the
+// host's function, and the others stay unavailable, as if the NIF were denied.
+// A function gets its arguments as one list in external term format and
+// answers once, with a term to return or to raise as an error. Terms hold data
+// only: a pid, reference, port or fun raises badarg before the host sees it.
+class NativeCall {
+public:
+    ByteView arguments() const; // [A1, ..., An], external term format
+    Status answer(ByteView);    // the call returns this term
+    Status raise(ByteView);     // the caller raises error with this term
+private:
+    friend struct NativeCallAccess;
+    explicit NativeCall(void* call) : call_(call) {}
+    void* call_;
+};
+enum class NativeAnswer { returned, raised };
+struct NativeFunction {
+    std::string name;
+    unsigned arity = 0;
+    // Runs on the thread running the Isolate, which nothing else runs on
+    // meanwhile. It must answer, and must not call libbeam or wait on the Isolate.
+    std::function<NativeAnswer(NativeCall&)> fn;
+};
+struct NativeLibrary {
+    std::string name;   // what load_nif names
+    std::string module; // the one module it binds
+    std::vector<NativeFunction> functions;
+};
+
 class Isolate {
 public:
     Isolate(Isolate&&) noexcept;
@@ -158,6 +191,8 @@ public:
     // its target alive: once target stops, the name is unregistered.
     Status expose(std::string_view name);
     Status bind(std::string_view local, const Isolate& target, std::string_view exposed);
+    // Before the library's module loads, and before start.
+    Status add_natives(NativeLibrary);
 
     // Atomically enters running state and admits the initial binary arity-one
     // invocation. A failed admission leaves the isolate loaded, not half-started.

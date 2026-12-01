@@ -85,6 +85,7 @@ struct BeamCodeSpace {
     /* References never leave a namespace, so each one numbers its own; that
      * keeps them free of locks and independent of other Isolates' activity. */
     uint64_t reference_counter;
+    struct BeamNativeLibrary *native_libraries; /* the host's, by module (native.h) */
     int loading,has_fun_literals;
 };
 /* The native export whose entry is `pc`, or NULL. Every native's entry is its
@@ -98,7 +99,9 @@ static inline const Export *beam_native_at(const BeamCodeSpace *space,const Beam
     return native->dispatch.addresses[0]==pc?native:NULL;
 }
 struct BeamFunEntry;
-typedef enum { BEAM_MODULE_ACTIVE, BEAM_MODULE_ON_LOAD_DENIED_NIF } BeamModuleActivation;
+/* A NIF module either stays unavailable (its NIF is denied) or is bound to a
+ * native library its Isolate's host added (native.h). */
+typedef enum { BEAM_MODULE_ACTIVE, BEAM_MODULE_ON_LOAD_DENIED_NIF, BEAM_MODULE_NATIVE } BeamModuleActivation;
 struct BeamCodeModule {
     BeamCodeSpace *space;
     BeamBeamProgram *program;

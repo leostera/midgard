@@ -91,6 +91,8 @@ struct Engine::Impl : ControlThread {
 };
 struct Isolate::Impl : ControlThread {
     BeamWorld* runtime = nullptr;
+    // The world calls these until it is released, which the destructor does first.
+    std::vector<std::unique_ptr<NativeFunction>> natives;
     ~Impl() { beam_world_release(runtime); }
 };
 struct Call::Impl : ControlThread {
@@ -212,6 +214,56 @@ Status Isolate::expose(std::string_view exposed) {
         return Error{ErrorCode::invalid_state, "names are exposed before start, once each"};
     if (status == BEAM_WORLD_INVALID) return Error{ErrorCode::invalid_argument, "invalid exposed name"};
     return world_error(status);
+}
+struct NativeCallAccess {
+    static BeamNativeStatus call(void* context, BeamNativeCall* call) noexcept {
+        NativeCall native{call};
+        try {
+            const auto answer = static_cast<NativeFunction*>(context)->fn(native);
+            return answer == NativeAnswer::raised ? BEAM_NATIVE_RAISED : BEAM_NATIVE_RETURNED;
+        } catch (...) {
+            // A function that throws before it answers raises native_error.
+            return BEAM_NATIVE_RAISED;
+        }
+    }
+    static BeamNativeCall* of(const NativeCall& call) { return static_cast<BeamNativeCall*>(call.call_); }
+};
+ByteView NativeCall::arguments() const {
+    const unsigned char* bytes = nullptr;
+    std::size_t size = 0;
+    beam_native_args(NativeCallAccess::of(*this), &bytes, &size);
+    return {bytes, size};
+}
+static Status native_answer(BeamNativeCall* call, BeamNativeStatus status, ByteView term) {
+    if (beam_native_answer(call, status, term.data, term.size) == 0) return std::nullopt;
+    return Error{ErrorCode::invalid_state, "a native call answers once, with a term"};
+}
+Status NativeCall::answer(ByteView term) { return native_answer(NativeCallAccess::of(*this), BEAM_NATIVE_RETURNED, term); }
+Status NativeCall::raise(ByteView term) { return native_answer(NativeCallAccess::of(*this), BEAM_NATIVE_RAISED, term); }
+
+Status Isolate::add_natives(NativeLibrary library) {
+    if (!usable(impl_)) return invalid_handle();
+    try {
+        std::vector<std::unique_ptr<NativeFunction>> functions;
+        std::vector<BeamNativeFunctionSpec> specs;
+        for (auto& function : library.functions) {
+            if (!function.fn) return Error{ErrorCode::invalid_argument, "a native function needs a body"};
+            functions.push_back(std::make_unique<NativeFunction>(std::move(function)));
+            auto* owned = functions.back().get();
+            specs.push_back(BeamNativeFunctionSpec{owned->name.c_str(), owned->arity, &NativeCallAccess::call, owned});
+        }
+        const BeamNativeLibrarySpec spec{library.name.c_str(), library.module.c_str(), specs.data(), specs.size()};
+        const auto status = beam_world_add_natives(impl_->runtime, &spec);
+        if (status == BEAM_WORLD_OK) {
+            for (auto& function : functions) impl_->natives.push_back(std::move(function));
+            return std::nullopt;
+        }
+        if (status == BEAM_WORLD_INVALID_STATE)
+            return Error{ErrorCode::invalid_state, "natives are added before start, once per module, before it loads"};
+        if (status == BEAM_WORLD_INVALID)
+            return Error{ErrorCode::invalid_argument, "a native library needs a name, a module and distinct functions"};
+        return world_error(status);
+    } catch (const std::bad_alloc&) { return Error{ErrorCode::limit, {}}; }
 }
 Status Isolate::bind(std::string_view local, const Isolate& target, std::string_view exposed) {
     if (!usable(impl_) || !usable(target.impl_)) return invalid_handle();

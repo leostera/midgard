@@ -3,6 +3,7 @@
  * C-owned world/admission/completion state over the real loader and worker.
  */
 #include "world_internal.h"
+#include "native_internal.h"
 #include <errno.h>
 #include "timer.h"
 #include "binary.h"
@@ -474,6 +475,22 @@ BeamWorldStatus beam_world_expose(BeamWorld *world,BeamBytesView name)
         inbox_lock(world->inbox);
         entry->next=world->inbox->exports; world->inbox->exports=entry;
         inbox_unlock(world->inbox); status=BEAM_WORLD_OK;
+    }
+    world_leave(world,guard); return status;
+}
+BeamWorldStatus beam_world_add_natives(BeamWorld *world,const BeamNativeLibrarySpec *spec)
+{
+    if(!world || !spec) return BEAM_WORLD_INVALID;
+    BeamWorldStatus status;
+    WorldGuard guard=world_enter(world);
+    if(closed(world)) status=BEAM_WORLD_CLOSED;
+    else if(world->phase!=BEAM_WORLD_LOADING) status=BEAM_WORLD_INVALID_STATE;
+    else switch(beam_code_add_natives(world->space,spec)) {
+    case BEAM_NATIVE_OK: status=BEAM_WORLD_OK; break;
+    case BEAM_NATIVE_EXISTS: status=BEAM_WORLD_INVALID_STATE; break;
+    case BEAM_NATIVE_NO_MEMORY: status=BEAM_WORLD_NO_MEMORY; break;
+    case BEAM_NATIVE_LIMIT: status=BEAM_WORLD_LIMIT; break;
+    default: status=BEAM_WORLD_INVALID; break;
     }
     world_leave(world,guard); return status;
 }

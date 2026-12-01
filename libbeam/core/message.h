@@ -39,6 +39,11 @@ Eterm beam_erl_send(BeamProcess *,Eterm destination,Eterm message);
  * Creation decodes those bytes into a message of `space`, interning atoms
  * there and charging the domain's borrowed budget, which the message retains. */
 BeamProcessStatus beam_etf_encode_owned(BeamProcess *,Eterm,unsigned char **bytes,size_t *size);
+/* The same for an argument list [A1, ..., An], for native functions. */
+BeamProcessStatus beam_etf_encode_list(BeamProcess *,const Eterm *,unsigned count,unsigned char **bytes,size_t *size);
+/* ETF bytes decoded onto the process heap, or THE_NON_VALUE with its status
+ * or freason set. Atoms intern into its namespace. */
+Eterm beam_etf_decode_onto_heap(BeamProcess *,const unsigned char *bytes,size_t size);
 typedef struct BeamWorld BeamWorld;
 /* Decodes bytes sent to an exposed name into whoever is registered under it. */
 void beam_message_deliver_bound(BeamWorld *,Eterm exposed,const unsigned char *,size_t);

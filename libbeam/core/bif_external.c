@@ -64,27 +64,17 @@ static void failure(BeamProcess *p,BeamBeamStatus parsed)
     else if(parsed==BEAM_BEAM_LIMIT) p->freason=BEAM_EXC_SYSTEM_LIMIT;
     else p->freason=BEAM_EXC_BADARG;
 }
-Eterm beam_bif_binary_to_term_1(BeamProcess *p,Eterm *args,const BeamInstr *pc)
+/* Decodes ETF bytes onto p's heap: the term, or THE_NON_VALUE with p's
+ * status or freason saying why. The bytes stay the caller's. */
+Eterm beam_etf_decode_onto_heap(BeamProcess *p,const unsigned char *input,size_t bytes)
 {
-    BeamAllocDomain *domain=p->entry_module->space->domain; BeamBitstringView view;
+    BeamAllocDomain *domain=p->entry_module->space->domain;
     BeamWorkBudget *budget=beam_work_domain_owner(domain); uint64_t before=budget?budget->remaining:0;
-    BeamBeamProgram *arena=NULL; void *input=NULL,*memory; Eterm decoded=THE_NON_VALUE,result=THE_NON_VALUE;
-    (void)pc; p->last_native_cost=0;
-    if(!charge(p,1)) return THE_NON_VALUE;
-    if(!beam_bitstring_view(args[0],&view) || (view.bit_size&7) || !view.bit_size) {
-        p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
-    }
-    size_t bytes=view.bit_size/8;
+    Uint cost_before=p->last_native_cost;
+    BeamBeamProgram *arena=NULL; void *memory; Eterm decoded=THE_NON_VALUE,result=THE_NON_VALUE;
+    if(!bytes) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
     if(bytes>BEAM_BEAM_MAX_BYTES) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
-    /* Snapshot before any collection. Unaligned byte-length binaries are
-     * valid inputs; all temporary bytes belong to the same accounted domain. */
-    if(!charge(p,beam_work_bulk_units(view.bit_size)+4*(uint64_t)domain->block_count+16)) goto done;
-    if(beam_alloc_domain_allocate(domain,bytes,&input)!=BEAM_ALLOC_OK) goto failed;
-    size_t end;
-    if(!beam_size_add(view.bit_offset,view.bit_size,&end) ||
-       !beam_bits_copy(view.data,end/8+(end%8!=0),view.bit_offset,input,bytes,0,view.bit_size)) {
-        p->status=BEAM_PROCESS_INVALID; goto done;
-    }
+    if(!charge(p,beam_work_bulk_units((uint64_t)bytes*8)+4*(uint64_t)domain->block_count+16)) goto done;
     if(beam_alloc_domain_allocate(domain,sizeof(*arena),&memory)!=BEAM_ALLOC_OK) goto failed;
     arena=memory; memset(arena,0,sizeof(*arena)); arena->domain=domain; arena->atoms=p->entry_module->space->atoms;
     BeamBeamReader reader={input,bytes,0};
@@ -116,8 +106,28 @@ done:
         beam_atoms_abort(arena->transaction); arena->transaction=NULL;
         beam_beam_program_destroy(arena);
     }
-    if(input && beam_alloc_domain_release(domain,input)!=BEAM_ALLOC_OK) abort();
-    if(budget) p->last_native_cost=(Uint)(before-budget->remaining);
+    if(budget) p->last_native_cost=cost_before+(Uint)(before-budget->remaining);
+    return result;
+}
+Eterm beam_bif_binary_to_term_1(BeamProcess *p,Eterm *args,const BeamInstr *pc)
+{
+    BeamAllocDomain *domain=p->entry_module->space->domain; BeamBitstringView view;
+    void *input=NULL; Eterm result=THE_NON_VALUE;
+    (void)pc; p->last_native_cost=0;
+    if(!charge(p,1)) return THE_NON_VALUE;
+    if(!beam_bitstring_view(args[0],&view) || (view.bit_size&7) || !view.bit_size) {
+        p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
+    }
+    size_t bytes=view.bit_size/8,end;
+    if(bytes>BEAM_BEAM_MAX_BYTES) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
+    /* Snapshot before any collection. Unaligned byte-length binaries are
+     * valid inputs; all temporary bytes belong to the same accounted domain. */
+    if(beam_alloc_domain_allocate(domain,bytes,&input)!=BEAM_ALLOC_OK) { failure(p,BEAM_BEAM_NO_MEMORY); return THE_NON_VALUE; }
+    if(!beam_size_add(view.bit_offset,view.bit_size,&end) ||
+       !beam_bits_copy(view.data,end/8+(end%8!=0),view.bit_offset,input,bytes,0,view.bit_size))
+        p->status=BEAM_PROCESS_INVALID;
+    else result=beam_etf_decode_onto_heap(p,input,bytes);
+    if(beam_alloc_domain_release(domain,input)!=BEAM_ALLOC_OK) abort();
     return result;
 }
 
@@ -376,6 +386,22 @@ BeamProcessStatus beam_etf_encode_owned(BeamProcess *p,Eterm term,unsigned char 
     if(writer_byte(&writer,131) && encode_term(&writer,term,0)) {
         *bytes=writer.bytes; *size=writer.length; return BEAM_PROCESS_READY;
     }
+    if(writer.bytes && beam_alloc_domain_release(writer.domain,writer.bytes)!=BEAM_ALLOC_OK) abort();
+    if(writer.refused) return BEAM_PROCESS_EXCEPTION;
+    return writer.failure==BEAM_ALLOC_WORK_LIMIT?BEAM_PROCESS_WORK_LIMIT:
+        writer.failure==BEAM_ALLOC_LIMIT?BEAM_PROCESS_LIMIT:
+        writer.failure==BEAM_ALLOC_INVALID?BEAM_PROCESS_INVALID:BEAM_PROCESS_NO_MEMORY;
+}
+/* An argument list [A1, ..., An] as ETF, as beam_etf_encode_owned does a term. */
+BeamProcessStatus beam_etf_encode_list(BeamProcess *p,const Eterm *terms,unsigned count,unsigned char **bytes,size_t *size)
+{
+    BeamEtfWriter writer={.process=p,.domain=p->entry_module->space->domain,.failure=BEAM_ALLOC_NO_MEMORY};
+    int written=writer_byte(&writer,131);
+    if(written && count) written=writer_byte(&writer,108) && writer_u32(&writer,count);
+    for(unsigned i=0;written && i<count;++i) written=encode_term(&writer,terms[i],1);
+    if(written) written=writer_byte(&writer,106);
+    *bytes=NULL; *size=0;
+    if(written) { *bytes=writer.bytes; *size=writer.length; return BEAM_PROCESS_READY; }
     if(writer.bytes && beam_alloc_domain_release(writer.domain,writer.bytes)!=BEAM_ALLOC_OK) abort();
     if(writer.refused) return BEAM_PROCESS_EXCEPTION;
     return writer.failure==BEAM_ALLOC_WORK_LIMIT?BEAM_PROCESS_WORK_LIMIT:

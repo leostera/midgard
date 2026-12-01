@@ -58,6 +58,8 @@ c_test!(append_inference_test, "append_inference_test", fixture("binary_create_s
 
 c_test!(bor_test, "bor_test", source("libbeam/examples/hello_worker_http/bor_slice.beam"));
 
+c_test!(c_api_native_test, "c_api_native_test", fixture("native_stub"), fixture("native_caller"));
+
 c_test!(c_api_test, "c_api_test", fixture("async_slice"), fixture("virtual_clock"));
 
 c_test!(

@@ -147,6 +147,44 @@ libbeam_error *libbeam_isolate_bind(libbeam_isolate *isolate, const char *local,
                                     const libbeam_isolate *target, const char *exposed, size_t exposed_size);
 libbeam_error *libbeam_isolate_advance_time(libbeam_isolate *isolate, uint64_t milliseconds);
 
+/* Native libraries (libbeam RFD0005): functions the host implements for one
+ * stub module. Guest code still can't load native code. A module whose
+ * on_load loads a NIF, and which a library added to its Isolate names, is
+ * bound at load instead of running on_load: each export the library defines
+ * calls the host's function, and the others stay unavailable, as if the NIF
+ * were denied. A function gets its arguments as one list in external term
+ * format and answers once, with libbeam_native_return or libbeam_native_raise
+ * (which copy the term), then returns the matching status. A function that
+ * doesn't answer raises {native_error, Name, Arity} in its caller. Terms hold
+ * data only: a pid, reference, port or fun raises badarg before the host sees
+ * it. Functions run on the thread running the Isolate, which nothing else runs
+ * on meanwhile, and must not call libbeam or wait on the Isolate. */
+typedef struct libbeam_native_call libbeam_native_call;
+typedef enum libbeam_native_status {
+    LIBBEAM_NATIVE_RETURNED = 0,
+    LIBBEAM_NATIVE_RAISED = 1
+} libbeam_native_status;
+typedef libbeam_native_status (*libbeam_native_fn)(void *context, libbeam_native_call *call);
+typedef struct libbeam_native_function {
+    const char *name;
+    unsigned arity;
+    libbeam_native_fn fn;
+} libbeam_native_function;
+typedef struct libbeam_native_library {
+    const char *name;   /* what load_nif names */
+    const char *module; /* the one module it binds */
+    const libbeam_native_function *functions;
+    size_t function_count;
+    void *context;      /* passed to every function; valid while the Isolate lives */
+} libbeam_native_library;
+
+/* Before the library's module loads, and before start. libbeam copies the
+ * definition. */
+libbeam_error *libbeam_isolate_add_natives(libbeam_isolate *isolate, const libbeam_native_library *library);
+void libbeam_native_args(const libbeam_native_call *call, const uint8_t **etf, size_t *size);
+libbeam_error *libbeam_native_return(libbeam_native_call *call, const uint8_t *etf, size_t size);
+libbeam_error *libbeam_native_raise(libbeam_native_call *call, const uint8_t *etf, size_t size);
+
 typedef struct libbeam_resource_usage {
     size_t memory_limit_bytes;
     uint64_t invocation_work_limit;

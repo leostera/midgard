@@ -30,6 +30,9 @@ struct libbeam_isolate {
     explicit libbeam_isolate(libbeam::Isolate handle) : isolate(std::move(handle)) {}
     libbeam::Isolate isolate;
 };
+struct libbeam_native_call {
+    libbeam::NativeCall& call;
+};
 // The C++ handle hands over a settled completion once. The C one keeps it, so
 // a host that waits, is woken and waits again sees the same outcome.
 struct libbeam_call {
@@ -268,6 +271,41 @@ libbeam_error* libbeam_isolate_load_modules(libbeam_isolate* isolate, const libb
     } catch (...) {
         return caught();
     }
+}
+libbeam_error* libbeam_isolate_add_natives(libbeam_isolate* isolate, const libbeam_native_library* library) {
+    if (!isolate) return invalid("isolate is NULL");
+    if (!library || !library->name || !library->module || (!library->functions && library->function_count))
+        return invalid("a native library needs a name, a module and its functions");
+    try {
+        libbeam::NativeLibrary native{library->name, library->module, {}};
+        for (size_t i = 0; i < library->function_count; ++i) {
+            const libbeam_native_function& function = library->functions[i];
+            if (!function.name || !function.fn) return invalid("a native function needs a name and a body");
+            const auto fn = function.fn;
+            void* const context = library->context;
+            native.functions.push_back({function.name, function.arity, [fn, context](libbeam::NativeCall& call) {
+                libbeam_native_call handle{call};
+                return fn(context, &handle) == LIBBEAM_NATIVE_RAISED ? libbeam::NativeAnswer::raised
+                                                                      : libbeam::NativeAnswer::returned;
+            }});
+        }
+        return make_error(isolate->isolate.add_natives(std::move(native)));
+    } catch (...) {
+        return caught();
+    }
+}
+void libbeam_native_args(const libbeam_native_call* call, const uint8_t** etf, size_t* size) {
+    const libbeam::ByteView arguments = call ? call->call.arguments() : libbeam::ByteView{nullptr, 0};
+    if (etf) *etf = arguments.data;
+    if (size) *size = arguments.size;
+}
+libbeam_error* libbeam_native_return(libbeam_native_call* call, const uint8_t* etf, size_t size) {
+    if (!call || !etf || !size) return invalid("a native call answers with a term");
+    return make_error(call->call.answer({etf, size}));
+}
+libbeam_error* libbeam_native_raise(libbeam_native_call* call, const uint8_t* etf, size_t size) {
+    if (!call || !etf || !size) return invalid("a native call answers with a term");
+    return make_error(call->call.raise({etf, size}));
 }
 libbeam_error* libbeam_isolate_expose(libbeam_isolate* isolate, const char* name, size_t name_size) {
     if (!isolate) return invalid("isolate is NULL");

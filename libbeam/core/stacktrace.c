@@ -18,6 +18,13 @@ static int lookup(BeamCodeSpace *space,const BeamInstr *pc,BeamMFA *mfa)
     for(BeamCodeModule *m=space->modules;m;m=m->next) {
         if(!beam_work_domain_charge(space->domain,1)) return 0;
         if(address<(Uint)m->words || address>=(Uint)(m->words+m->word_count)) continue;
+        if(m->activation!=BEAM_MODULE_ACTIVE) {
+            /* A NIF stub's code is one call_bif_W pair per export, with no
+             * function directory (beam_code_compile_prepared). */
+            size_t index=(size_t)(address-(Uint)m->words)/(2*sizeof(BeamInstr));
+            if(index>=m->export_count) return 0;
+            *mfa=m->exports[index].info.mfa; return 1;
+        }
         size_t count=beam_code_module_function_count(m);
         for(size_t i=0;i<count;++i) {
             if(!beam_work_domain_charge(space->domain,1)) return 0;

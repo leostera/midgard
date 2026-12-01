@@ -49,6 +49,7 @@ const PROGRAMS: &[Program] = &[
     Program { name: "api_writable_init_test", sources: &["tests/api_writable_init_test.cpp"], link: Link::Api, defines: &[], posix: false },
     Program { name: "append_inference_test", sources: &["examples/hello_worker_http/append_inference_test.cpp"], link: Link::Api, defines: &[], posix: false },
     Program { name: "bor_test", sources: &["examples/hello_worker_http/bor_test.cpp"], link: Link::Api, defines: &[], posix: false },
+    Program { name: "c_api_native_test", sources: &["tests/c_api_native_test.c"], link: Link::Api, defines: &[], posix: false },
     Program { name: "c_api_test", sources: &["tests/c_api_test.c"], link: Link::Api, defines: &[], posix: false },
     Program { name: "callback_append_execution_test", sources: &["examples/hello_worker_http/append_inference_test.cpp"], link: Link::Api, defines: &["BEAM_CALLBACK_APPEND_FIXTURE"], posix: false },
     Program { name: "checked_list_test", sources: &["examples/hello_worker_http/checked_list_test.cpp"], link: Link::Api, defines: &[], posix: false },

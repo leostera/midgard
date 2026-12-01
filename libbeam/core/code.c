@@ -5,6 +5,7 @@
  * instruction ABI; this replaces the singleton loader/code-index architecture.
  */
 #include "code_internal.h"
+#include "native_internal.h"
 #include "atoms.h"
 #include "alias.h"
 #include "md5.h"
@@ -118,6 +119,7 @@ BeamCodeStatus beam_code_space_destroy(BeamCodeSpace *space)
     if(beam_atoms_destroy(space->atoms)!=BEAM_ATOM_OK) return BEAM_CODE_BUSY;
     beam_alias_space_destroy(space);
     if(space->pids && beam_pid_table_destroy(space->pids)!=BEAM_PID_OK) abort();
+    beam_code_release_natives(space);
     domain=space->domain; engine=space->engine;
     beam_release(domain,space); beam_engine_space_released(engine); return BEAM_CODE_OK;
 }
@@ -337,17 +339,23 @@ BeamCodeStatus beam_code_compile_prepared(LoaderState *prepared)
     BeamCodeStatus status;
     size_t rewrites=0,i;
     status=beam_verify_program(st); if(status!=BEAM_CODE_OK) return status;
-    if(module->activation==BEAM_MODULE_ON_LOAD_DENIED_NIF) {
+    if(module->activation==BEAM_MODULE_ON_LOAD_DENIED_NIF || module->activation==BEAM_MODULE_NATIVE) {
         size_t words;
+        const BeamNativeLibrary *library=module->activation==BEAM_MODULE_NATIVE?
+            beam_code_native_library(module->space,module->name):NULL;
         if(!module_imports_denied_nif(module) || !module->export_count ||
            !beam_size_mul(module->export_count,2,&words)) return BEAM_CODE_FORMAT;
         module->words=beam_palloc(st->program,words,sizeof(*module->words));
         if(!module->words) return st->program->error.status==BEAM_BEAM_LIMIT?BEAM_CODE_LIMIT:BEAM_CODE_NO_MEMORY;
         module->word_count=words;
         for(i=0;i<module->export_count;++i) {
-            BeamBifFn denied=beam_bif_deny_uninitialized_module;
+            /* An export the library defines calls the host; the others stay
+             * unavailable, as in a module whose NIF was denied. */
+            const BeamMFA *mfa=&module->exports[i].info.mfa;
+            BeamBifFn entry=beam_native_function(library,mfa->function,(unsigned)mfa->arity)?
+                beam_bif_native_call:beam_bif_deny_uninitialized_module;
             module->words[2*i]=op_call_bif_W;
-            memcpy(&module->words[2*i+1],&denied,sizeof(denied));
+            memcpy(&module->words[2*i+1],&entry,sizeof(entry));
             module->exports[i].dispatch.addresses[0]=module->words+2*i;
         }
         beam_program_discard_ops(st->program,1);
@@ -713,7 +721,10 @@ BeamCodeStatus beam_code_load_batch_with_policy(BeamCodeSpace *space,const BeamC
         BeamBeamStatus parse=beam_program_decode_staged(programs[i]);
         if(parse!=BEAM_BEAM_OK) { result=from_beam(parse); failed_program=programs[i]; batch_error(error,report,result,failed_program,i,programs[0]->transaction); goto rollback; }
         BeamOp *marker=on_load_marker(programs[i]);
-        if(marker) {
+        if(marker && beam_code_native_library(space,modules[i]->name) && module_imports_denied_nif(modules[i])) {
+            /* The host claimed this NIF module: bind it instead of running on_load. */
+            modules[i]->activation=BEAM_MODULE_NATIVE;
+        } else if(marker) {
             if(policy==BEAM_CODE_ON_LOAD_REJECT) {
                 result=BEAM_CODE_UNSUPPORTED; failed_program=programs[i];
                 programs[i]->error.stage="on_load"; programs[i]->error.offset=marker->offset;

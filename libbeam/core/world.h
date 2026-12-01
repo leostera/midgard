@@ -6,6 +6,7 @@
 #include "engine.h"
 #include "load_report.h"
 #include "capability.h"
+#include "native.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -55,6 +56,9 @@ BeamWorldStatus beam_world_load(BeamWorld *,BeamBytesView);
  * A binding never keeps its target alive: a stopped target behaves as an
  * unregistered name. */
 BeamWorldStatus beam_world_expose(BeamWorld *,BeamBytesView name);
+/* Gives the world a native library (native.h), before its module loads and
+ * before start. INVALID_STATE if the module has one or is loaded already. */
+BeamWorldStatus beam_world_add_natives(BeamWorld *,const BeamNativeLibrarySpec *);
 BeamWorldStatus beam_world_bind(BeamWorld *,BeamBytesView local,BeamWorld *target,BeamBytesView exposed);
 BeamWorldStatus beam_world_start(BeamWorld *,BeamBytesView module,BeamBytesView function,BeamBytesView input,BeamCall **);
 BeamWorldStatus beam_world_call(BeamWorld *,BeamBytesView module,BeamBytesView function,BeamBytesView input,BeamCall **);
