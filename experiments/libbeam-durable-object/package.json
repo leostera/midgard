@@ -1,0 +1,25 @@
+{
+	"name": "libbeam-durable-object",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"wasm": "./build.sh",
+		"worker": "./scripts/worker.sh",
+		"native": "./scripts/native.sh",
+		"smoke": "node scripts/smoke.ts / /hello/joe /sleep/50 /relay",
+		"dev": "cf dev --port 8791",
+		"check": "node scripts/check.mjs",
+		"typecheck": "cf workers types && tsc",
+		"deploy": "cf deploy"
+	},
+	"devDependencies": {
+		"@cloudflare/vite-plugin": "beta",
+		"cf": "^1.0.0-beta.10",
+		"typescript": "^7.0.2",
+		"vite": "^8.3.0"
+	},
+	"allowScripts": {
+		"workerd@1.20261127.1": true,
+		"workerd@1.20261129.1": true
+	}
+}

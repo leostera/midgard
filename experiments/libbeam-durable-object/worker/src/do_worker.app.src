@@ -1,0 +1,6 @@
+{application, do_worker,
+ [{description, "The worker in the libbeam Durable Object experiment"},
+  {vsn, "0.1.0"},
+  {modules, []},
+  {registered, []},
+  {applications, [kernel, stdlib, midgard]}]}.

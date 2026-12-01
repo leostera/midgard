@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.cloudflare/
+.wrangler/
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
+*.log
+.DS_Store
+
+# Built
+.build/
+worker/_build/
+worker/_checkouts/
+worker/rebar.lock
+src/generated/

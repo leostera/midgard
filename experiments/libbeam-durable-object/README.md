@@ -1,0 +1,89 @@
+# libbeam in a Durable Object
+
+An experiment (branch `exp/libbeam-durable-object`): one libbeam Isolate,
+compiled to WebAssembly, living in a Cloudflare Durable Object and serving a
+midgard worker. Every HTTP request becomes a `midgard.bytes.v1` frame, a call
+into the Isolate, and a response.
+
+**It works.** Deployed to `lostera-individual-account` (behind Access), the
+Worker answered its once-a-minute self-check correctly 76 times out of 76.
+Locally, under `cf dev`, it also runs what a Worker makes hard: processes that
+wait on timers, calls side by side in one Isolate, and two requests talking
+through processes.
+
+## What runs
+
+- **libbeam, built for wasm64 with Emscripten**: 708 KB of wasm, 246 KB
+  gzipped; the Worker starts in 5 ms. libbeam needs 64-bit words and pointers,
+  so it is wasm64 (memory64), with wasm exceptions for its C++ API.
+- **Host-driven libbeam** (`BEAM_HOST_DRIVEN`, set on its own for Emscripten
+  without threads): the Engine starts no threads; a wait on a call runs the
+  scheduler on the caller's thread instead, every process in the Isolate.
+- **`native/isolate.c`**: what JavaScript sees of libbeam. `md_boot` loads a
+  midgard shipment (what `midgard deploy` uploads); `md_call` starts a call;
+  `md_wait` runs the Isolate until it settles, or answers `MD_PENDING` when
+  nothing can run until time passes; `md_next_timer` says how long that is.
+- **`src/isolate.ts`**: calls into the Isolate, side by side. Time doesn't pass
+  while a Worker runs code, so while every call waits, it steps out to the
+  event loop (`setTimeout`) until the next timer or call deadline, then runs
+  the Isolate again. Calls fail after 10 s, as midgard's do.
+- **`src/index.ts`**: the Worker frames each request (`src/frames.ts`, the
+  same limits as `runtime/crates/midgard/src/protocol.rs`) and hands it to the
+  Durable Object named after the worker, which boots the Isolate from the
+  bundled shipment when it starts and keeps it in memory.
+- **`worker/`**: the worker it serves: `examples/erlang_worker`'s routes, plus
+  `/sleep/MS`, `/later` (`erlang:send_after`), `/relay` (two processes),
+  `/wait/NAME` and `/say/NAME/TEXT` (two requests meet), and `/forever`.
+
+## What we learned
+
+| | |
+|---|---|
+| Boot, 2-module worker | 15 ms; 236 KB in the Isolate, 1 MB at peak; 16 MB wasm instance |
+| Boot, 184-module worker (`io_lib`) | 2.6 s natively; 71 MB in the Isolate, **176 MB at peak** |
+| Production call (cron → Durable Object) | 115 ms wall p50, 458 ms max; ≤ 42 ms CPU |
+| Timers | on time, plus 3–15 ms |
+
+- **Memory is the wall.** A Durable Object has 128 MB for everything; the
+  wasm heap is capped at 96 MB here. A worker that pulls in `io_lib` peaks at
+  176 MB while loading. Workers this size need shaking (RFD0007 phase 3) or a
+  load that peaks lower.
+- **The Isolate is lost between requests a minute apart.** In production,
+  every self-check started a fresh Durable Object and booted again. State lives
+  only in memory; nothing is persisted.
+- **Background processes run only while a call waits.** No call, no scheduler:
+  a process left running after its response continues with the next request.
+- **One Isolate takes 64 calls at once** (libbeam's limit); beyond that a call
+  fails at once.
+
+## libbeam changes
+
+All small, and none change a threaded build's behavior:
+
+- `BEAM_HOST_DRIVEN` (`core/platform.h`, `engine.c`, `executor.c`,
+  `world.c`): one worker, never a thread; `beam_executor_run_inline` runs one
+  turn of its loop, and a host's wait calls it instead of sleeping.
+- `libbeam_engine_next_timer` / `Engine::next_timer_ns`: nanoseconds until
+  the earliest timer an Isolate waits on.
+- `Call::wait_until` times out at once in a host-driven build, rather than
+  spinning on a deadline only time passing could reach.
+- `bif_numeric.c`, `bit_float.c`: no `FENV_ACCESS` pragma on wasm, which has
+  one rounding mode.
+
+## Running it
+
+Needs Emscripten (`brew install emscripten`), rebar3, and a `midgard` binary.
+
+```sh
+npm install
+npm run wasm                                # libbeam → src/generated/libbeam.{mjs,wasm}
+MIDGARD=path/to/midgard npm run worker      # worker/ → src/generated/worker.bin
+npm run smoke                               # the wasm Isolate in Node
+npm run native && .build/native/smoke src/generated/worker.bin do_worker handle /relay
+npm run dev                                 # then, in another shell:
+npm run check                               # every route, against cf dev
+npm run deploy -- --profile lostera         # midgard-libbeam-do.lostera.me.cloudflare.dev
+```
+
+To tear down: delete the Worker `midgard-exp-libbeam-do` (its Durable Object
+namespace `BeamIsolate` goes with it).
