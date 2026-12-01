@@ -45,9 +45,8 @@ through processes.
 | Timers | on time, plus 3–15 ms |
 
 - **Memory is the wall.** A Durable Object has 128 MB for everything; the
-  wasm heap is capped at 96 MB here. A worker that pulls in `io_lib` peaks at
-  176 MB while loading. Workers this size need shaking (RFD0007 phase 3) or a
-  load that peaks lower.
+  wasm heap is capped at 96 MB here, and a wasm heap never shrinks, so what
+  counts is the peak while loading. See the Elixir worker below.
 - **The Isolate is lost between requests a minute apart.** In production,
   every self-check started a fresh Durable Object and booted again. State lives
   only in memory; nothing is persisted.
@@ -55,6 +54,31 @@ through processes.
   a process left running after its response continues with the next request.
 - **One Isolate takes 64 calls at once** (libbeam's limit); beyond that a call
   fails at once.
+
+## An Elixir worker
+
+`examples/hello_worker` (Jason, URI, the midgard SDK) runs in wasm64 as it
+does natively, at the same speed, but doesn't fit a Durable Object yet:
+
+| `hello_worker` | Modules | BEAM | Boot | In the Isolate | Peak (load) |
+|---|---|---|---|---|---|
+| As packed today | 443 | 7.5 MB | 4.0 s | 118 MB | 224 MB |
+| Shaken by function | 182 | 2.3 MB | 1.2 s | 35 MB | 142 MB |
+
+- **Shaking has to follow functions, not modules.** Elixir code imports the
+  compilers for error paths a request never takes (`request.query_string`
+  calls into `elixir_erl_pass` only if `request` isn't a map; `Jason` reaches
+  `elixir_module` through `Kernel.Utils`), so following imports keeps 354 of
+  the 443 modules. Following calls from the entrypoint keeps 182, and every
+  route still answers. `scripts/reach.escript` writes such an artifact; it
+  also keeps what external fun literals name, which libbeam needs at load.
+  It's an estimate of RFD0007 phase 3, not a sound shaker: names computed at
+  run time aren't followed.
+- **The load peaks at four times what it keeps,** for every worker measured
+  (1 MB for 236 KB, 142 MB for 35 MB, 224 MB for 118 MB). Loading in smaller
+  batches lowers it by a tenth at most, and breaks calls between modules in
+  different batches. Shaken and with a load that peaks near what it keeps,
+  `hello_worker` would fit.
 
 ## libbeam changes
 
@@ -79,10 +103,20 @@ npm install
 npm run wasm                                # libbeam → src/generated/libbeam.{mjs,wasm}
 MIDGARD=path/to/midgard npm run worker      # worker/ → src/generated/worker.bin
 npm run smoke                               # the wasm Isolate in Node
-npm run native && .build/native/smoke src/generated/worker.bin do_worker handle /relay
+npm run native && .build/native/smoke src/generated/worker.bin do_worker handle /relay 'POST /hello/joe hi'
 npm run dev                                 # then, in another shell:
 npm run check                               # every route, against cf dev
 npm run deploy -- --profile lostera         # midgard-libbeam-do.lostera.me.cloudflare.dev
+```
+
+To try another worker, pack it with `midgard pack`, then:
+
+```sh
+escript scripts/reach.escript APP.midgard SHAKEN.midgard functions   # optional
+node scripts/shipment.mjs SHAKEN.midgard /tmp/app.bin
+MD_MEMORY_MIB=1024 .build/native/smoke /tmp/app.bin Elixir.App __midgard_call__ /hello
+MAXIMUM_MEMORY=512MB npm run wasm                                     # a bigger heap, for Node only
+SHIPMENT=/tmp/app.bin MEMORY_MIB=1024 node scripts/smoke.ts /hello
 ```
 
 To tear down: delete the Worker `midgard-exp-libbeam-do` (its Durable Object

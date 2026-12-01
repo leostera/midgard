@@ -1,5 +1,6 @@
 // Runs the wasm Isolate in Node, as the Durable Object does: boot the
 // shipment, then GET each path. Usage: node scripts/smoke.ts PATH...
+// SHIPMENT and MEMORY_MIB override the bundled shipment and the 64 MiB limit.
 import { readFileSync } from "node:fs";
 import { decodeResponse, encodeRequest } from "../src/frames.ts";
 import { Isolate } from "../src/isolate.ts";
@@ -7,10 +8,10 @@ import { entryOf } from "../src/shipment.ts";
 
 const root = new URL("../src/generated/", import.meta.url);
 const isolate = await Isolate.create(new WebAssembly.Module(readFileSync(new URL("libbeam.wasm", root))));
-const shipment = new Uint8Array(readFileSync(new URL("worker.bin", root)));
+const shipment = new Uint8Array(readFileSync(process.env.SHIPMENT ?? new URL("worker.bin", root)));
 const entry = entryOf(shipment);
 let started = performance.now();
-isolate.boot(shipment, { memoryBytes: 64 << 20, workUnits: 10_000_000 });
+isolate.boot(shipment, { memoryBytes: Number(process.env.MEMORY_MIB ?? 64) << 20, workUnits: 10_000_000 });
 console.log(`booted ${entry.module} in ${Math.round(performance.now() - started)} ms`);
 for (const path of process.argv.slice(2)) {
 	const frame = encodeRequest({ method: "GET", path, query: "", headers: [], body: new Uint8Array() });

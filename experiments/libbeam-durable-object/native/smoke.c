@@ -37,16 +37,31 @@ static uint64_t now_ns(void)
     return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
 
-static size_t request(uint8_t *frame, const char *path)
+/* A request frame from "PATH" (a GET) or "METHOD PATH[?QUERY] [BODY]". */
+static size_t request(uint8_t *frame, const char *spec)
 {
-    size_t length = strlen(path), n = 0;
-    frame[n++] = 1; frame[n++] = 3;                       /* version, method size */
-    frame[n++] = (uint8_t)(length >> 8); frame[n++] = (uint8_t)length;
-    frame[n++] = 0; frame[n++] = 0;                       /* query */
+    const char *method = "GET", *target = spec, *body = "";
+    size_t method_size = 3;
+    const char *space = strchr(spec, ' ');
+    if (space) {
+        method = spec; method_size = (size_t)(space - spec); target = space + 1;
+        const char *rest = strchr(target, ' ');
+        body = rest ? rest + 1 : "";
+        target = strndup(target, rest ? (size_t)(rest - target) : strlen(target));
+    }
+    const char *question = strchr(target, '?');
+    size_t path_size = question ? (size_t)(question - target) : strlen(target);
+    const char *query = question ? question + 1 : "";
+    size_t query_size = strlen(query), body_size = strlen(body), n = 0;
+    frame[n++] = 1; frame[n++] = (uint8_t)method_size;
+    frame[n++] = (uint8_t)(path_size >> 8); frame[n++] = (uint8_t)path_size;
+    frame[n++] = (uint8_t)(query_size >> 8); frame[n++] = (uint8_t)query_size;
     frame[n++] = 0;                                       /* headers */
-    frame[n++] = 0; frame[n++] = 0;                       /* body */
-    memcpy(frame + n, "GET", 3); n += 3;
-    memcpy(frame + n, path, length); n += length;
+    frame[n++] = (uint8_t)(body_size >> 8); frame[n++] = (uint8_t)body_size;
+    memcpy(frame + n, method, method_size); n += method_size;
+    memcpy(frame + n, target, path_size); n += path_size;
+    memcpy(frame + n, query, query_size); n += query_size;
+    memcpy(frame + n, body, body_size); n += body_size;
     return n;
 }
 
@@ -94,9 +109,9 @@ int main(int argc, char **argv)
         unsigned long long ms = (now_ns() - started) / 1000000;
         const uint8_t *out = handle && !code ? md_result(handle) : NULL;
         size_t out_size = out ? md_result_size(handle) : 0;
-        if (code) printf("GET %s -> failed in %llu ms: %s\n", argv[i], ms, md_error());
-        else if (out_size < 5 || out[0] != 2) printf("GET %s -> not a response frame\n", argv[i]);
-        else printf("GET %s -> %u %.*s in %llu ms\n", argv[i], out[1] << 8 | out[2], (int)(out_size - 5), (const char *)out + 5, ms);
+        if (code) printf("%s -> failed in %llu ms: %s\n", argv[i], ms, md_error());
+        else if (out_size < 5 || out[0] != 2) printf("%s -> not a response frame\n", argv[i]);
+        else printf("%s -> %u %.*s in %llu ms\n", argv[i], out[1] << 8 | out[2], (int)(out_size - 5), (const char *)out + 5, ms);
         failed += code || out_size < 5 || out[0] != 2;
         if (handle) md_release(handle);
     }
