@@ -156,6 +156,9 @@ struct DevArgs {
     /// libbeam worker threads; 0 means one per CPU.
     #[arg(long, default_value_t = 0)]
     threads: u32,
+    /// Shut down when stdin closes, as it does when a parent tool exits.
+    #[arg(long)]
+    exit_on_stdin_close: bool,
     #[command(flatten)]
     log: LogArgs,
 }
@@ -650,7 +653,7 @@ async fn run_dev(args: DevArgs) -> ExitCode {
         }
     });
     let stop = async {
-        let reason = signal().await.unwrap_or("signal");
+        let reason = stop_requested(args.exit_on_stdin_close).await;
         info!(reason, "shutting down");
         tokio::spawn(async {
             if signal().await.is_some() {

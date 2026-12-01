@@ -4,9 +4,11 @@
 
 mod common;
 
+use std::io::{BufRead, BufReader};
 use std::net::SocketAddr;
 use std::path::Path;
-use std::time::Duration;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use midgard::config::WorkerSettings;
 use midgard::dev::{self, DevEvent, DevOptions};
@@ -41,6 +43,39 @@ fn rebuild_dep(root: &Path, defines: &[&str]) {
     let out = root.join("rebuild");
     common::compile("dep", &out, defines);
     std::fs::rename(out.join("dep.beam"), root.join("lib/dep/ebin/dep.beam")).unwrap();
+}
+
+/// The front doors run `midgard dev --exit-on-stdin-close` with stdin piped
+/// from their own VM, so the pipe closing, however the VM ends, stops it.
+#[test]
+fn stops_when_stdin_closes_if_asked() {
+    let root = common::demo_project("dev-stdin");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_midgard"))
+        .args(["dev", "--lib", "lib", "--app", "demo", "--threads", "2", "--listen", "127.0.0.1:0"])
+        .arg("--exit-on-stdin-close")
+        .arg(&root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let stdout = BufReader::new(child.stdout.take().unwrap());
+    let serving = stdout.lines().map_while(Result::ok).find(|line| line.starts_with("serving demo on "));
+    assert!(serving.is_some(), "midgard dev ended before it served demo");
+
+    drop(child.stdin.take());
+    let deadline = Instant::now() + STEP;
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            panic!("midgard dev kept running after its stdin closed");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(status.success(), "midgard dev exited with {status}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

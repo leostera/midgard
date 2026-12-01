@@ -316,7 +316,9 @@ pub fn build(kind: Kind, root: &Path, env: Option<&str>) -> Result<Option<Built>
     let Some(command) = build_command(kind, env) else { return Ok(None) };
     let started = Instant::now();
     let label = command.join(" ");
-    match run_build(root, &command) {
+    // Mix builds into _build/$MIX_ENV, which is where the pack reads.
+    let mix_env = env.filter(|_| kind == Kind::Mix);
+    match run_build(root, &command, mix_env) {
         Ok(()) => Ok(Some(Built { command: label, elapsed: started.elapsed() })),
         Err(output) => Err(BuildFailed { command: label, output }),
     }
@@ -335,12 +337,13 @@ fn build_command(kind: Kind, env: Option<&str>) -> Option<Vec<String>> {
 }
 
 /// Runs the build, returning its output when it fails.
-fn run_build(root: &Path, command: &[String]) -> Result<(), String> {
-    let output = Command::new(&command[0])
-        .args(&command[1..])
-        .current_dir(root)
-        .output()
-        .map_err(|error| format!("can't run {}: {error}", command[0]))?;
+fn run_build(root: &Path, command: &[String], mix_env: Option<&str>) -> Result<(), String> {
+    let mut build = Command::new(&command[0]);
+    build.args(&command[1..]).current_dir(root);
+    if let Some(env) = mix_env {
+        build.env("MIX_ENV", env);
+    }
+    let output = build.output().map_err(|error| format!("can't run {}: {error}", command[0]))?;
     if output.status.success() {
         return Ok(());
     }
