@@ -31,13 +31,18 @@ defmodule Packer.Rebar3Test do
         assert manifest["entrypoint"]["module"] == "erlang_worker"
         assert manifest["entrypoint"]["function"] == "handle"
         assert manifest["entrypoint"]["protocol"] == "midgard.bytes.v1"
-        assert Enum.map(manifest["modules"], & &1["name"]) == ["erlang_worker", "midgard"]
+
+        assert Enum.map(manifest["modules"], & &1["name"]) == [
+                 "erlang_worker",
+                 "midgard",
+                 "midgard_sqlite"
+               ]
 
         assert manifest["dependencies"] ==
                  [
                    %{
                      "app" => "midgard",
-                     "modules" => ["midgard"],
+                     "modules" => ["midgard", "midgard_sqlite"],
                      "version" => "0.4.0"
                    }
                  ]

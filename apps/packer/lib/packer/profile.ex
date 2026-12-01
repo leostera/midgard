@@ -10,6 +10,9 @@ defmodule Packer.Profile do
   # These standard-library BEAMs contain host-only functions unreachable to a
   # supported guest; native libbeam, not static imports, enforces capabilities.
   @runtime_owners ~w(erts kernel stdlib elixir compiler syntax_tools iex crypto logger)
+  # The Midgard SDK's NIF stub modules, which the host binds (libbeam RFD0005)
+  # and a guest can't load native code through.
+  @platform_modules ~w(midgard_sqlite)
   # Snapshot of the actual bounded profile, not generic opcode presence as authority.
   @profile_revision "libbeam:5a8c663b"
   @unavailable_ops ~w(get_map_elements put_map_assoc put_map_exact has_map_fields is_map new_map make_fun2 is_port)a
@@ -42,9 +45,11 @@ defmodule Packer.Profile do
     Enum.reduce_while(manifest["modules"], :ok, fn module, :ok ->
       path = Path.join(dir, module["path"])
 
+      trusted? = module["owner"] in @runtime_owners or module["name"] in @platform_modules
+
       with {:ok, entries} <- imports(path),
-           :ok <- reject_on_load(path, module["owner"] in @runtime_owners) do
-        case {module["owner"] in @runtime_owners, Enum.find(entries, &host_import?/1)} do
+           :ok <- reject_on_load(path, trusted?) do
+        case {trusted?, Enum.find(entries, &host_import?/1)} do
           {_, nil} ->
             {:cont, :ok}
 
