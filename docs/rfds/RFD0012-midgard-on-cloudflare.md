@@ -15,7 +15,7 @@ Midgard apps written in Erlang, Elixir or Gleam deploy to Cloudflare as Workers 
 The experiment on branch `exp/libbeam-durable-object` ran a libbeam Isolate, compiled to wasm64, in a Durable Object and in local workerd. It served a midgard worker correctly in production: timers, calls side by side in one Isolate, and two requests messaging each other through processes. libbeam is 708 KB of wasm (246 KB gzipped), the Worker starts in 4 ms, and a small app boots in about 15 ms. Cloudflare is now a place midgard apps can run, but only as an experiment:
 
 - **Nothing but the experiment can build or deploy one.** It is a hand-made directory of scripts, a C shim and TypeScript that one person can drive.
-- **An app can't use its platform.** A Durable Object's value is its storage, alarms and identity. Today the Isolate can't reach any of them: libbeam has no way for Erlang code to call into its host. The only way in is a call, and the only way out is its result.
+- **An app can't use its platform.** A Durable Object's value is its storage, alarms and identity. Today the Isolate can't reach any of them: libbeam has no way for Erlang code to call into the program that embeds it. The only way in is a call, and the only way out is its result.
 - **What an app may rely on is undefined.** An object can be evicted at any moment; Cloudflare commits writes in batches and holds responses until writes are durable; time doesn't pass while a Worker runs code. None of this is written down for Erlang code, which assumes processes and timers live until stopped.
 - **The self-hosted story is separate.** The `midgard` binary runs workers on your machines (RFD0006). An app written for Cloudflare should run there too, and not be rewritten.
 
@@ -32,7 +32,7 @@ The experiment on branch `exp/libbeam-durable-object` ran a libbeam Isolate, com
 
 - **Self-hosted objects now.** The runtime implementing objects is a separate RFD; this one only keeps the APIs portable.
 - **Hiding Cloudflare's limits.** An object has 128 MB of memory and one thread. Apps that need more don't fit.
-- **Every binding.** KV, R2, D1, Queues, WebSockets and Workflows come later, on the same host interface.
+- **Every binding.** KV, R2, D1, Queues, WebSockets and Workflows come later, as more native functions.
 - **Durable processes.** Processes are not persisted or migrated. An object's processes live only as long as its Isolate.
 - **A security boundary.** libbeam is not one. Durable Objects isolate objects from each other; nothing in this design isolates code within an app.
 
@@ -206,26 +206,27 @@ Workers follow rules 1 and 2. A Worker has no storage and no `init/1`, and Cloud
 
 ### Turns, atomicity and durability
 
-A **turn** is one uninterrupted run of an object's Isolate: from an event (a request arriving, a timer coming due, a host call completing) until nothing can run. A turn is synchronous JavaScript, so Cloudflare's rules for writes with no `await` between them apply to it:
+A **turn** is one uninterrupted run of an object's Isolate: from an event (a request arriving, a timer coming due, a pending native call completing) until nothing can run. A turn is synchronous JavaScript, so Cloudflare's rules for writes with no `await` between them apply to it:
 
 - **All the writes of one turn commit atomically,** across every process that ran in it.
 - **Every response sent after a turn waits until its writes are durable** (Cloudflare's output gates). A client never sees an answer that depends on a write that could still be lost.
 - **Each statement is atomic and immediately visible** to every process in the object. There is one database and one thread.
 
-What a turn doesn't give is **isolation between processes.** libbeam preempts processes by reductions, so two processes can interleave between their statements, within one turn. A read-then-write in one process can lose an update made by another. Erlang's answer applies: one process owns each piece of state, as a `gen_server` does. For writes that must happen together, `midgard_sql:transaction/1` takes a list of statements and runs them in one host call, inside Cloudflare's `transactionSync`. No Erlang code runs between them, and any failure rolls them all back.
+What a turn doesn't give is **isolation between processes.** libbeam preempts processes by reductions, so two processes can interleave between their statements, within one turn. A read-then-write in one process can lose an update made by another. Erlang's answer applies: one process owns each piece of state, as a `gen_server` does. For writes that must happen together, `midgard_sql:transaction/1` takes a list of statements and runs them in one native call, inside Cloudflare's `transactionSync`. No Erlang code runs between them, and any failure rolls them all back.
 
 A transaction that runs Erlang code, `midgard_sql:transaction(fun() -> ... end)`, would need the host to start the transaction from its event loop and libbeam to run only that process until the fun returns. This is planned for a later phase (see Rollout). The fun could not wait on a message or a timer.
 
-### The host interface in libbeam
+### Native bindings
 
-libbeam gains one way for Erlang code to call its host, in two forms. Both work in threaded and host-driven builds.
+The platform API reaches the host through native bindings (libbeam [RFD0005](../../libbeam/docs/rfds/RFD0005-native-bindings.md)). Guest code still can't load native code. The program embedding libbeam defines native libraries and grants each Isolate the ones it may use:
 
-- **Host functions:** a call such as `midgard_host:call(Name, Args)` goes to a callback the host registered on the Isolate. The callback runs synchronously on the scheduler's thread and returns a result. Args and result cross as external term format, limited to data: pids, references, ports and funs raise `badarg`, as they already do in messages between Isolates. The callback must not call libbeam or wait. SQL, the term store, the environment and object identity are host functions, because the Durable Object APIs behind them are synchronous.
-- **Host completions:** a host function may answer `{pending, Ref}`. The host later completes `Ref` with a term, which arrives as the message `{midgard_host, Ref, Result}` in the calling process. Calls to other objects and `fetch` work this way. A process waiting on a completion is waiting on a message, so the object stays busy, and the call's deadline still applies.
+- **The SDK modules are ordinary NIF modules.** `midgard_sql`, `midgard_store`'s low level, `midgard_alarm`, `midgard_backup` and `midgard_object` ship in `midgard_erlang` as Erlang code. Each has stub functions and an `on_load` that calls `erlang:load_nif("midgard_platform", 0)`. Elixir and Gleam wrap them.
+- **The host answers that `load_nif`.** The runtime package's shim defines `midgard_platform` and its functions. Each forwards to JavaScript, which calls the Durable Object API. Arguments and results cross as external term format and hold only data.
+- **What is granted depends on the entry.** An object's Isolate gets storage, alarms, restores and calls. A Worker's gets calls and the environment, so in a Worker `midgard_sql` isn't loaded and its functions raise `not_loaded`. The `midgard` runtime grants what it implements, and later defines the same library in Rust.
+- **Synchronous functions answer at once.** SQL, the term store, alarms, identity and the environment do, because the Durable Object APIs behind them are synchronous. A native function blocks the whole Isolate while it runs, which is fine for a Durable Object's SQLite: it's in-process, and answers in microseconds to milliseconds.
+- **Asynchronous functions answer later.** Calls to other objects and `fetch` answer `pending`, and the runtime completes the ticket when the Promise settles. The calling process waits inside the call, and the rest of its Isolate keeps running. A process waiting on a ticket keeps the object busy, and the call's deadline still applies.
 
-Host calls are a capability the host grants each Isolate, like the ones libbeam already denies (ports, NIFs, code loading). An Isolate without it gets `{error, unavailable}`. That's what a Worker gets for storage, and what the `midgard` runtime returns until it implements objects.
-
-A host function blocks the whole Isolate while it runs. That is fine for a Durable Object's SQLite, which is in-process and returns in microseconds to milliseconds. Anything slower must be a completion.
+Apps can add their own: a native library defined in `src/index.ts` and a stub module in the app, for a binding Midgard doesn't cover.
 
 ### SQL
 
@@ -320,23 +321,23 @@ The runtime package's Vite plugin (`cf dev` and `cf deploy` are built on Vite) a
 - A response never depends on a write that could still be lost.
 - The writes of one turn commit atomically.
 - Stored and transferred terms contain no pids, references, ports or funs.
-- A host function never calls back into libbeam.
+- A native function never calls back into libbeam.
 - App code sees Midgard's APIs, never Cloudflare's. Only the runtime package talks to Cloudflare.
 - The three SDKs behave the same, because Elixir and Gleam wrap the Erlang implementation.
 
 ### Security and privacy
 
-Each object's storage is private to it, as Cloudflare guarantees. Host calls are a capability per Isolate, and an app gets only the host functions its kind of entry needs. Secrets come from the Worker's environment through a host function and are never in the shipment. libbeam remains no security boundary within an app.
+Each object's storage is private to it, as Cloudflare guarantees. Native libraries are granted per Isolate, and an app gets only the functions its kind of entry needs. Secrets come from the Worker's environment through a native function and are never in the shipment. libbeam remains no security boundary within an app.
 
 ### Observability
 
-`logger` and `io` output becomes `console.log` lines through a host function: JSON with the object's name and the request's ID. Workers Logs then show them with the invocation. Host calls record their duration and failures the same way.
+`logger` and `io` output becomes `console.log` lines through a native function: JSON with the object's name and the request's ID. Workers Logs then show them with the invocation. Native calls record their duration and failures the same way.
 
 ### Rollout
 
-1. **libbeam:** the host-driven mode, from the experiment, and the host interface, with tests in threaded and host-driven builds.
+1. **libbeam:** the host-driven mode, from the experiment, and native bindings (libbeam RFD0005), with tests in threaded and host-driven builds.
 2. **The runtime package and `create-midgard`:** workers and objects serving requests, the Vite plugin, and the three languages, from the experiment's code.
-3. **Storage:** `midgard_sql`, `midgard_store` and `midgard_alarm` in the three SDKs, and their host functions.
+3. **Storage:** `midgard_sql`, `midgard_store` and `midgard_alarm` in the three SDKs, and their native functions.
 4. **Between objects:** `midgard_object`, restores, the environment and `fetch`.
 5. **Transactions over Erlang code:** `midgard_sql:transaction/1` with a fun.
 
@@ -346,8 +347,8 @@ Apps beyond a few dozen modules need RFD0007's shaking and a libbeam load that d
 
 - **Two implementations of the object model to keep alike,** once the runtime offers objects too, and Cloudflare's shape constrains both: one alarm per object, whole-database restores, 128 MB.
 - **Erlang developers need Node** to deploy to Cloudflare, though not to write JavaScript.
-- **A host function stalls the whole Isolate.** That is cheap for SQLite and a trap for anything slower that someone makes synchronous.
-- **libbeam grows a host interface,** a new surface in an engine whose denial list exists to keep the host out.
+- **A synchronous native function stalls the whole Isolate.** That is cheap for SQLite and a trap for anything slower that someone makes synchronous.
+- **libbeam lets the host in,** through native libraries, in an engine whose denial list exists to keep native code out.
 - **Each object is its own wasm instance and loads its own copy of the app's code,** so objects of a class that share a V8 isolate share its 128 MB. How many fit together is unknown.
 - **Objects boot often.** Hibernation after 10 idle seconds is what makes idle objects free, and it means a bursty object pays its boot again and again.
 
@@ -355,11 +356,11 @@ Apps beyond a few dozen modules need RFD0007's shaking and a libbeam load that d
 
 ### Proposed design
 
-Workers and objects, an Isolate as a cache with storage as the truth, and a small Erlang API over a host interface. This matches what Cloudflare guarantees, says it in BEAM terms, and leaves the runtime free to implement the same contract.
+Workers and objects, an Isolate as a cache with storage as the truth, and a small Erlang API over native bindings. This matches what Cloudflare guarantees, says it in BEAM terms, and leaves the runtime free to implement the same contract.
 
 ### Expose Cloudflare's JavaScript APIs to Erlang directly
 
-A general bridge that calls any JavaScript function would be less work and cover every binding at once. It would tie every app to Cloudflare, put JavaScript values in Erlang code, and make the turn rules something each app rediscovers. A narrow API can define its behavior. The host interface leaves room for an app's own host functions, registered in `src/index.ts`, as an escape hatch.
+A general bridge that calls any JavaScript function would be less work and cover every binding at once. It would tie every app to Cloudflare, put JavaScript values in Erlang code, and make the turn rules something each app rediscovers. A narrow API can define its behavior. Native bindings leave room for an app's own, defined in `src/index.ts`, as an escape hatch.
 
 ### Store terms with Cloudflare's key-value API
 
