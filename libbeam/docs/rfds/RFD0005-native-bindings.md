@@ -42,7 +42,7 @@ Loading arbitrary shared objects would answer all three, and would let any shipm
 A Rust host (with the `libbeam` crate) offering SQL to an Isolate:
 
 ```rust
-let mut sql = NativeLibrary::new("midgard_platform", "midgard_sql");
+let mut sql = NativeLibrary::new("midgard_platform", "midgard_sqlite");
 sql.function("query", 2, |args| {
     let [Term::Binary(sql), Term::List(params)] = args.as_slice() else { return Err(Term::atom("badarg")) };
     Ok(run_query(sql, params)?)          // a Term, encoded for the Isolate
@@ -64,7 +64,7 @@ static libbeam_native_status query(void *context, libbeam_native_call *call)
 }
 
 static const libbeam_native_function functions[] = {{"query", 2, query}};
-libbeam_native_library library = {"midgard_platform", "midgard_sql", functions, 1, NULL, NULL, &db};
+libbeam_native_library library = {"midgard_platform", "midgard_sqlite", functions, 1, NULL, NULL, &db};
 libbeam_engine_define_natives(engine, &library);
 
 const char *natives[] = {"midgard_platform"};
@@ -79,7 +79,7 @@ libbeam_isolate_create(engine, &options, &isolate);
 The guest's module is an ordinary NIF module. It ships in the guest's code, with its docs and specs:
 
 ```erlang
--module(midgard_sql).
+-module(midgard_sqlite).
 -export([query/2]).
 -on_load(init/0).
 
@@ -89,7 +89,7 @@ init() -> erlang:load_nif("midgard_platform", 0).
 query(_Sql, _Params) -> erlang:nif_error(not_loaded).
 ```
 
-`midgard_sql:query(<<"SELECT 1">>, [])` now runs the host's `query`. In an Isolate without `midgard_platform`, `load_nif` is denied as it is today, and `query/2` raises `not_loaded`.
+`midgard_sqlite:query(<<"SELECT 1">>, [])` now runs the host's `query`. In an Isolate without `midgard_platform`, `load_nif` is denied as it is today, and `query/2` raises `not_loaded`.
 
 ### Answering later
 
@@ -212,7 +212,7 @@ In a threaded build, an Isolate runs on one worker at a time, so the functions c
 ## Testing
 
 - **Unit tests, in threaded and host-driven builds:** define, grant, bind, return, raise and pending; completion from another thread; abandonment on exit and on stop; refusal of an ungranted name, a wrong module, a non-data argument or result, and a double answer.
-- **Fixtures:** a stub module like `midgard_sql`, and OTP's `crypto` stubs bound to a small test library, to show an existing NIF module loading unchanged.
+- **Fixtures:** a stub module like `midgard_sqlite`, and OTP's `crypto` stubs bound to a small test library, to show an existing NIF module loading unchanged.
 - **Fuzzing:** the external term format decoder for host results, with the existing fuzz replay corpus.
 
 ## Drawbacks
