@@ -9,7 +9,7 @@ Try it at [midgard.leostera.dev](https://midgard.leostera.dev), or call the demo
 
 ## What you get
 
-- **Live in about 15 seconds.** One command builds your worker, ships only the code it can reach, and prints a URL that answers. A hello-world worker goes from the command to a live URL in [about 15 seconds](bench/README.md).
+- **Live in about 15 seconds.** One command builds your worker and prints a URL that answers.
 - **A URL for every deploy.** Each deploy gets its own address, and what it serves never changes, so a link you share keeps showing what you shipped.
 - **Your tools, your tests.** Build with Mix, rebar3, or Gleam, and test with `mix test` or `rebar3 eunit` like any other project.
 - **Failures stay small.** Each worker has its own memory and time limits. A request that runs away fails on its own, and the worker keeps serving.
@@ -70,11 +70,11 @@ mix archive.install hex midgard_packer --force
 mix archive.install hex midgard_cli --force
 
 gleam new hello_worker && cd hello_worker
-gleam remove gleam_stdlib
+gleam remove gleam_stdlib        # the worker doesn't need it, and the upload stays small
 gleam add midgard_gleam@0.4.0
 ```
 
-Removing `gleam_stdlib` keeps the upload to your code and the SDK. Replace `src/hello_worker.gleam` with:
+Replace `src/hello_worker.gleam` with:
 
 ```gleam
 import midgard
@@ -155,9 +155,6 @@ To develop and pack workers, it needs OTP 29, and Elixir workers need a recent b
 $ midgard dev
 serving hello_worker on http://127.0.0.1:8080
 watching /home/joe/hello_worker
-built with mix compile in 1.6 s
-packed 443 modules, 7.5 MB in 0.2 s; 443 changed
-deployed 86b0afd3272c (loaded in 4.9 s)
 $ curl http://127.0.0.1:8080/
 Hello Joe!
 ```
@@ -192,20 +189,8 @@ Found a bug or have an idea? [Open an issue](https://github.com/leostera/midgard
 ## Learn more
 
 - **Write a worker:** the [Elixir API](docs/worker-request-api.md), [Erlang projects](docs/erlang-projects.md), and examples in [Elixir](examples/hello_worker/README.md), [Erlang](examples/erlang_worker/README.md), [Gleam](examples/gleam_worker/README.md), [Elixir with Erlang](examples/mixed_worker/README.md), and a [to-do app](examples/todo/README.md).
-- **Package and inspect a worker:** [Packer](docs/packer.md).
 - **Run workers yourself:** [the `midgard` binary](runtime/README.md).
 - **How Midgard works:** [architecture, benchmarks, and design documents](docs/how-it-works.md).
-
-The packages are on Hex, under the MIT license:
-
-| Package | What it gives you |
-| --- | --- |
-| [`midgard`](https://hex.pm/packages/midgard) | The Elixir SDK: `Midgard.Worker` and the request and response structs |
-| [`midgard_cli`](https://hex.pm/packages/midgard_cli) | `mix midgard.new` and `mix midgard.deploy` |
-| [`midgard_packer`](https://hex.pm/packages/midgard_packer) | Builds and inspects shipments for Mix, rebar3, and Gleam projects |
-| [`midgard_erlang`](https://hex.pm/packages/midgard_erlang) | The Erlang SDK: `midgard:serve/2` and the request and response records |
-| [`midgard_gleam`](https://hex.pm/packages/midgard_gleam) | The Gleam SDK: `midgard.serve` and the `Request` and `Response` types |
-| [`rebar3_midgard`](https://hex.pm/packages/rebar3_midgard) | `rebar3 midgard pack`, `inspect`, and `deploy` |
 
 ## License
 
