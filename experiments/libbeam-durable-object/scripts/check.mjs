@@ -1,6 +1,10 @@
 // Sends the example worker's requests to a running deployment (cf dev by
 // default) and checks the answers. Usage: node scripts/check.mjs [BASE_URL]
+// CF_ACCESS_TOKEN, when set, goes along for Cloudflare Access.
 const base = process.argv[2] ?? "http://localhost:8791";
+const access = process.env.CF_ACCESS_TOKEN;
+const fetch = (url, init = {}) =>
+	globalThis.fetch(url, { ...init, headers: { ...init.headers, ...(access ? { "cf-access-token": access } : {}) } });
 const checks = [
 	["GET", "/", 200, "Hello Joe!"],
 	["GET", "/hello", 200, "hello, world!"],
