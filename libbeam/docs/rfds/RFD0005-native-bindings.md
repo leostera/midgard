@@ -193,7 +193,7 @@ libbeam_error *libbeam_isolate_fail(libbeam_isolate *isolate, libbeam_ticket tic
 - `complete` makes the call return the term; `fail` makes it raise `error` with it. Both may be called from any thread, at any time after the function returned, except from inside a native function. In a threaded build they wake the process. In a host-driven build the process runs at the host's next wait.
 - A ticket completes once. Completing an unknown, completed or abandoned ticket returns `LIBBEAM_ERROR_INVALID_STATE` and changes nothing.
 - If the waiting process exits, or its Isolate stops, the ticket is **abandoned**. The library's optional `cancel(context, ticket)` callback tells the host, which may stop the work. A later `complete` is refused.
-- A process waiting on a ticket counts as waiting on a message. To a host-driven host, which asks `libbeam_engine_next_timer` when to wait again (branch `exp/libbeam-durable-object`), it waits on nothing visible. The host knows the call is pending, because it holds the ticket.
+- A process waiting on a ticket counts as waiting on a message. To a host-driven host, which asks `libbeam_engine_next_timer` when to wait again (`experiments/libbeam-durable-object`), it waits on nothing visible. The host knows the call is pending, because it holds the ticket.
 
 ### Threads
 
@@ -216,7 +216,7 @@ In a threaded build, an Isolate runs on one worker at a time, so the functions c
 
 ## Rollout
 
-1. **Synchronous calls** (return and raise), in C and C++. Built on branch `exp/libbeam-durable-object`, where `midgard_sqlite` runs on a Durable Object's SQLite through it, in production.
+1. **Synchronous calls** (return and raise), in C and C++. Built, and used by `experiments/libbeam-durable-object`, where `midgard_sqlite` runs on a Durable Object's SQLite through it, in production.
 2. **Pending calls and tickets,** for asynchronous host work.
 3. **The Rust binding** in the `libbeam` crate, for the `midgard` runtime.
 4. **Running `on_load`,** with load info, once libbeam runs `on_load` at all.

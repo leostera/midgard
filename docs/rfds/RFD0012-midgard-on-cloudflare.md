@@ -12,7 +12,7 @@ Midgard apps written in Erlang, Elixir or Gleam deploy to Cloudflare as Workers 
 
 ## Motivation
 
-The experiment on branch `exp/libbeam-durable-object` ran a libbeam Isolate, compiled to wasm64, in a Durable Object and in local workerd. It served a midgard worker correctly in production: timers, calls side by side in one Isolate, and two requests messaging each other through processes. libbeam is 708 KB of wasm (246 KB gzipped), the Worker starts in 4 ms, and a small app boots in about 15 ms. Cloudflare is now a place midgard apps can run, but only as an experiment:
+The experiment in `experiments/libbeam-durable-object` ran a libbeam Isolate, compiled to wasm64, in a Durable Object and in local workerd. It served a midgard worker correctly in production: timers, calls side by side in one Isolate, and two requests messaging each other through processes. libbeam is 708 KB of wasm (246 KB gzipped), the Worker starts in 4 ms, and a small app boots in about 15 ms. Cloudflare is now a place midgard apps can run, but only as an experiment:
 
 - **Nothing but the experiment can build or deploy one.** It is a hand-made directory of scripts, a C shim and TypeScript that one person can drive.
 - **An app can't use its platform.** A Durable Object's value is its storage, alarms and identity. Today the Isolate can't reach any of them: libbeam has no way for Erlang code to call into the program that embeds it. The only way in is a call, and the only way out is its result.

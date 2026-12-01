@@ -119,10 +119,38 @@ accounted memory and handled under a fresh invocation work budget, so a message 
 exhausts it kills only the process that received it. A message the service lacks memory for is
 dropped, as one sent to a dead process would be; it never fails the client.
 
+## Native functions from the host
+
+Guest code can't load native code, but the program embedding libbeam can give an Isolate
+functions of its own, for a NIF stub module the guest ships (an `on_load` that calls
+`erlang:load_nif/2`, and stubs that call `erlang:nif_error/1`):
+
+```c
+static const libbeam_native_function functions[] = {{"query", 2, query}};
+libbeam_native_library library = {"my_platform", "my_sqlite", functions, 1, &db};
+libbeam_isolate_add_natives(isolate, &library);   /* before my_sqlite loads */
+```
+
+libbeam binds `my_sqlite` when it loads, instead of running its `on_load`: each export the
+library defines calls the host's function, and the others stay unavailable, as in a module
+whose NIF was denied. A function gets its arguments as one list in external term format and answers
+once, with `libbeam_native_return` or `libbeam_native_raise`. Arguments and answers hold data
+only, as messages between Isolates do. The C++ API has the same as `Isolate::add_natives`. The
+design is in [RFD0005](docs/rfds/RFD0005-native-bindings.md).
+
+## Without threads
+
+Built for a host with no threads, such as WebAssembly in a Cloudflare Worker
+(`BEAM_HOST_DRIVEN`, set on its own for Emscripten without pthreads), the Engine starts no
+threads. Waiting on a call runs the Isolate on the caller's thread; when nothing can run until
+a timer is due, the wait returns, and `libbeam_engine_next_timer` says how long the host should
+let pass before it waits again. [`experiments/libbeam-durable-object`](../experiments/libbeam-durable-object)
+runs an Isolate this way in a Durable Object.
+
 libbeam is built additively from selected BEAM components, rather than by stripping
 a whole OTP runtime down. It implements a selected BEAM profile—not a full OTP node—and
 grants no ambient filesystem, network, port, distribution, host-control, or
-native-library authority. The C core and thin C++ interface provide an experimental
+native-library authority: native functions are only those its host adds. The C core and thin C++ interface provide an experimental
 embedding surface, not a security boundary for untrusted workloads.
 
 ## Embedding from C, Rust or anything else

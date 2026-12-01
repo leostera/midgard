@@ -1,9 +1,8 @@
 # libbeam in a Durable Object
 
-An experiment (branch `exp/libbeam-durable-object`): one libbeam Isolate,
-compiled to WebAssembly, living in a Cloudflare Durable Object and serving a
-midgard worker. Every HTTP request becomes a `midgard.bytes.v1` frame, a call
-into the Isolate, and a response.
+An experiment: one libbeam Isolate, compiled to WebAssembly, living in a
+Cloudflare Durable Object and serving a midgard worker. Every HTTP request
+becomes a `midgard.bytes.v1` frame, a call into the Isolate, and a response.
 
 **It works.** Deployed to `lostera-individual-account` (behind Access), the
 Worker answered its once-a-minute self-check correctly 76 times out of 76.
