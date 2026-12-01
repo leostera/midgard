@@ -55,6 +55,78 @@ static uint32_t be(const uint8_t *p, int bytes)
     return value;
 }
 
+/* The platform the Isolate's guest reaches through midgard_sqlite, a NIF stub
+ * module libbeam binds to these functions (libbeam RFD0005). Each forwards
+ * its arguments, external term format, to the JavaScript host, which answers
+ * with md_answer before it returns. */
+static const uint8_t *answer;
+static size_t answer_size;
+static int answer_raised;
+
+/* The host's answer to the native call in progress: bytes from md_alloc,
+ * which the call frees once libbeam has copied them. */
+EXPORT void md_answer(const uint8_t *bytes, size_t size, int raised)
+{
+    answer = bytes;
+    answer_size = size;
+    answer_raised = raised;
+}
+
+#if defined(__EMSCRIPTEN__)
+EM_JS(void, md_native, (const char *name, const uint8_t *args, size_t size), {
+    Module["nativeCall"](UTF8ToString(Number(name)), Number(args), Number(size));
+});
+#else
+/* Native builds (scripts/native.sh) have no platform. */
+static void md_native(const char *name, const uint8_t *args, size_t size)
+{
+    static const uint8_t unavailable[] = {131, 119, 11, 'u', 'n', 'a', 'v', 'a', 'i', 'l', 'a', 'b', 'l', 'e'};
+    (void)name; (void)args; (void)size;
+    uint8_t *copy = malloc(sizeof unavailable);
+    if (copy) memcpy(copy, unavailable, sizeof unavailable);
+    md_answer(copy, copy ? sizeof unavailable : 0, 1);
+}
+#endif
+
+static libbeam_native_status forward(const char *name, libbeam_native_call *call)
+{
+    const uint8_t *args = NULL;
+    size_t size = 0;
+    libbeam_native_args(call, &args, &size);
+    answer = NULL;
+    answer_size = 0;
+    answer_raised = 0;
+    md_native(name, args, size);
+    if (!answer) return LIBBEAM_NATIVE_RETURNED; /* unanswered: the guest raises native_error */
+    int raised = answer_raised;
+    libbeam_error *error = raised ? libbeam_native_raise(call, answer, answer_size)
+                                  : libbeam_native_return(call, answer, answer_size);
+    free((void *)answer);
+    answer = NULL;
+    libbeam_error_delete(error);
+    return raised ? LIBBEAM_NATIVE_RAISED : LIBBEAM_NATIVE_RETURNED;
+}
+
+static libbeam_native_status query_2(void *context, libbeam_native_call *call)
+{
+    (void)context;
+    return forward("query/2", call);
+}
+static libbeam_native_status query_3(void *context, libbeam_native_call *call)
+{
+    (void)context;
+    return forward("query/3", call);
+}
+static libbeam_native_status transaction_1(void *context, libbeam_native_call *call)
+{
+    (void)context;
+    return forward("transaction/1", call);
+}
+
+static const libbeam_native_function sqlite_functions[] = {
+    {"query", 2, query_2}, {"query", 3, query_3}, {"transaction", 1, transaction_1}};
+static const libbeam_native_library sqlite_library = {"midgard_platform", "midgard_sqlite", sqlite_functions, 3, NULL};
+
 EXPORT void *md_alloc(size_t size) { return malloc(size ? size : 1); }
 EXPORT void md_free(void *pointer) { free(pointer); }
 EXPORT const char *md_error(void) { return message; }
@@ -92,6 +164,7 @@ EXPORT int md_boot(const uint8_t *shipment, size_t size, size_t memory_limit_byt
     options.worker_threads = 1;
     int code = record(libbeam_engine_create(&options, &engine));
     if (!code) code = record(libbeam_isolate_create(engine, NULL, &isolate));
+    if (!code) code = record(libbeam_isolate_add_natives(isolate, &sqlite_library));
     if (!code) code = record(libbeam_isolate_load_modules(isolate, modules, count, LIBBEAM_ON_LOAD_DEFER_DENIED_NIF));
     free(modules);
     return code;

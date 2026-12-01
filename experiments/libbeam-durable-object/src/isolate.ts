@@ -2,6 +2,7 @@
 // boot it from a midgard shipment, then call it with bytes. libbeam is built
 // for wasm64, so pointers and sizes cross into JavaScript as BigInts.
 import createLibbeam, { type MainModule } from "./generated/libbeam.mjs";
+import type { Natives } from "./sqlite.ts";
 
 /** A libbeam error: its libbeam_error_code and message. */
 export class IsolateError extends Error {
@@ -28,23 +29,52 @@ type Pending = {
 
 export class Isolate {
 	#wasm: MainModule;
+	#natives: Natives | undefined;
 	#calls = new Set<Pending>();
 	#timer: ReturnType<typeof setTimeout> | undefined;
 
-	private constructor(wasm: MainModule) {
+	private constructor(wasm: MainModule, natives: Natives | undefined) {
 		this.#wasm = wasm;
+		this.#natives = natives;
 	}
 
-	/** Instantiates libbeam from its compiled module, as Workers import it. */
-	static async create(module: WebAssembly.Module): Promise<Isolate> {
-		const wasm = await createLibbeam({
+	/**
+	 * Instantiates libbeam from its compiled module, as Workers import it.
+	 * natives answers the Isolate's native calls (midgard_sqlite); without
+	 * it, they raise native_error.
+	 */
+	static async create(module: WebAssembly.Module, natives?: Natives): Promise<Isolate> {
+		let isolate: Isolate | undefined;
+		const options = {
 			instantiateWasm(imports: WebAssembly.Imports, done: (instance: WebAssembly.Instance, module: WebAssembly.Module) => void) {
 				const instance = new WebAssembly.Instance(module, imports);
 				done(instance, module);
 				return instance.exports;
 			},
-		});
-		return new Isolate(wasm);
+			// native/isolate.c's md_native calls this, inside a wait.
+			nativeCall: (name: string, args: number, size: number) => {
+				if (isolate) isolate.#native(name, args, size);
+			},
+		};
+		const wasm = await createLibbeam(options as Parameters<typeof createLibbeam>[0]);
+		isolate = new Isolate(wasm, natives);
+		return isolate;
+	}
+
+	/**
+	 * Answers one native call, synchronously, through md_answer. An exception
+	 * must not unwind through libbeam: the call goes unanswered instead, and
+	 * its caller raises native_error.
+	 */
+	#native(name: string, args: number, size: number): void {
+		if (!this.#natives) return;
+		try {
+			const answer = this.#natives(name, this.#wasm.HEAPU8.slice(args, args + size));
+			const pointer = this.#copyIn(answer.term);
+			this.#wasm._md_answer(pointer, BigInt(answer.term.length), answer.raised ? 1 : 0);
+		} catch (error) {
+			console.error(JSON.stringify({ message: "native call failed", name, error: String(error) }));
+		}
 	}
 
 	boot(shipment: Uint8Array, { memoryBytes, workUnits }: Limits): void {

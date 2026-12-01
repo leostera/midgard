@@ -9,6 +9,7 @@ import shipment from "./generated/worker.bin";
 import { decodeResponse, encodeRequest, FrameError, LIMITS } from "./frames.ts";
 import { Isolate, IsolateError, TIMEOUT } from "./isolate.ts";
 import { entryOf } from "./shipment.ts";
+import { sqlite } from "./sqlite.ts";
 
 /** The worker the bundled shipment carries, and the entry it names. */
 const SHIPMENT = new Uint8Array(shipment);
@@ -28,7 +29,7 @@ export class BeamIsolate extends DurableObject<Env> {
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
 		ctx.blockConcurrencyWhile(async () => {
-			this.#isolate = await Isolate.create(libbeam);
+			this.#isolate = await Isolate.create(libbeam, sqlite(ctx.storage));
 			this.#isolate.boot(SHIPMENT, LIMITS_PER_ISOLATE);
 		});
 	}

@@ -64,4 +64,30 @@ const nobody = await fetch(base + "/say/ana/hi");
 const nobodyText = await nobody.text();
 failed += nobody.status === 404 ? 0 : 1;
 console.log(`${nobody.status === 404 ? "ok  " : "FAIL"} meet: /say/ana/hi -> ${nobody.status} ${JSON.stringify(nobodyText)}`);
+// The Durable Object's SQLite database, from Erlang (midgard_sqlite).
+const sqlChecks = [
+	["GET", "/sql/values", undefined, 200, /^values round-trip$/],
+	["GET", "/sql/pid", undefined, 200, /^badarg$/],
+	["GET", "/sql/rollback", undefined, 200, /^rolled back; .*syntax error/],
+];
+for (const [method, path, body, status, pattern] of sqlChecks) {
+	const response = await fetch(base + path, { method, body });
+	const text = await response.text();
+	const ok = response.status === status && pattern.test(text);
+	failed += ok ? 0 : 1;
+	console.log(`${ok ? "ok  " : "FAIL"} sqlite: ${method} ${path} -> ${response.status} ${JSON.stringify(text)}`);
+}
+const visit = async () => Number((await (await fetch(base + "/visits")).text()).replace("visit ", ""));
+const [first, second] = [await visit(), await visit()];
+const counted = Number.isInteger(first) && second === first + 1;
+failed += counted ? 0 : 1;
+console.log(`${counted ? "ok  " : "FAIL"} sqlite: /visits counts ${first} then ${second}`);
+const note = `note from check at ${new Date().toISOString()}`;
+const saved = await fetch(base + "/notes", { method: "POST", body: note });
+const savedText = await saved.text();
+const id = savedText.match(/^note (\d+)\n$/)?.[1];
+const listed = await (await fetch(base + "/notes")).text();
+const kept = saved.status === 201 && id && listed.includes(`${id}: ${note}\n`);
+failed += kept ? 0 : 1;
+console.log(`${kept ? "ok  " : "FAIL"} sqlite: POST /notes -> ${saved.status} ${JSON.stringify(savedText)}; GET /notes lists it`);
 process.exit(failed ? 1 : 0);

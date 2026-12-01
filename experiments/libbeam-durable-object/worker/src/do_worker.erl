@@ -42,11 +42,58 @@ handle_request(#midgard_request{method = <<"GET">>, path = <<"/say/", Rest/binar
         undefined -> text(404, <<"nobody waits as ", Name/binary, "\n">>);
         Pid -> Pid ! {say, Text}, text(200, <<"said: ", Text/binary>>)
     end;
+%% The Durable Object's SQLite database, through midgard_sqlite. Its data
+%% outlives the Isolate: after eviction the count goes on where it was.
+handle_request(#midgard_request{method = <<"GET">>, path = <<"/visits">>}) ->
+    schema(),
+    {ok, [[Count]]} = midgard_sqlite:query(
+        <<"INSERT INTO visits (id, count) VALUES (1, 1) "
+          "ON CONFLICT (id) DO UPDATE SET count = count + 1 RETURNING count">>, []),
+    text(200, <<"visit ", (integer_to_binary(Count))/binary>>);
+handle_request(#midgard_request{method = <<"POST">>, path = <<"/notes">>, body = Body}) ->
+    schema(),
+    {ok, [[Id]]} = midgard_sqlite:query(
+        <<"INSERT INTO notes (body, at) VALUES (?, unixepoch('subsec') * 1000) RETURNING id">>, [Body]),
+    text(201, <<"note ", (integer_to_binary(Id))/binary, "\n">>);
+handle_request(#midgard_request{method = <<"GET">>, path = <<"/notes">>}) ->
+    schema(),
+    {ok, Rows} = midgard_sqlite:query(<<"SELECT id, body FROM notes ORDER BY id DESC LIMIT 20">>, []),
+    text(200, << <<(integer_to_binary(Id))/binary, ": ", Note/binary, "\n">> || [Id, Note] <- Rows >>);
+%% Every kind of value there and back, column names included.
+handle_request(#midgard_request{method = <<"GET">>, path = <<"/sql/values">>}) ->
+    {ok, {Columns, Rows}} = midgard_sqlite:query(
+        <<"SELECT ? AS i, ? AS f, ? AS t, ? AS b, ? AS n, ? AS y">>,
+        [-42, 1.5, <<"héllo"/utf8>>, {blob, <<0, 1, 255>>}, null, true], #{columns => true}),
+    [<<"i">>, <<"f">>, <<"t">>, <<"b">>, <<"n">>, <<"y">>] = Columns,
+    [[-42, 1.5, <<"héllo"/utf8>>, <<0, 1, 255>>, null, 1]] = Rows,
+    text(200, <<"values round-trip">>);
+%% A statement that fails is a value; one in a transaction undoes the rest.
+handle_request(#midgard_request{method = <<"GET">>, path = <<"/sql/rollback">>}) ->
+    schema(),
+    {ok, [[Before]]} = midgard_sqlite:query(<<"SELECT count(*) FROM notes">>, []),
+    {error, {sql, _}} = midgard_sqlite:transaction(
+        [{<<"INSERT INTO notes (body, at) VALUES ('ghost', 0)">>, []}, {<<"SELECT nope FROM nowhere">>, []}]),
+    {ok, [[Before]]} = midgard_sqlite:query(<<"SELECT count(*) FROM notes">>, []),
+    {error, {sql, Message}} = midgard_sqlite:query(<<"SELEKT 1">>, []),
+    text(200, <<"rolled back; ", Message/binary>>);
+%% A pid means nothing to SQLite, and never reaches it.
+handle_request(#midgard_request{method = <<"GET">>, path = <<"/sql/pid">>}) ->
+    try midgard_sqlite:query(<<"SELECT ?">>, [self()]) of
+        _ -> text(500, <<"a pid reached SQLite">>)
+    catch error:badarg -> text(200, <<"badarg">>)
+    end;
 %% Waits on a message nothing sends.
 handle_request(#midgard_request{method = <<"GET">>, path = <<"/forever">>}) ->
     receive never -> text(200, <<"impossible">>) end;
 handle_request(_Request) ->
     not_found().
+
+schema() ->
+    {ok, _} = midgard_sqlite:transaction([
+        {<<"CREATE TABLE IF NOT EXISTS visits (id INTEGER PRIMARY KEY, count INTEGER NOT NULL)">>, []},
+        {<<"CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL, at INTEGER NOT NULL)">>, []}
+    ]),
+    ok.
 
 text(Status, Body) -> #midgard_response{status = Status, body = Body}.
 

@@ -7,14 +7,16 @@ into the Isolate, and a response.
 
 **It works.** Deployed to `lostera-individual-account` (behind Access), the
 Worker answered its once-a-minute self-check correctly 76 times out of 76.
-Locally, under `cf dev`, it also runs what a Worker makes hard: processes that
-wait on timers, calls side by side in one Isolate, and two requests talking
-through processes.
+It runs what a Worker makes hard: processes that wait on timers, calls side by
+side in one Isolate, and two requests talking through processes. And Erlang
+code uses the Durable Object's SQLite database through `midgard_sqlite`
+(midgard RFD0012), which libbeam binds to the host's functions (libbeam
+RFD0005): a count kept there goes on where it was after the Isolate is gone.
 
 ## What runs
 
-- **libbeam, built for wasm64 with Emscripten**: 708 KB of wasm, 246 KB
-  gzipped; the Worker starts in 5 ms. libbeam needs 64-bit words and pointers,
+- **libbeam, built for wasm64 with Emscripten**: 720 KB of wasm, 250 KB
+  gzipped; the Worker starts in 4 ms. libbeam needs 64-bit words and pointers,
   so it is wasm64 (memory64), with wasm exceptions for its C++ API.
 - **Host-driven libbeam** (`BEAM_HOST_DRIVEN`, set on its own for Emscripten
   without threads): the Engine starts no threads; a wait on a call runs the
@@ -34,6 +36,18 @@ through processes.
 - **`worker/`**: the worker it serves: `examples/erlang_worker`'s routes, plus
   `/sleep/MS`, `/later` (`erlang:send_after`), `/relay` (two processes),
   `/wait/NAME` and `/say/NAME/TEXT` (two requests meet), and `/forever`.
+  Then SQLite: `/visits` (a count), `POST /notes` and `GET /notes`,
+  `/sql/values` (every kind of value there and back), `/sql/rollback` (a
+  failing statement undoes its transaction) and `/sql/pid` (badarg).
+- **SQLite from Erlang**: `midgard_sqlite` (`packages/erlang`) is an
+  ordinary NIF stub module. The shim adds a native library for it to the
+  Isolate before loading (`libbeam_isolate_add_natives`), so libbeam binds its
+  exports to functions that forward their arguments, in external term format,
+  to JavaScript (`md_native`, answered through `md_answer`).
+  `src/sqlite.ts` runs them on `ctx.storage.sql` and `transactionSync`, and
+  `src/etf.ts` encodes and decodes the terms. The calls are synchronous, inside
+  the Isolate's turn, so the turn's writes commit together and no response
+  leaves before they are durable.
 
 ## What we learned
 
@@ -48,8 +62,9 @@ through processes.
   wasm heap is capped at 96 MB here, and a wasm heap never shrinks, so what
   counts is the peak while loading. See the Elixir worker below.
 - **The Isolate is lost between requests a minute apart.** In production,
-  every self-check started a fresh Durable Object and booted again. State lives
-  only in memory; nothing is persisted.
+  every self-check started a fresh Durable Object and booted again: Cloudflare
+  hibernates an idle object after 10 seconds. What must outlive that goes in
+  SQLite.
 - **Background processes run only while a call waits.** No call, no scheduler:
   a process left running after its response continues with the next request.
 - **One Isolate takes 64 calls at once** (libbeam's limit); beyond that a call
@@ -84,6 +99,14 @@ does natively, at the same speed, but doesn't fit a Durable Object yet:
 
 All small, and none change a threaded build's behavior:
 
+- Native libraries (libbeam RFD0005, synchronous only): a host adds a
+  library for one NIF stub module to an Isolate before loading
+  (`libbeam_isolate_add_natives`, `Isolate::add_natives`). The module is
+  bound at load instead of running `on_load`; each export the library defines
+  calls the host's function through one BIF, `beam_bif_native_call`
+  (`core/native.c`), and the others stay unavailable, as a denied NIF
+  module's are. Tested in threaded builds by `tests/c_api_native_test.c`.
+
 - `BEAM_HOST_DRIVEN` (`core/platform.h`, `engine.c`, `executor.c`,
   `world.c`): one worker, never a thread; `beam_executor_run_inline` runs one
   turn of its loop, and a host's wait calls it instead of sleeping.
@@ -107,7 +130,12 @@ npm run native && .build/native/smoke src/generated/worker.bin do_worker handle 
 npm run dev                                 # then, in another shell:
 npm run check                               # every route, against cf dev
 npm run deploy -- --profile lostera         # midgard-libbeam-do.lostera.me.cloudflare.dev
+CF_ACCESS_TOKEN=$(cloudflared access token -app=https://midgard-libbeam-do.lostera.me.cloudflare.dev) \
+  node scripts/check.mjs https://midgard-libbeam-do.lostera.me.cloudflare.dev
 ```
+
+`npm run smoke` and the native smoke have no SQLite: there, `midgard_sqlite`
+raises `native_error` or `unavailable`.
 
 To try another worker, pack it with `midgard pack`, then:
 
