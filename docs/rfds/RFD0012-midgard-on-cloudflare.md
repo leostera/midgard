@@ -216,11 +216,11 @@ A transaction that runs Erlang code, `midgard_sqlite:transaction(fun() -> ... en
 
 ### Native bindings
 
-The platform API reaches the host through native bindings (libbeam [RFD0005](../../libbeam/docs/rfds/RFD0005-native-bindings.md)). Guest code still can't load native code. The program embedding libbeam defines native libraries and grants each Isolate the ones it may use:
+The platform API reaches the host through native bindings (libbeam [RFD0005](../../libbeam/docs/rfds/RFD0005-native-bindings.md)). Guest code still can't load native code. The program embedding libbeam adds to each Isolate the native libraries it may use:
 
 - **The SDK modules are ordinary NIF modules.** `midgard_sqlite`, `midgard_alarm`, `midgard_backup` and `midgard_object` ship in `midgard_erlang` as Erlang code. Each has stub functions and an `on_load` that calls `erlang:load_nif("midgard_platform", 0)`. Elixir and Gleam wrap them.
 - **The host answers that `load_nif`.** The runtime package's shim defines `midgard_platform` and its functions. Each forwards to JavaScript, which calls the Durable Object API. Arguments and results cross as external term format and hold only data.
-- **What is granted depends on the entry.** An object's Isolate gets storage, alarms, restores and calls. A Worker's gets calls and the environment, so in a Worker `midgard_sqlite` isn't loaded and its functions raise `not_loaded`. The `midgard` runtime grants what it implements, and later defines the same library in Rust.
+- **What an Isolate gets depends on the entry.** An object's Isolate gets storage, alarms, restores and calls. A Worker's gets calls and the environment, so in a Worker `midgard_sqlite` isn't bound, and calling it fails the call as a denied NIF does. The `midgard` runtime adds what it implements, and later defines the same library in Rust.
 - **Synchronous functions answer at once.** SQLite, alarms, identity and the environment do, because the Durable Object APIs behind them are synchronous. A native function blocks the whole Isolate while it runs, which is fine for a Durable Object's SQLite: it's in-process, and answers in microseconds to milliseconds.
 - **Asynchronous functions answer later.** Calls to other objects and `fetch` answer `pending`, and the runtime completes the ticket when the Promise settles. The calling process waits inside the call, and the rest of its Isolate keeps running. A process waiting on a ticket keeps the object busy, and the call's deadline still applies.
 
@@ -302,7 +302,7 @@ The runtime package's Vite plugin (`cf dev` and `cf deploy` are built on Vite) a
 
 ### Security and privacy
 
-Each object's storage is private to it, as Cloudflare guarantees. Native libraries are granted per Isolate, and an app gets only the functions its kind of entry needs. Secrets come from the Worker's environment through a native function and are never in the shipment. libbeam remains no security boundary within an app.
+Each object's storage is private to it, as Cloudflare guarantees. Native libraries are added per Isolate, and an app gets only the functions its kind of entry needs. Secrets come from the Worker's environment through a native function and are never in the shipment. libbeam remains no security boundary within an app.
 
 ### Observability
 

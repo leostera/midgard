@@ -8,7 +8,7 @@
 
 ## Summary
 
-The program that embeds libbeam can give an Isolate native functions of its own. It defines a **native library**: a name, the module it serves, and functions implemented in C, C++, Rust, or JavaScript through WebAssembly. Then it grants the library to the Isolates that may use it. Guest code reaches the library exactly as it reaches a NIF: an Erlang module with stub functions calls `erlang:load_nif/2` from its `on_load`, and libbeam binds the stubs to the host's functions instead of loading a shared object. Guest code still can't load native code, so `load_nif` succeeds only for libraries the host granted. Arguments and results cross as external term format and contain only data. A function can answer at once, raise, or answer later, in which case the calling process waits inside the call until the host completes it.
+The program that embeds libbeam can give an Isolate native functions of its own. It adds a **native library** to each Isolate that may use it: a name, the one module it serves, and functions implemented in C, C++, Rust, or JavaScript through WebAssembly. Guest code reaches the library exactly as it reaches a NIF: an Erlang module with stub functions calls `erlang:load_nif/2` from its `on_load`. When such a module loads into an Isolate that holds its library, libbeam binds the stubs to the host's functions instead of loading a shared object. Guest code still can't load native code, so only the libraries the host added are ever bound. Arguments and results cross as external term format and contain only data. A function can answer at once, raise, or answer later, in which case the calling process waits inside the call until the host completes it.
 
 ## Motivation
 
@@ -47,9 +47,9 @@ sql.function("query", 2, |args| {
     let [Term::Binary(sql), Term::List(params)] = args.as_slice() else { return Err(Term::atom("badarg")) };
     Ok(run_query(sql, params)?)          // a Term, encoded for the Isolate
 });
-engine.define_natives(sql)?;
-
-let isolate = engine.create_isolate(IsolateOptions { natives: vec!["midgard_platform".into()], ..Default::default() })?;
+let isolate = engine.create_isolate(Default::default())?;
+isolate.add_natives(sql)?;               // before the module loads
+isolate.load_modules(&shipment)?;
 ```
 
 The same in C:
@@ -64,14 +64,11 @@ static libbeam_native_status query(void *context, libbeam_native_call *call)
 }
 
 static const libbeam_native_function functions[] = {{"query", 2, query}};
-libbeam_native_library library = {"midgard_platform", "midgard_sqlite", functions, 1, NULL, NULL, &db};
-libbeam_engine_define_natives(engine, &library);
+libbeam_native_library library = {"midgard_platform", "midgard_sqlite", functions, 1, &db};
 
-const char *natives[] = {"midgard_platform"};
-libbeam_isolate_options options = libbeam_isolate_options_default();
-options.natives = natives;
-options.natives_count = 1;
-libbeam_isolate_create(engine, &options, &isolate);
+libbeam_isolate_create(engine, NULL, &isolate);
+libbeam_isolate_add_natives(isolate, &library);       /* before the module loads */
+libbeam_isolate_load_modules(isolate, modules, count, LIBBEAM_ON_LOAD_DEFER_DENIED_NIF);
 ```
 
 ### The guest calls it
@@ -89,11 +86,11 @@ init() -> erlang:load_nif("midgard_platform", 0).
 query(_Sql, _Params) -> erlang:nif_error(not_loaded).
 ```
 
-`midgard_sqlite:query(<<"SELECT 1">>, [])` now runs the host's `query`. In an Isolate without `midgard_platform`, `load_nif` is denied as it is today, and `query/2` raises `not_loaded`.
+`midgard_sqlite:query(<<"SELECT 1">>, [])` now runs the host's `query`. In an Isolate without the library, the module's NIF is denied as it is today.
 
 ### Answering later
 
-A function whose work is asynchronous (a fetch, a call to another Durable Object) answers `pending` and keeps a ticket:
+This is phase 2 (see Rollout). A function whose work is asynchronous (a fetch, a call to another Durable Object) answers `pending` and keeps a ticket:
 
 ```c
 static libbeam_native_status call_object(void *context, libbeam_native_call *call)
@@ -137,35 +134,37 @@ typedef struct libbeam_native_function {
 } libbeam_native_function;
 
 typedef struct libbeam_native_library {
-    const char *name;                   /* what load_nif names */
-    const char *module;                 /* the only module that may load it */
+    const char *name;   /* what load_nif names */
+    const char *module; /* the one module it binds */
     const libbeam_native_function *functions;
     size_t function_count;
-    /* Optional: called when a module loads the library, with load_nif's
-     * second argument. Returns 0 to accept; anything else fails the load. */
-    int (*load)(void *context, const uint8_t *load_info, size_t size);
-    /* Optional: called when a pending call's ticket is abandoned. */
-    void (*cancel)(void *context, libbeam_ticket ticket);
-    void *context;
+    void *context;      /* passed to every function; valid while the Isolate lives */
 } libbeam_native_library;
 
-libbeam_error *libbeam_engine_define_natives(libbeam_engine *engine, const libbeam_native_library *library);
+libbeam_error *libbeam_isolate_add_natives(libbeam_isolate *isolate, const libbeam_native_library *library);
+void libbeam_native_args(const libbeam_native_call *call, const uint8_t **etf, size_t *size);
+libbeam_error *libbeam_native_return(libbeam_native_call *call, const uint8_t *etf, size_t size);
+libbeam_error *libbeam_native_raise(libbeam_native_call *call, const uint8_t *etf, size_t size);
 ```
 
-- A library is defined on the Engine, once, before any Isolate that is granted it is created. Names are unique per Engine. libbeam copies the definition, and `context` must stay valid until the Engine is shut down.
-- `module` ties a library to one module, as `ERL_NIF_INIT` does. `load_nif` from any other module fails.
-- An Isolate's options name the libraries it is granted (`natives`, `natives_count`). A name not defined on the Engine fails `libbeam_isolate_create`.
+C++ has the same as `Isolate::add_natives(NativeLibrary)`, with each function a `std::function<NativeAnswer(NativeCall&)>`.
 
-### Binding at `load_nif`
+- A library is added to one Isolate, before its module loads and before the Isolate starts, as names are exposed and bound. libbeam copies the definition.
+- `module` ties a library to one module, as `ERL_NIF_INIT` does. An Isolate holds at most one library per module, and its functions have distinct names and arities.
+- Adding a library for a module the Isolate already loaded, or after start, is `LIBBEAM_ERROR_INVALID_STATE`.
 
-`erlang:load_nif(Path, LoadInfo)` from module `M`, in an Isolate:
+Adding to each Isolate, rather than defining libraries on the Engine and granting them by name, takes one step instead of two and matches how a host already configures an Isolate. A host that gives many Isolates the same library adds the same definition to each.
 
-1. The library's name is `Path`'s last component, without an extension, so `filename:join(code:priv_dir(crypto), "crypto")` names `crypto`.
-2. If the Isolate holds a library by that name whose module is `M`, libbeam calls its `load` (if any) with `LoadInfo` in external term format. Then, for each function the library defines, it replaces `M`'s function of that name and arity, if `M` has one. `load_nif` returns `ok`.
-3. If the library's module isn't `M`, `load_nif` returns `{error, {bad_lib, Message}}`. If its `load` refuses, it returns `{error, {load_failed, Message}}`, as in OTP.
-4. If the Isolate holds no library by that name, `load_nif` is denied (`NATIVE_LIBRARY`), as today. `LIBBEAM_ON_LOAD_DEFER_DENIED_NIF` then publishes the module unavailable.
+### Binding at load
 
-Library functions without a matching function in `M` are ignored, and `M`'s functions without a matching library function stay Erlang. A module loads its library once; later `load_nif` calls return `{error, {reload, Message}}`.
+libbeam doesn't run `on_load` functions: a module with one is either rejected or, under `LIBBEAM_ON_LOAD_DEFER_DENIED_NIF`, published with every export unavailable when its `on_load` loads a NIF. A library changes that for its module `M`:
+
+1. When `M` loads into an Isolate that holds a library for `M`, and `M` has an `on_load` and calls `erlang:load_nif/2`, libbeam binds `M` instead of running `on_load`, under either policy.
+2. Each export of `M` whose name and arity the library defines calls the host's function.
+3. Every other export of `M`, `module_info` included, stays unavailable, as in a module whose NIF was denied. Calling one is `CAPABILITY_DENIED`.
+4. A module without a library behaves as today.
+
+A NIF stub module's `on_load` does nothing but load its NIF, so binding at load is what running it would do. The library's name and `load_nif`'s second argument go unchecked. Running `on_load`, with load info passed to the host, can come once libbeam runs `on_load` at all.
 
 ### Calls
 
@@ -175,11 +174,11 @@ Calling a bound function `M:F/A`:
 2. It calls the function on the thread running the Isolate, with the library's context and a call handle. While the function runs, it may call only `libbeam_native_args`, and exactly one of the following:
    - `libbeam_native_return(call, etf, size)`: the call returns that term.
    - `libbeam_native_raise(call, etf, size)`: the caller raises `error` with that term.
-   - `libbeam_native_pending(call, &ticket)`: the caller waits until the ticket completes.
+   - `libbeam_native_pending(call, &ticket)` (phase 2): the caller waits until the ticket completes.
 
-   It must then return the matching status. Anything else, including returning without answering, raises `{native_error, F, A}` in the caller.
+   It must then return the matching status. Anything else, including returning without answering or a C++ function throwing, raises `{native_error, F, A}` in the caller.
 3. The host's bytes are copied before the function returns. The result is decoded onto the caller's heap and counts against the Isolate's memory limit. Malformed bytes, or a result that isn't data, raise `{native_error, F, A}`.
-4. The call costs reductions in proportion to the bytes it moved, so a busy native function can't starve the Isolate's other processes indefinitely.
+4. The call charges the invocation's work budget, and its reductions, in proportion to the bytes it moved both ways, so a busy native function can't starve the Isolate's other processes indefinitely.
 
 ### Tickets
 
@@ -202,7 +201,7 @@ In a threaded build, an Isolate runs on one worker at a time, so the functions c
 
 ### Invariants
 
-- No native code runs that the host didn't define and grant.
+- No native code runs that the host didn't add to the Isolate.
 - Hosts never hold a pointer to a term. Everything crosses as copied bytes.
 - No pid, reference, port or fun reaches a host or comes back from one.
 - A native function never calls back into libbeam beyond its call handle.
@@ -211,9 +210,16 @@ In a threaded build, an Isolate runs on one worker at a time, so the functions c
 
 ## Testing
 
-- **Unit tests, in threaded and host-driven builds:** define, grant, bind, return, raise and pending; completion from another thread; abandonment on exit and on stop; refusal of an ungranted name, a wrong module, a non-data argument or result, and a double answer.
+- **Unit tests, in threaded and host-driven builds:** add, bind, return, raise and pending; completion from another thread; abandonment on exit and on stop; a module without its library, an export the library doesn't define, a non-data argument or result, a missing answer and a double answer. `tests/c_api_native_test.c` covers phase 1 in a threaded build, with calls from several processes at once.
 - **Fixtures:** a stub module like `midgard_sqlite`, and OTP's `crypto` stubs bound to a small test library, to show an existing NIF module loading unchanged.
 - **Fuzzing:** the external term format decoder for host results, with the existing fuzz replay corpus.
+
+## Rollout
+
+1. **Synchronous calls** (return and raise), in C and C++. Built on branch `exp/libbeam-durable-object`, where `midgard_sqlite` runs on a Durable Object's SQLite through it, in production.
+2. **Pending calls and tickets,** for asynchronous host work.
+3. **The Rust binding** in the `libbeam` crate, for the `midgard` runtime.
+4. **Running `on_load`,** with load info, once libbeam runs `on_load` at all.
 
 ## Drawbacks
 
@@ -245,7 +251,7 @@ Each host keeps patching libbeam with its own BIFs, as `capability_denials.def` 
 
 ## Prior art
 
-- **`erl_nif`:** the binding of stubs at `load_nif`, the library's module (`ERL_NIF_INIT`), and `load` with load info, kept here; raw terms and shared objects, left out.
+- **`erl_nif`:** stub modules bound to native functions, and the library's module (`ERL_NIF_INIT`), kept here; raw terms and shared objects, left out.
 - **AtomVM:** compiles its NIFs into the VM and resolves them by name, with no dynamic loading. That is the same trust model, fixed at build time instead of chosen by the embedder.
 - **WebAssembly imports and the component model:** a guest calls named functions its host supplies, with values copied across a typed boundary. Here the names are Erlang's and the encoding is external term format.
 - **Lua's and V8's embedding APIs:** the host registers named functions in each state or context it creates, and decides which contexts get which.
@@ -255,7 +261,8 @@ Each host keeps patching libbeam with its own BIFs, as `capability_denials.def` 
 - Whether `libbeam_native_raise` should also allow `throw` and `exit`, or only `error`.
 - What reduction cost per byte keeps a busy native function from starving its Isolate without making cheap calls dear.
 - Whether a library should be able to serve several modules, as some NIF libraries back a module and its helpers.
-- Whether a module whose library isn't granted should load with `not_loaded` stubs instead of being published unavailable, so it can say what is missing.
+- Whether a module without its library should load with `not_loaded` stubs instead of being published unavailable, so it can say what is missing.
+- Whether the exports a library doesn't define should keep their Erlang code instead of staying unavailable, so a NIF module can mix the two.
 
 ## Future possibilities
 
