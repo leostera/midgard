@@ -5,11 +5,13 @@ use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use midgard::config::{self, WorkerConfig, WorkerSettings};
-use midgard::deploy::{self, DeployError, Endpoint, Progress, Shipment};
+use midgard::deploy::{self, DeployError, Progress, Shipment};
 use midgard::dev::{self, DevEvent, DevOptions};
+use midgard::login::{self, LoggedOut, Login};
 use midgard::manifest::{Entrypoint, Protocol};
 use midgard::names::WorkerName;
 use midgard::pack::{self, PackOptions, Packed, project::Project, project::ProjectOptions, project::ToolchainOptions};
+use midgard::platform::{self, Credentials, Endpoint};
 use midgard::serve::{self, ControlAddress, Runtime, ServeOptions};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
@@ -34,6 +36,10 @@ enum Command {
     Dev(DevArgs),
     /// Build, pack and check a project, then deploy it to the hosted platform.
     Deploy(DeployArgs),
+    /// Sign this machine in to the hosted platform, through the browser.
+    Login(LoginArgs),
+    /// Revoke the saved sign-in and forget it.
+    Logout(LogoutArgs),
 }
 
 #[derive(Args)]
@@ -165,7 +171,7 @@ struct DeployArgs {
     #[arg(long, short)]
     output: Option<PathBuf>,
     /// The platform to deploy to. MIDGARD_DEPLOY_TOKEN, or the sign-in saved for it, authorizes the upload.
-    #[arg(long, env = "MIDGARD_ENDPOINT", value_name = "URL", default_value = deploy::PUBLIC_ENDPOINT, value_parser = parse_endpoint)]
+    #[arg(long, env = "MIDGARD_ENDPOINT", value_name = "URL", default_value = platform::PUBLIC_ENDPOINT, value_parser = parse_endpoint)]
     endpoint: Endpoint,
     /// Upload without loading the artifact into libbeam first.
     #[arg(long)]
@@ -177,8 +183,26 @@ struct DeployArgs {
     log: LogArgs,
 }
 
+#[derive(Args)]
+struct LoginArgs {
+    /// The platform to sign in to.
+    #[arg(long, env = "MIDGARD_ENDPOINT", value_name = "URL", default_value = platform::PUBLIC_ENDPOINT, value_parser = parse_endpoint)]
+    endpoint: Endpoint,
+    /// Print the URL that authorizes this machine instead of opening a browser.
+    #[arg(long)]
+    no_browser: bool,
+    #[command(flatten)]
+    log: LogArgs,
+}
+
+#[derive(Args)]
+struct LogoutArgs {
+    #[command(flatten)]
+    log: LogArgs,
+}
+
 fn parse_endpoint(value: &str) -> Result<Endpoint, String> {
-    value.parse().map_err(|error: DeployError| error.to_string())
+    value.parse().map_err(|error: platform::EndpointError| error.to_string())
 }
 
 fn parse_protocol(value: &str) -> Result<Protocol, String> {
@@ -252,6 +276,14 @@ fn main() -> ExitCode {
             // As for pack: deploy reports each step itself.
             init_logging(&args.log, "warn");
             runtime.block_on(run_deploy(args))
+        }
+        Command::Login(args) => {
+            init_logging(&args.log, "warn");
+            runtime.block_on(run_login(args))
+        }
+        Command::Logout(args) => {
+            init_logging(&args.log, "warn");
+            runtime.block_on(run_logout())
         }
     };
     runtime.shutdown_timeout(Duration::from_secs(1));
@@ -445,7 +477,7 @@ async fn run_deploy(args: DeployArgs) -> ExitCode {
     let token = std::env::var("MIDGARD_DEPLOY_TOKEN")
         .ok()
         .filter(|token| !token.is_empty())
-        .or_else(|| deploy::credentials_path().and_then(|path| deploy::saved_token(&path, endpoint)));
+        .or_else(|| Credentials::path().and_then(|path| Credentials::token_for(&path, endpoint)));
     if token.is_none() && endpoint.needs_token() {
         error!("{}", DeployError::TokenRequired(endpoint.clone()));
         return ExitCode::FAILURE;
@@ -505,6 +537,66 @@ async fn run_deploy(args: DeployArgs) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+async fn run_login(args: LoginArgs) -> ExitCode {
+    let Some(path) = Credentials::path() else {
+        error!("there's nowhere to save a sign-in: set HOME, or APPDATA on Windows");
+        return ExitCode::FAILURE;
+    };
+    let machine = login::machine_name();
+    let pending = match Login::start(&args.endpoint, &machine).await {
+        Ok(pending) => pending,
+        Err(failure) => {
+            error!("{failure}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let url = pending.url();
+    if args.no_browser {
+        println!("to authorize {machine}, open\n  {url}");
+    } else {
+        match login::open_browser(url) {
+            Ok(()) => println!("opened your browser to authorize {machine}; if it didn't open, visit\n  {url}"),
+            Err(reason) => println!("can't open a browser ({reason}); to authorize {machine}, open\n  {url}"),
+        }
+    }
+    println!("waiting up to {} minutes for you to authorize it", login::CALLBACK_TIMEOUT.as_secs() / 60);
+    let credentials = match pending.finish().await {
+        Ok(credentials) => credentials,
+        Err(failure) => {
+            error!("{failure}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Err(failure) = credentials.write(&path) {
+        error!("can't save the sign-in to {}: {failure}", path.display());
+        return ExitCode::FAILURE;
+    }
+    println!("signed in to {} as {}", credentials.endpoint, credentials.email);
+    ExitCode::SUCCESS
+}
+
+async fn run_logout() -> ExitCode {
+    let Some(path) = Credentials::path() else {
+        println!("not signed in");
+        return ExitCode::SUCCESS;
+    };
+    match login::logout(&path).await {
+        Ok(LoggedOut::NotSignedIn) => println!("not signed in"),
+        Ok(LoggedOut::Forgot { credentials, revoked: true }) => {
+            println!("signed out of {} as {}", credentials.endpoint, credentials.email)
+        }
+        Ok(LoggedOut::Forgot { credentials, revoked: false }) => println!(
+            "forgot the sign-in to {} as {}, but couldn't reach it to revoke the token",
+            credentials.endpoint, credentials.email
+        ),
+        Err(failure) => {
+            error!("can't remove {}: {failure}", path.display());
+            return ExitCode::FAILURE;
+        }
+    }
+    ExitCode::SUCCESS
 }
 
 /// Builds the project as `dev` does, saying how long it took.

@@ -5,27 +5,21 @@
 //! The platform verifies and admits what arrives; this side only refuses
 //! what the platform would refuse anyway, before uploading it.
 
-use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use http::{Method, Request, StatusCode, Uri, header};
+use http::{Method, Request, StatusCode, header};
 use http_body_util::{BodyExt, Full};
-use hyper_util::client::legacy::Client;
-use hyper_util::rt::TokioExecutor;
 use serde::Deserialize;
 
 use crate::artifact::{self, ArtifactError};
 use crate::manifest::{Entrypoint, MAX_MANIFEST_BYTES};
+use crate::platform::{self, Endpoint, HttpsClient, PUBLIC_HOST, error_chain};
 
 pub const CONTENT_TYPE: &str = "application/vnd.midgard.shipment.v1";
-/// The hosted platform, where deploys go unless told otherwise.
-pub const PUBLIC_HOST: &str = "midgard.leostera.dev";
-pub const PUBLIC_ENDPOINT: &str = "https://midgard.leostera.dev";
 
 const MAGIC: &[u8] = b"MIDGARD-SHIPMENT-1\n";
 // The platform's bounds (`Packer.ShipmentUpload`).
@@ -48,7 +42,7 @@ pub enum DeployError {
     #[error("the platform won't take this artifact: {0}")]
     Refused(String),
     #[error("{0}")]
-    Endpoint(String),
+    Client(String),
     #[error("deploying to {0} needs a token: set MIDGARD_DEPLOY_TOKEN")]
     TokenRequired(Endpoint),
     #[error("{endpoint} isn't ready ({reason}); nothing was uploaded")]
@@ -153,112 +147,6 @@ fn valid_application(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
-/// Where to deploy: an HTTPS origin, or an HTTP one on this machine.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Endpoint {
-    https: bool,
-    host: String,
-    port: Option<u16>,
-}
-
-impl Endpoint {
-    pub fn public() -> Endpoint {
-        Endpoint { https: true, host: PUBLIC_HOST.into(), port: None }
-    }
-
-    pub fn host(&self) -> &str {
-        &self.host
-    }
-
-    fn is_public(&self) -> bool {
-        self.host == PUBLIC_HOST
-    }
-
-    fn is_loopback(&self) -> bool {
-        matches!(self.host.as_str(), "localhost" | "127.0.0.1")
-    }
-
-    /// The public platform and this machine take anonymous deploys; anywhere
-    /// else needs a token.
-    pub fn needs_token(&self) -> bool {
-        !(self.is_public() || self.is_loopback())
-    }
-
-    fn url(&self, path: &str) -> Uri {
-        format!("{self}{path}").parse().expect("an endpoint and a path make a URI")
-    }
-}
-
-/// Printed as `mix midgard.deploy` prints it, the form saved credentials
-/// name: the default port left out, no trailing slash.
-impl fmt::Display for Endpoint {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}://{}", if self.https { "https" } else { "http" }, self.host)?;
-        match self.port {
-            Some(port) => write!(f, ":{port}"),
-            None => Ok(()),
-        }
-    }
-}
-
-impl FromStr for Endpoint {
-    type Err = DeployError;
-
-    fn from_str(input: &str) -> Result<Endpoint, DeployError> {
-        let bad = || {
-            DeployError::Endpoint(format!(
-                "{input:?} isn't an endpoint: expected an origin, such as https://{PUBLIC_HOST}"
-            ))
-        };
-        let uri: Uri = input.parse().map_err(|_| bad())?;
-        let https = match uri.scheme_str() {
-            Some("https") => true,
-            Some("http") => false,
-            _ => return Err(bad()),
-        };
-        let authority = uri.authority().ok_or_else(bad)?;
-        let bare = !authority.as_str().contains('@') && matches!(uri.path(), "" | "/") && uri.query().is_none();
-        if !bare || input.contains('#') {
-            return Err(bad());
-        }
-        let default_port = if https { 443 } else { 80 };
-        let port = authority.port_u16().filter(|port| *port != default_port);
-        let endpoint = Endpoint { https, host: authority.host().to_ascii_lowercase(), port };
-        if !https && !endpoint.is_loopback() {
-            return Err(DeployError::Endpoint(format!(
-                "{input}: plain HTTP is only for this machine (localhost or 127.0.0.1); use https://"
-            )));
-        }
-        Ok(endpoint)
-    }
-}
-
-/// Where `mix midgard.login` saves its sign-in, which `midgard login` will
-/// share: `credentials.json` in Erlang's `filename:basedir(user_config, "midgard")`.
-pub fn credentials_path() -> Option<PathBuf> {
-    let env = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
-    let directory = if cfg!(windows) {
-        env("APPDATA")?
-    } else if cfg!(target_os = "macos") {
-        env("HOME")?.join("Library/Application Support")
-    } else {
-        env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|home| home.join(".config")))?
-    };
-    Some(directory.join("midgard").join("credentials.json"))
-}
-
-#[derive(Deserialize)]
-struct Credentials {
-    endpoint: String,
-    token: String,
-}
-
-/// The token saved for exactly this endpoint, if any.
-pub fn saved_token(path: &Path, endpoint: &Endpoint) -> Option<String> {
-    let credentials: Credentials = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
-    (credentials.endpoint == endpoint.to_string()).then_some(credentials.token)
-}
-
 /// What the platform deployed.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Deployed {
@@ -301,19 +189,6 @@ fn valid_slug_characters(slug: &str) -> bool {
         && slug.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
-type HttpsClient =
-    Client<hyper_rustls::HttpsConnector<hyper_util::client::legacy::connect::HttpConnector>, Full<Bytes>>;
-
-fn client() -> Result<HttpsClient, DeployError> {
-    let connector = hyper_rustls::HttpsConnectorBuilder::new()
-        .with_native_roots()
-        .map_err(|error| DeployError::Endpoint(format!("can't read the system's certificates: {error}")))?
-        .https_or_http()
-        .enable_http1()
-        .build();
-    Ok(Client::builder(TokioExecutor::new()).build(connector))
-}
-
 /// What happened, as the deploy goes; the caller decides how to show it.
 pub enum Progress {
     /// The platform isn't ready, as when it restarts; the upload waits.
@@ -332,7 +207,7 @@ pub async fn upload(
     if token.is_none() && endpoint.needs_token() {
         return Err(DeployError::TokenRequired(endpoint.clone()));
     }
-    let client = client()?;
+    let client = platform::client().map_err(DeployError::Client)?;
     if endpoint.is_public() {
         wait_until_ready(&client, endpoint, &mut progress).await?;
     }
@@ -389,18 +264,6 @@ async fn wait_until_ready(
         tokio::time::sleep(READY_RETRY).await;
     }
     unreachable!("the last attempt returns")
-}
-
-/// An error and its causes, which is where hyper keeps the useful part.
-fn error_chain(error: &dyn std::error::Error) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        text.push_str(": ");
-        text.push_str(&cause.to_string());
-        source = cause.source();
-    }
-    text
 }
 
 #[cfg(test)]
@@ -471,49 +334,6 @@ mod tests {
         assert!(refused(shipment("demo", 20, 1_900_000)).contains("at most 32000000 fit"));
         assert!(refused(shipment("Demo", 1, 1)).contains("application name \"Demo\""));
         assert!(refused(shipment(&"a".repeat(41), 1, 1)).contains("application name"));
-    }
-
-    #[test]
-    fn takes_origins_and_prints_them_as_saved_credentials_do() {
-        let parse = |input: &str| input.parse::<Endpoint>().map(|e| e.to_string()).map_err(|e| e.to_string());
-        assert_eq!(parse("https://midgard.leostera.dev").unwrap(), "https://midgard.leostera.dev");
-        assert_eq!(parse("https://midgard.leostera.dev:443/").unwrap(), "https://midgard.leostera.dev");
-        assert_eq!(parse("https://Example.com:8443").unwrap(), "https://example.com:8443");
-        assert_eq!(parse("http://127.0.0.1:4000").unwrap(), "http://127.0.0.1:4000");
-        assert_eq!(parse("http://localhost").unwrap(), "http://localhost");
-        assert!(parse("http://example.com").unwrap_err().contains("plain HTTP is only for this machine"));
-        for bad in [
-            "midgard.leostera.dev",
-            "ftp://example.com",
-            "https://example.com/api",
-            "https://u:p@example.com",
-            "https://example.com/?q=1",
-            "https://example.com#top",
-        ] {
-            assert!(parse(bad).unwrap_err().contains("isn't an endpoint"), "{bad}");
-        }
-    }
-
-    #[test]
-    fn only_remote_platforms_need_a_token() {
-        let needs = |input: &str| input.parse::<Endpoint>().unwrap().needs_token();
-        assert!(!needs("https://midgard.leostera.dev"));
-        assert!(!needs("http://127.0.0.1:4000"));
-        assert!(needs("https://midgard.example.com"));
-    }
-
-    #[test]
-    fn reads_the_token_saved_for_the_same_endpoint_only() {
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("credentials.json");
-        fs::write(
-            &path,
-            r#"{"endpoint": "https://midgard.leostera.dev", "token": "secret", "email": "joe@example.com"}"#,
-        )
-        .unwrap();
-        assert_eq!(saved_token(&path, &Endpoint::public()).as_deref(), Some("secret"));
-        assert_eq!(saved_token(&path, &"https://example.com".parse().unwrap()), None);
-        assert_eq!(saved_token(&root.path().join("missing.json"), &Endpoint::public()), None);
     }
 
     #[test]

@@ -669,6 +669,7 @@ dependencies = [
  "aws-lc-rs",
  "bytes",
  "clap",
+ "getrandom 0.4.3",
  "http",
  "http-body-util",
  "hyper",

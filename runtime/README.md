@@ -119,6 +119,13 @@ deployed gleam_worker to http://127.0.0.1:4000/run/gleam_worker/
 try it: curl http://127.0.0.1:4000/run/gleam_worker/
 ```
 
+- `midgard login` signs this machine in to the hosted platform. It opens the
+  browser, where you authorize the machine, and saves the token to
+  `credentials.json` in the user configuration directory, readable only by
+  you, where `mix midgard.login` saves its own. `midgard deploy` sends it.
+  `--no-browser` prints the URL instead, and `--endpoint` picks the platform.
+  `midgard logout` revokes the token and forgets it.
+
 Logs go to stderr, as text or `--log-format json`, filtered by `MIDGARD_LOG`
 (for example `MIDGARD_LOG=info,midgard::access=warn` to drop per-request lines).
 
