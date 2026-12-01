@@ -15,24 +15,16 @@ A standalone Rebar3 application that uses the `midgard_erlang` SDK and the `reba
 
 ## Run it
 
-The plugin delegates packaging and upload to Midgard's shared Mix archives, so you need Rebar3, Elixir, and Mix. Install the archives once:
-
-```sh
-mix archive.install hex midgard_packer --force
-mix archive.install hex midgard_cli --force
-```
-
-Then, from this directory:
+From this directory:
 
 ```sh
 rebar3 eunit
-rebar3 midgard pack
-rebar3 midgard inspect
+rebar3 midgard dev
 rebar3 midgard deploy
 ```
 
-`rebar.config` pins the SDK and plugin versions and declares the entry module, function, and protocol. `rebar.lock` locks the resolved dependency graph. The plugin runs Rebar3's compile provider, then packages the compiled application and its dependencies with the shared Packer.
+`rebar3 midgard dev` serves the worker on http://127.0.0.1:8080 and reloads it every time you save. `rebar3 midgard deploy` builds and checks it, puts it online and prints its URL. `rebar3 midgard pack` writes `erlang_worker.midgard/` without deploying it. No Elixir is needed.
 
-Each deploy prints a new, immutable Worker URL. The platform verifies the exact shipment and admits its complete BEAM group before reporting it live; a clean static report alone does not prove execution.
+The plugin runs the `midgard` binary, which it downloads the first time: the version `{version, "0.6"}` in `{midgard, [...]}` pins, or the plugin's own. Arguments after `--` go to the binary, as in `rebar3 midgard dev -- --listen 127.0.0.1:4000`. `rebar.config` also pins the SDK and plugin, and names the entry module, function and protocol.
 
-In this repository, `_checkouts/` symlinks point the example at the local SDK and plugin sources so changes can be tested before release. Your own projects only need the Hex dependencies in `rebar.config`.
+In this repository, `_checkouts/` symlinks point the example at the local SDK and plugin sources, so changes can be tested before release. Until the version the plugin pins is released, set `MIDGARD_BIN` to a binary built with `cargo build --release -p midgard`. Your own projects only need the Hex dependencies in `rebar.config`.

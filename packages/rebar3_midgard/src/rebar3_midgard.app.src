@@ -1,7 +1,9 @@
 {application, rebar3_midgard,
- [{description, "Midgard providers for Rebar3"},
+ [{description, "Serve and deploy Midgard workers from rebar3"},
   {vsn, "0.4.0"},
   {licenses, ["MIT"]},
   {links, [{"GitHub", "https://github.com/leostera/midgard"}]},
-  {modules, [rebar3_midgard, rebar3_midgard_prv_pack, rebar3_midgard_prv_inspect, rebar3_midgard_prv_deploy]},
+  {modules, [rebar3_midgard, rebar3_midgard_run, midgard_bin,
+             rebar3_midgard_prv_dev, rebar3_midgard_prv_pack, rebar3_midgard_prv_deploy,
+             rebar3_midgard_prv_install, rebar3_midgard_prv_login, rebar3_midgard_prv_logout]},
   {applications, [kernel, stdlib]}]}.

@@ -12,4 +12,4 @@ mix midgard.deploy
 curl https://hola-mundo-0123456789abcdef.midgard.leostera.dev/hello/joe
 ```
 
-Run the archive install from the repository root; if you're already in this directory, omit the `cd`. Replace the example route ID with the one printed by your deployment. To inspect the artifact locally, run `mix midgard.build` then `mix packer.inspect hola_mundo.midgard`. A successful deployment response means the exact shipment was verified and admitted by the public libbeam host.
+Run the archive install from the repository root; if you're already in this directory, omit the `cd`. Replace the example route ID with the one printed by your deployment. To build and check the artifact locally without deploying it, run `mix midgard.build`. A successful deployment response means the exact shipment was verified and admitted by the public libbeam host.

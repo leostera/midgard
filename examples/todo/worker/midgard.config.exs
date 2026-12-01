@@ -1,1 +1,0 @@
-[entry: TodoWorker, target: :libbeam]

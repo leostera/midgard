@@ -1,1 +1,0 @@
-[entry: HelloWorker, target: :libbeam]

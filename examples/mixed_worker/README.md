@@ -5,8 +5,7 @@
 ```sh
 mix deps.get
 mix test
-mix packer.pack --protocol raw.bytes.v1
-mix packer.inspect mixed_worker.midgard
+mix midgard.build
 ```
 
-The artifact contains both exact-name BEAMs under `mixed_worker` ownership. Its static profile is provisional; tests execute on ordinary OTP, not inside libbeam.
+`midgard.exs` names `MixedWorker` as the entry and `raw.bytes.v1` as its protocol. `mix midgard.build` writes `mixed_worker.midgard/`, holding both modules under `mixed_worker`, and loads it into libbeam to check it.

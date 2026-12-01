@@ -3,9 +3,9 @@ defmodule Mix.Tasks.Midgard.New do
 
   @shortdoc "Creates a new Midgard worker project"
   @moduledoc """
-  Creates a Midgard worker project with source, tests, `midgard.config.exs`,
-  and development-time Packer and CLI dependencies. Building runs under the
-  local developer's authority; no Isolate or deployment host is present.
+  Creates a Midgard worker project: a worker, its tests, and `midgard.exs`,
+  which pins the `midgard` binary the other tasks run. Writing the project
+  needs no binary; `mix midgard.dev` downloads it the first time.
 
       mix midgard.new hello_worker
       mix midgard.new hello_worker --path /path/to/hello_worker
@@ -36,7 +36,7 @@ defmodule Mix.Tasks.Midgard.New do
         case created do
           {:ok, path} ->
             Mix.shell().info(
-              "Created #{path}\nNext: cd #{path} && mix deps.get && mix test && mix midgard.deploy"
+              "Created #{path}\nNext: cd #{path} && mix deps.get && mix test && mix midgard.dev"
             )
 
           {:error, reason} ->

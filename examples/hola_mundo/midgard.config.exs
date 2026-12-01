@@ -1,1 +1,0 @@
-[entry: HolaMundo, target: :libbeam]

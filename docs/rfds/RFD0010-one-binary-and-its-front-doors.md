@@ -123,9 +123,9 @@ Otherwise, `midgard_cli` and `rebar3_midgard` do three things, and nothing else:
 
 1. **Find the binary.** `MIDGARD_BIN`, when set, wins. Otherwise the pinned version (from `midgard.exs` or `rebar.config`, or the front door's own version when there's no pin) is looked up in the cache, `midgard/bin/VERSION/` under the user cache directory (`:filename.basedir(:user_cache, "midgard")`). The `PATH` isn't consulted, so a Homebrew binary of another version is never picked by accident.
 2. **Download it when it's missing.** The target comes from `:os.type()` and `:erlang.system_info(:system_architecture)`: `aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` or `x86_64-pc-windows-msvc`. The archive and `SHA256SUMS` come from `https://github.com/leostera/midgard/releases/download/vVERSION/`; the archive must match its checksum. It is unpacked into a temporary directory and renamed into place, so two tasks downloading at once leave one good copy. Progress is one line: `✓ midgard 0.6.0 (aarch64-apple-darwin) 1.9 MB 0.8s`.
-3. **Run it.** `mix midgard.dev ARGS` runs `midgard dev ARGS` in the project directory, with stdio and the exit status passed through. The one translation is configuration: `midgard_cli` evaluates `midgard.exs` (`Midgard.Project` is defined in the archive, not in the SDK, so it never ships inside a worker), checks it, and hands the binary flags and a generated `midgard.json` under `_build/midgard/`.
+3. **Run it.** `mix midgard.dev ARGS` runs `midgard dev ARGS` in the project directory and exits with its status. The binary's stderr is the front door's own, so logs reach the terminal with their colors; its stdout is copied through; its stdin is a pipe from the front door, which closes however the front door exits, and `dev` gets `--exit-on-stdin-close` so it never outlives it. The one translation is configuration: `midgard_cli` evaluates `midgard.exs` (`Midgard.Project` is defined in the archive, not in the SDK, so it never ships inside a worker), checks it, and hands the binary flags: `--app`, `--entry`, `--function` and `--protocol` from the worker, `--env` from Mix or the rebar3 profile, and `--otp-root` and `--elixir-root` from the VM the front door runs on, so the binary packs against the toolchain that built the project. A flag given on the command line wins.
 
-The download is one Erlang module, kept in one place in the repository and compiled into both front doors, so Mix and rebar3 can't drift apart.
+The download is one Erlang module, `midgard_bin`, written once in `packages/rebar3_midgard/src/` and compiled into both front doors, so Mix and rebar3 can't drift apart. Hex packages can't hold symlinks, so `midgard_cli` carries a copy, and its tests fail when the copy differs.
 
 | Task | Runs |
 | --- | --- |
@@ -225,8 +225,8 @@ The Hex tools and the binary drift further apart with each feature, and the bina
 
 ### During implementation
 
-- How `midgard_cli` writes `midgard.json` for a pinned binary older than itself, whose parser rejects fields it doesn't know.
-- Whether the cache keeps every version or prunes old ones.
+- ~~How `midgard_cli` writes `midgard.json` for a pinned binary older than itself.~~ It writes none: the front doors pass flags, which `dev`, `pack` and `deploy` have taken since the binary gained `deploy`.
+- ~~Whether the cache keeps every version or prunes old ones.~~ It keeps every version, a few megabytes each; pruning can come with `midgard upgrade`.
 - A musl build for Alpine.
 
 ### Out of scope

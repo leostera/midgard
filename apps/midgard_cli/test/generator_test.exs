@@ -13,11 +13,14 @@ defmodule Midgard.CLI.GeneratorTest do
     try do
       assert {:ok, ^destination} = Midgard.CLI.Generator.generate("my_worker", destination, root)
 
-      assert File.read!(Path.join(destination, "midgard.config.exs")) =~
-               "entry: MyWorker, target: :libbeam"
+      pin = Midgard.CLI.Binary.default_pin()
 
+      assert {:ok, %Midgard.Project{midgard: ^pin, app: :my_worker, entry: MyWorker}} =
+               Midgard.Project.load(destination, "0.0")
+
+      refute File.exists?(Path.join(destination, "midgard.config.exs"))
       mix = File.read!(Path.join(destination, "mix.exs"))
-      assert mix =~ "packer: [entry: MyWorker]"
+      refute mix =~ "packer"
       assert mix =~ ~s(elixir: "~> 1.21.0-dev")
       worker = File.read!(Path.join(destination, "lib/my_worker.ex"))
       assert worker =~ "Midgard.Worker"
@@ -35,7 +38,7 @@ defmodule Midgard.CLI.GeneratorTest do
     end
   end
 
-  test "Git archive generator pins runtime and build dependencies to one revision" do
+  test "Git archive generator pins the SDK to the archive's revision" do
     revision = String.duplicate("a", 40)
 
     destination =
@@ -49,9 +52,9 @@ defmodule Midgard.CLI.GeneratorTest do
                Midgard.CLI.Generator.generate_from_git("git_worker", destination, revision)
 
       mix = File.read!(Path.join(destination, "mix.exs"))
-      assert length(String.split(mix, ~s(ref: "#{revision}"))) == 3
+      assert length(String.split(mix, ~s(ref: "#{revision}"))) == 2
       assert mix =~ ~s(subdir: "apps/midgard")
-      assert mix =~ ~s(subdir: "apps/packer")
+      refute mix =~ "packer"
       refute mix =~ ":midgard_cli"
 
       assert {:error, _} =
@@ -61,7 +64,7 @@ defmodule Midgard.CLI.GeneratorTest do
     end
   end
 
-  test "Hex archive generator emits versioned package dependencies" do
+  test "Hex archive generator pins the SDK at the archive's MAJOR.MINOR" do
     destination =
       Path.join(
         Path.expand(System.tmp_dir!()),
@@ -72,11 +75,12 @@ defmodule Midgard.CLI.GeneratorTest do
       assert {:ok, ^destination} =
                Midgard.CLI.Generator.generate_from_hex("hex_worker", destination)
 
+      pin = Midgard.CLI.Binary.default_pin()
       mix = File.read!(Path.join(destination, "mix.exs"))
-      assert mix =~ ~s({:midgard, "~> 0.4"})
-      assert mix =~ ~s({:packer, "~> 0.4", hex: "midgard_packer")
-      refute mix =~ ~s(version: "~> 0.4")
+      assert mix =~ ~s({:midgard, "~> #{pin}"})
+      refute mix =~ "packer"
       refute mix =~ ":midgard_cli"
+      assert File.read!(Path.join(destination, "midgard.exs")) =~ ~s(midgard: "#{pin}")
     after
       File.rm_rf!(destination)
     end

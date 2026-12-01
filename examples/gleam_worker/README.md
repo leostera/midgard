@@ -15,23 +15,13 @@ An Erlang-target Gleam project that uses the `midgard_gleam` SDK from Hex. `glea
 
 ## Run it
 
-Gleam has no plugin mechanism for external build commands yet, so packaging and upload use Midgard's Mix archives. You need Gleam, Elixir, and Mix. Install the archives once:
+Install the `midgard` binary ([how](../../README.md#run-workers-yourself)), then from this directory:
 
 ```sh
-mix archive.install hex midgard_packer --force
-mix archive.install hex midgard_cli --force
+midgard dev
+midgard deploy
 ```
 
-Then, from this directory:
+`midgard dev` builds the project with `gleam export erlang-shipment`, serves the worker on http://127.0.0.1:8080 and reloads it every time you save. `midgard deploy` builds, packs and checks it, puts it online and prints its URL. No Elixir is needed. The same works in a project you start with `gleam new` and `gleam add midgard_gleam`.
 
-```sh
-gleam build --target erlang
-mix packer.pack --project . --gleam \
-  --entry gleam_worker --function handle --protocol midgard.bytes.v1
-mix packer.inspect gleam_worker.midgard
-mix midgard.deploy --artifact gleam_worker.midgard
-```
-
-The same steps work in a project you create with `gleam new`; see the [Midgard README](../../README.md#gleam).
-
-Packer runs the Gleam compiler's `export erlang-shipment`, includes only `.app`-declared production modules, and refuses native code in the project or its downloaded packages. Each deploy prints a new, immutable Worker URL. The public host independently verifies and admits the exact BEAM group; this example running does not guarantee that another Gleam project's dependencies run in libbeam.
+Packing includes only the production modules the `.app` files declare, and refuses native code in the project or its packages. Each deploy prints a new, immutable Worker URL, and the platform checks and admits the exact modules it receives; this example running doesn't guarantee that another Gleam project's dependencies run in libbeam.

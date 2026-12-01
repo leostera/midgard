@@ -1,16 +1,12 @@
 defmodule Mix.Tasks.Midgard.Logout do
   use Mix.Task
-  alias Midgard.CLI.Credentials
 
-  @shortdoc "Revoke the saved Midgard CLI token"
+  @shortdoc "Revokes this machine's sign-in and forgets it"
+  @moduledoc """
+  Runs `midgard logout`: asks the hosted platform to revoke the saved
+  sign-in, then forgets it.
+  """
 
   @impl true
-  def run([]) do
-    case Credentials.delete() do
-      :ok -> Mix.shell().info("Signed out of Midgard.")
-      {:error, reason} -> Mix.raise("Could not remove credentials: #{inspect(reason)}")
-    end
-  end
-
-  def run(_), do: Mix.raise("Usage: mix midgard.logout")
+  def run(args), do: Midgard.CLI.Binary.run!("logout", args)
 end
