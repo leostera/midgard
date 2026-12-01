@@ -673,17 +673,27 @@ async fn run_dev(args: DevArgs) -> ExitCode {
     }
 }
 
+/// A path as people write it: a canonical Windows path, `\\?\C:\...`,
+/// without its verbatim prefix.
+fn shown(path: &Path) -> String {
+    let text = path.display().to_string();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => rest.to_owned(),
+        _ => text,
+    }
+}
+
 fn print_dev_event(event: DevEvent) {
     let seconds = |elapsed: Duration| format!("{:.1} s", elapsed.as_secs_f64());
     match event {
         DevEvent::Serving { address, worker } => println!("serving {worker} on http://{address}"),
         DevEvent::Watching { paths } => {
-            let paths: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+            let paths: Vec<String> = paths.iter().map(|p| shown(p)).collect();
             println!("watching {}", paths.join(", "));
         }
         DevEvent::Changed { paths } => match paths.as_slice() {
-            [only] => println!("changed {}", only.display()),
-            [first, rest @ ..] => println!("changed {} and {} more", first.display(), rest.len()),
+            [only] => println!("changed {}", shown(only)),
+            [first, rest @ ..] => println!("changed {} and {} more", shown(first), rest.len()),
             [] => {}
         },
         DevEvent::Built { command, elapsed } => println!("built with {command} in {}", seconds(elapsed)),
@@ -707,5 +717,17 @@ fn print_dev_event(event: DevEvent) {
             Some(version) => println!("{stage} failed: {message}\nstill serving {}", version.0.short()),
             None => println!("{stage} failed: {message}"),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shows_windows_paths_without_their_verbatim_prefix() {
+        assert_eq!(shown(Path::new(r"\\?\C:\Users\me\worker")), r"C:\Users\me\worker");
+        assert_eq!(shown(Path::new(r"\\?\UNC\server\share")), r"\\?\UNC\server\share");
+        assert_eq!(shown(Path::new("/home/me/worker")), "/home/me/worker");
     }
 }

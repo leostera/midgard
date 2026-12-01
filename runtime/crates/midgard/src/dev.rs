@@ -338,7 +338,7 @@ fn build_command(kind: Kind, env: Option<&str>) -> Option<Vec<String>> {
 
 /// Runs the build, returning its output when it fails.
 fn run_build(root: &Path, command: &[String], mix_env: Option<&str>) -> Result<(), String> {
-    let mut build = Command::new(&command[0]);
+    let mut build = Command::new(program(&command[0]));
     build.args(&command[1..]).current_dir(root);
     if let Some(env) = mix_env {
         build.env("MIX_ENV", env);
@@ -350,6 +350,25 @@ fn run_build(root: &Path, command: &[String], mix_env: Option<&str>) -> Result<(
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&output.stderr));
     Err(text)
+}
+
+/// What to run for a build tool. On Windows `mix` is `mix.bat` and `rebar3`
+/// is `rebar3.cmd`, which `Command` doesn't look for itself.
+fn program(name: &str) -> PathBuf {
+    let found = if cfg!(windows) {
+        std::env::var_os("PATH").and_then(|path| on_path(name, &path, &["exe", "bat", "cmd"]))
+    } else {
+        None
+    };
+    found.unwrap_or_else(|| PathBuf::from(name))
+}
+
+/// The first `name.extension` on `path`, trying every extension in one
+/// directory before the next, as Windows does.
+fn on_path(name: &str, path: &std::ffi::OsStr, extensions: &[&str]) -> Option<PathBuf> {
+    std::env::split_paths(path)
+        .flat_map(|dir| extensions.iter().map(move |extension| dir.join(format!("{name}.{extension}"))))
+        .find(|candidate| candidate.is_file())
 }
 
 /// The project directory, or for `--lib` projects the build output itself.
@@ -628,5 +647,23 @@ mod tests {
         assert_eq!(build_command(Kind::Rebar3, Some("prod")).unwrap(), ["rebar3", "as", "prod", "compile"]);
         assert_eq!(build_command(Kind::Gleam, None).unwrap(), ["gleam", "export", "erlang-shipment"]);
         assert_eq!(build_command(Kind::Libraries, None), None);
+    }
+
+    #[test]
+    fn finds_build_tools_by_extension_in_path_order() {
+        let root = std::env::temp_dir().join(format!("midgard-on-path-{}", std::process::id()));
+        let (first, second) = (root.join("first"), root.join("second"));
+        std::fs::create_dir_all(&first).unwrap();
+        std::fs::create_dir_all(&second).unwrap();
+        std::fs::write(first.join("mix.bat"), "").unwrap();
+        std::fs::write(second.join("mix.exe"), "").unwrap();
+        std::fs::write(second.join("rebar3.cmd"), "").unwrap();
+        let path = std::env::join_paths([&first, &second]).unwrap();
+        let extensions = ["exe", "bat", "cmd"];
+
+        assert_eq!(on_path("mix", &path, &extensions), Some(first.join("mix.bat")));
+        assert_eq!(on_path("rebar3", &path, &extensions), Some(second.join("rebar3.cmd")));
+        assert_eq!(on_path("gleam", &path, &extensions), None);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
