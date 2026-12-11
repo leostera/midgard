@@ -261,3 +261,275 @@ fn virtual_time_advance_requires_opt_in_and_range() {
     }
     shutdown(engine);
 }
+
+fn compile_erlang(module: &str, source_code: &str) -> Vec<u8> {
+    let dir = tempfile::tempdir().unwrap();
+    let erl_path = dir.path().join(format!("{module}.erl"));
+    std::fs::write(&erl_path, source_code).unwrap();
+    let output = std::process::Command::new("erlc")
+        .arg("+deterministic")
+        .arg("-o")
+        .arg(dir.path())
+        .arg(&erl_path)
+        .output()
+        .expect("erlc (OTP 29) must be on PATH");
+    assert!(
+        output.status.success(),
+        "erlc failed for {module}:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    std::fs::read(dir.path().join(format!("{module}.beam"))).unwrap()
+}
+
+fn run_inline_erlang(module: &str, source_code: &str) {
+    let code = compile_erlang(module, source_code);
+    let engine = engine();
+    {
+        let mut isolate = isolate(&engine);
+        load(&mut isolate, &[&code]);
+        let mut call = isolate.start(module, "entry", &[]).unwrap();
+        assert_eq!(ok(&mut call), b"ok", "{module} failed");
+        drop(call);
+        reclaim(&mut isolate);
+    }
+    shutdown(engine);
+}
+
+/// OTP-29 `-record` updates emit `i_update_record_copy_*` / `i_update_record_in_place_*`
+/// with packed operands in `I[1]` and the new element in `I[2]`.
+#[test]
+fn otp29_record_update_packed_operands_test() {
+    run_inline_erlang(
+        "reg_record_update",
+        r#"-module(reg_record_update).
+-export([entry/1]).
+-record(st, {a = 1, b = 2, c = 3, d = 4}).
+
+entry(_) ->
+    S0 = id(#st{a = 10, b = 20, c = 30, d = 40}),
+    S1 = update_multi(S0, 99),
+    #st{a = 10, b = 99, c = 99, d = done} = S1,
+    S2 = update_from_y(S1, <<"val">>),
+    #st{a = <<"val">>, b = 99, c = 99, d = done} = S2,
+    %% Original record must remain unmodified.
+    #st{a = 10, b = 20, c = 30, d = 40} = S0,
+    <<"ok">>.
+
+update_multi(St = #st{}, Val) ->
+    St1 = St#st{b = Val},
+    St1#st{c = Val, d = done}.
+
+update_from_y(St = #st{}, Val) ->
+    Tag = id(Val),
+    St#st{a = Tag}.
+
+id(X) -> X.
+"#,
+    );
+}
+
+/// `is_eq_fSs` / `is_ne_fSs` plus sibling packed bitstring opcodes
+/// (`i_bs_get_utf8_*`, `i_bs_get_fixed_integer_*`) unpack operands in the
+/// exact word order emitted by `beam_emit.c`.
+#[test]
+fn loose_equality_and_packed_bs_opcodes_test() {
+    run_inline_erlang(
+        "reg_packed_opcodes",
+        r#"-module(reg_packed_opcodes).
+-export([entry/1]).
+
+entry(_) ->
+    %% is_eq_fSs / is_ne_fSs in x and y registers, taken and not-taken branches.
+    eq = loose_eq(id(1), id(1.0)),
+    ne = loose_eq(id(1), id(2)),
+    eq = loose_eq(id(<<"abc">>), id(<<"abc">>)),
+    ne = loose_eq(id(ready), id(stopped)),
+    ok = distinct_three(id(ready), id(running), id(done)),
+    fail = distinct_three(id(ready), id(ready), id(done)),
+    fail = distinct_three(id(ready), id(1), id(1.0)),
+    diff = compare_y(id(online), id(offline)),
+    same = compare_y(id(42), id(42.0)),
+    %% i_bs_get_utf8_{x,y}fd (ASCII, multi-byte, and invalid UTF-8 fail-jump).
+    {ok, $A, <<"bc">>} = match_utf8(id(<<"Abc">>)),
+    {ok, 16#2603, <<"!">>} = match_utf8(id(<<16#E2, 16#98, 16#83, $!>>)),
+    bad = match_utf8(id(<<16#FF, 16#FE>>)),
+    {ok, $Z, <<>>} = match_utf8_y(id(<<"Z">>)),
+    bad = match_utf8_y(id(<<16#80>>)),
+    %% i_bs_get_fixed_integer_{x,y}Itd (little-endian signed 16-bit + 8-bit).
+    {-2, 7, <<"tail">>} = match_fixed_int(id(<<-2:16/little-signed, 7:8, "tail">>)),
+    bad = match_fixed_int(id(<<1, 2>>)),
+    {-300, 255} = match_fixed_int_y(id(<<-300:16/little-signed, 255:8>>)),
+    <<"ok">>.
+
+loose_eq(A, B) when A == B -> eq;
+loose_eq(_, _) -> ne.
+
+distinct_three(A, B, C) when A /= B, B /= C -> ok;
+distinct_three(_, _, _) -> fail.
+
+compare_y(A, B) ->
+    X = id(A),
+    Y = id(B),
+    case X /= Y of
+        true -> diff;
+        false -> same
+    end.
+
+match_utf8(<<C/utf8, Rest/binary>>) -> {ok, C, Rest};
+match_utf8(_) -> bad.
+
+match_utf8_y(Bin) ->
+    Tag = id(ok),
+    case Bin of
+        <<C/utf8, Rest/binary>> -> {Tag, C, Rest};
+        _ -> bad
+    end.
+
+match_fixed_int(<<A:16/little-signed, B:8, Rest/binary>>) -> {A, B, Rest};
+match_fixed_int(_) -> bad.
+
+match_fixed_int_y(Bin) ->
+    _ = id(Bin),
+    case Bin of
+        <<A:16/little-signed, B:8>> -> {A, B};
+        _ -> bad
+    end.
+
+id(X) -> X.
+"#,
+    );
+}
+
+/// Process dictionary supports general Erlang term keys (tuples like
+/// `{credit_from, Pid}`, binaries, pids, refs, lists, floats vs ints)
+/// with exact structural equality (`=:=`) across garbage collection.
+#[test]
+fn process_dictionary_general_keys_test() {
+    run_inline_erlang(
+        "reg_proc_dict_keys",
+        r#"-module(reg_proc_dict_keys).
+-export([entry/1]).
+
+entry(_) ->
+    Self = self(),
+    Ref = make_ref(),
+    KeyTuple = id({credit_from, Self}),
+    undefined = put(KeyTuple, 400),
+    %% Reconstruct a structurally equal tuple key after GC.
+    true = erlang:garbage_collect(),
+    400 = get(id({credit_from, Self})),
+    400 = put(id({credit_from, Self}), 399),
+    399 = get(id({credit_from, Self})),
+
+    %% Binary (heap and sub-binary), pid, ref, and list keys.
+    Full = id(<<"prefix:key">>),
+    <<_:7/binary, SubKey/binary>> = Full,
+    undefined = put(<<"key">>, bin_val),
+    bin_val = get(SubKey),
+    undefined = put(Self, pid_val),
+    pid_val = get(Self),
+    undefined = put(Ref, ref_val),
+    ref_val = get(Ref),
+    undefined = put([a, b], list_val),
+    list_val = get(id([a, b])),
+
+    %% Exact equality: 1 and 1.0 are distinct keys.
+    undefined = put(1, int_one),
+    undefined = put(1.0, float_one),
+    int_one = get(1),
+    float_one = get(1.0),
+
+    %% get_keys/1 and erase/1 with composite keys.
+    [{credit_from, Self}] = get_keys(399),
+    399 = erase(id({credit_from, Self})),
+    undefined = get(id({credit_from, Self})),
+    bin_val = erase(SubKey),
+    undefined = get(<<"key">>),
+    pid_val = erase(Self),
+    ref_val = erase(Ref),
+    list_val = erase(id([a, b])),
+    int_one = erase(1),
+    float_one = erase(1.0),
+    [] = get(),
+    <<"ok">>.
+
+id(X) -> X.
+"#,
+    );
+}
+
+/// Relational comparisons (`<`, `=<`, `>`, `>=`, `min/2`, `max/2`, and guards)
+/// implement Erlang lexicographical ordering on binaries/bitstrings and Erlang
+/// term ordering for mixed types.
+#[test]
+fn binary_relational_comparison_test() {
+    run_inline_erlang(
+        "reg_binary_cmp",
+        r#"-module(reg_binary_cmp).
+-export([entry/1]).
+
+entry(_) ->
+    A = id(<<"a">>),
+    B = id(<<"b">>),
+    AB = id(<<"ab">>),
+    Empty = id(<<>>),
+    Zero = id(<<0>>),
+    High = id(<<255>>),
+    Mid = id(<<127>>),
+
+    true = A < B,
+    true = A =< B,
+    true = A =< id(<<"a">>),
+    false = B < A,
+    false = B =< A,
+    true = B > A,
+    true = B >= A,
+    true = A >= id(<<"a">>),
+    true = Empty < Zero,
+    true = A < AB,
+    true = AB > A,
+    true = High > Mid,
+    false = High < Mid,
+
+    %% Guards (`is_lt` / `is_ge` opcodes).
+    lt = cmp_guard(A, B),
+    eq = cmp_guard(A, id(<<"a">>)),
+    gt = cmp_guard(B, A),
+
+    %% min/2 and max/2 on binaries.
+    <<"a">> = min(A, B),
+    <<"b">> = max(A, B),
+    <<"a">> = min(A, AB),
+    <<"ab">> = max(A, AB),
+
+    %% Sub-binaries and unaligned bitstrings.
+    <<_:8, SubA:1/binary, SubB:1/binary>> = id(<<"xab">>),
+    true = SubA < SubB,
+    true = SubA =< A,
+    true = SubA >= A,
+    <<_:3, UnA:5/bitstring, UnB:5/bitstring, _:3>> = id(<<2#00001010, 2#11100000>>),
+    %% UnA = <<2#01010:5>>, UnB = <<2#11100:5>>
+    true = UnA < UnB,
+    true = id(<<0:1>>) < id(<<1:1>>),
+    true = id(<<1:1>>) > id(<<1:2>>),
+    true = id(<<0:1>>) < id(<<0:2>>),
+
+    %% Mixed-type Erlang term ordering (bitstrings are highest rank).
+    true = id(1) < Empty,
+    true = id(atom) < Empty,
+    true = id({a, b}) < Empty,
+    true = id(#{a => 1}) < Empty,
+    true = id([]) < Empty,
+    true = id([1, 2]) < Empty,
+    true = A > id([999]),
+    <<"ok">>.
+
+cmp_guard(X, Y) when X < Y -> lt;
+cmp_guard(X, Y) when X > Y -> gt;
+cmp_guard(_, _) -> eq.
+
+id(X) -> X.
+"#,
+    );
+}

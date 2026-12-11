@@ -1262,6 +1262,7 @@ static int term_order_rank(Eterm term)
         if(tag==MAP_SUBTAG) return 7;
         if(tag==HEAP_BITS_SUBTAG || tag==SUB_BITS_SUBTAG) return 10;
     }
+    if(is_internal_port(term)) return 4;
     if(is_internal_pid(term)) return 5;
     if(is_nil(term)) return 8;
     if(is_list(term)) return 9;
@@ -1316,6 +1317,16 @@ static int compare_ordered_terms(BeamProcess *p,Eterm left,Eterm right,int *orde
         p->last_native_cost+=beam_work_bulk_units(compared);
         int cmp=compared?memcmp(a.data,b.data,compared):0;
         *order=cmp<0?-1:cmp>0?1:a.size<b.size?-1:a.size>b.size?1:0; return 1;
+    }
+    if(left_rank==10) {
+        BeamBitstringView a,b;
+        if(!beam_bitstring_view(left,&a) || !beam_bitstring_view(right,&b)) goto unsupported;
+        size_t common=a.bit_size<b.bit_size?a.bit_size:b.bit_size;
+        size_t bytes=(common+7)/8;
+        if(!beam_work_domain_charge(domain,beam_work_bulk_units(bytes))) { p->status=BEAM_PROCESS_WORK_LIMIT; return 0; }
+        p->last_native_cost+=beam_work_bulk_units(bytes);
+        *order=beam_bitstrings_compare(a,b);
+        return 1;
     }
 unsupported:
     p->status=BEAM_PROCESS_REFUSED; return 0;

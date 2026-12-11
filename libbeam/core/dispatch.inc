@@ -441,7 +441,7 @@ OpCase(i_select_val_bins_yfI):
   OpCase(i_bs_get_integer_32_xfd): context=xb(I[1]); packed=I[2]; extraction_size=32; goto i_bs_get_integer_fixed__execute;
   OpCase(i_bs_get_integer_32_yfd): context=yb(I[1]); packed=I[2]; extraction_size=32; goto i_bs_get_integer_fixed__execute;
   i_bs_get_integer_fixed__execute: {
-    Sint fail=fb(packed>>BEAM_WIDE_SHIFT); Eterm destination=db(packed&BEAM_WIDE_MASK);
+    Sint fail=fb(packed&BEAM_WIDE_MASK); Eterm destination=db(packed>>BEAM_WIDE_SHIFT);
     if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) goto malformed_code;
     ErlSubBits *sb=(ErlSubBits *)boxed_val(context);
     if(!beam_is_match_context(sb) || sb->start>sb->end) goto malformed_code;
@@ -1153,14 +1153,14 @@ OpCase(put_tuple2_yI):
   Eterm packed,source,element;
   Eterm *destination;
   Uint size,offset,source_offset,destination_offset;
-  OpCase(i_update_record_copy_txxts): { packed=I[2]; source=xb((packed>>BEAM_LOOSE_SHIFT)&BEAM_LOOSE_MASK); destination=&xb((packed>>(2*BEAM_LOOSE_SHIFT))&BEAM_LOOSE_MASK); } goto update_record_copy__execute;
-  OpCase(i_update_record_copy_txyts): { packed=I[2]; source=xb((packed>>BEAM_LOOSE_SHIFT)&BEAM_LOOSE_MASK); destination=&yb((packed>>(2*BEAM_LOOSE_SHIFT))&BEAM_LOOSE_MASK); } goto update_record_copy__execute;
-  OpCase(i_update_record_copy_tyxts): { packed=I[2]; source=yb((packed>>BEAM_LOOSE_SHIFT)&BEAM_LOOSE_MASK); destination=&xb((packed>>(2*BEAM_LOOSE_SHIFT))&BEAM_LOOSE_MASK); } goto update_record_copy__execute;
-  OpCase(i_update_record_copy_tyyts): { packed=I[2]; source=yb((packed>>BEAM_LOOSE_SHIFT)&BEAM_LOOSE_MASK); destination=&yb((packed>>(2*BEAM_LOOSE_SHIFT))&BEAM_LOOSE_MASK); } goto update_record_copy__execute;
-  OpCase(i_update_record_in_place_txxts): { packed=I[2]; source=xb((packed>>BEAM_LOOSE_SHIFT)&BEAM_LOOSE_MASK); destination=&xb((packed>>(2*BEAM_LOOSE_SHIFT))&BEAM_LOOSE_MASK); } goto update_record_copy__execute;
-  OpCase(i_update_record_in_place_txyts): { packed=I[2]; source=xb((packed>>BEAM_LOOSE_SHIFT)&BEAM_LOOSE_MASK); destination=&yb((packed>>(2*BEAM_LOOSE_SHIFT))&BEAM_LOOSE_MASK); } goto update_record_copy__execute;
-  OpCase(i_update_record_in_place_tyxts): { packed=I[2]; source=yb((packed>>BEAM_LOOSE_SHIFT)&BEAM_LOOSE_MASK); destination=&xb((packed>>(2*BEAM_LOOSE_SHIFT))&BEAM_LOOSE_MASK); } goto update_record_copy__execute;
-  OpCase(i_update_record_in_place_tyyts): { packed=I[2]; source=yb((packed>>BEAM_LOOSE_SHIFT)&BEAM_LOOSE_MASK); destination=&yb((packed>>(2*BEAM_LOOSE_SHIFT))&BEAM_LOOSE_MASK); } goto update_record_copy__execute;
+  OpCase(i_update_record_copy_txxts): { packed=I[1]; source=xb((packed>>BEAM_LOOSE_SHIFT)&BEAM_LOOSE_MASK); destination=&xb((packed>>(2*BEAM_LOOSE_SHIFT))&BEAM_LOOSE_MASK); } goto update_record_copy__execute;
+  OpCase(i_update_record_copy_txyts): { packed=I[1]; source=xb((packed>>BEAM_LOOSE_SHIFT)&BEAM_LOOSE_MASK); destination=&yb((packed>>(2*BEAM_LOOSE_SHIFT))&BEAM_LOOSE_MASK); } goto update_record_copy__execute;
+  OpCase(i_update_record_copy_tyxts): { packed=I[1]; source=yb((packed>>BEAM_LOOSE_SHIFT)&BEAM_LOOSE_MASK); destination=&xb((packed>>(2*BEAM_LOOSE_SHIFT))&BEAM_LOOSE_MASK); } goto update_record_copy__execute;
+  OpCase(i_update_record_copy_tyyts): { packed=I[1]; source=yb((packed>>BEAM_LOOSE_SHIFT)&BEAM_LOOSE_MASK); destination=&yb((packed>>(2*BEAM_LOOSE_SHIFT))&BEAM_LOOSE_MASK); } goto update_record_copy__execute;
+  OpCase(i_update_record_in_place_txxts): { packed=I[1]; source=xb((packed>>BEAM_LOOSE_SHIFT)&BEAM_LOOSE_MASK); destination=&xb((packed>>(2*BEAM_LOOSE_SHIFT))&BEAM_LOOSE_MASK); } goto update_record_copy__execute;
+  OpCase(i_update_record_in_place_txyts): { packed=I[1]; source=xb((packed>>BEAM_LOOSE_SHIFT)&BEAM_LOOSE_MASK); destination=&yb((packed>>(2*BEAM_LOOSE_SHIFT))&BEAM_LOOSE_MASK); } goto update_record_copy__execute;
+  OpCase(i_update_record_in_place_tyxts): { packed=I[1]; source=yb((packed>>BEAM_LOOSE_SHIFT)&BEAM_LOOSE_MASK); destination=&xb((packed>>(2*BEAM_LOOSE_SHIFT))&BEAM_LOOSE_MASK); } goto update_record_copy__execute;
+  OpCase(i_update_record_in_place_tyyts): { packed=I[1]; source=yb((packed>>BEAM_LOOSE_SHIFT)&BEAM_LOOSE_MASK); destination=&yb((packed>>(2*BEAM_LOOSE_SHIFT))&BEAM_LOOSE_MASK); } goto update_record_copy__execute;
   update_record_copy__execute:
   {
     size=packed&BEAM_LOOSE_MASK; source_offset=(packed>>(BEAM_LOOSE_SHIFT))&BEAM_LOOSE_MASK;
@@ -1168,7 +1168,7 @@ OpCase(put_tuple2_yI):
     if(!size || size>=MAX_REG-1 || !offset || offset>size || source_offset%sizeof(Eterm) ||
        destination_offset%sizeof(Eterm) || c_p->heap_reserved<size+1 || (Uint)(E-HTOP)<size+1+S_RESERVED)
       goto malformed_code;
-    GetSource(I[1],element);
+    GetSource(I[2],element);
     if(!is_tuple(source) || arityval(*tuple_val(source))!=size) {
       c_p->freason=BEAM_EXC_BADRECORD; c_p->fvalue=source; goto find_func_info;
     }
@@ -2768,13 +2768,13 @@ OpCase(i_is_ne_exact_literal_fyc):
 {
   Eterm packed,left,right;
   int not_equal;
-  OpCase(is_eq_fSs): packed=I[2]; not_equal=0; goto is_eq_loose__execute;
-  OpCase(is_ne_fSs): packed=I[2]; not_equal=1;
+  OpCase(is_eq_fSs): packed=I[1]; not_equal=0; goto is_eq_loose__execute;
+  OpCase(is_ne_fSs): packed=I[1]; not_equal=1;
   is_eq_loose__execute:
   {
     int equal=0; Sint fail=fb(packed&BEAM_WIDE_MASK);
     BeamAllocStatus status;
-    left=Sb(packed>>BEAM_WIDE_SHIFT); GetSource(I[1],right);
+    left=Sb(packed>>BEAM_WIDE_SHIFT); GetSource(I[2],right);
     status=beam_term_loose_equal(c_p->entry_module->space->domain,left,right,&equal);
     if(status==BEAM_ALLOC_WORK_LIMIT) goto work_failure;
     if(status==BEAM_ALLOC_LIMIT) goto resource_limit;
@@ -2886,6 +2886,8 @@ OpCase(i_get_sd):
     Eterm result=beam_bif_get_1(c_p,args,I);
     FCALLS-=(Sint)c_p->last_native_cost;
     if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+    if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+    if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
     if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
     if(is_non_value(result)) goto malformed_code;
     *dst_ptr=result;
@@ -2906,6 +2908,8 @@ Eterm args[1]={I[1]};
     Eterm result=beam_bif_get_1(c_p,args,I);
     FCALLS-=(Sint)c_p->last_native_cost;
     if(c_p->status==BEAM_PROCESS_WORK_LIMIT) goto work_failure;
+    if(c_p->status==BEAM_PROCESS_LIMIT) goto resource_limit;
+    if(c_p->status==BEAM_PROCESS_NO_MEMORY) goto memory_failure;
     if(c_p->status==BEAM_PROCESS_REFUSED) goto execution_refused;
     if(is_non_value(result)) goto malformed_code;
     *dst_ptr=result;
@@ -7914,22 +7918,23 @@ OpCase(i_bs_test_unit8_fx): packed=I[1]; context=xb(packed>>BEAM_WIDE_SHIFT); go
 }
 
 {
-  Eterm context,destination; Eterm *destination_ptr; BeamSubBits *sub; Uint size,flags,live;
+  Eterm context,destination; Eterm *destination_ptr; BeamSubBits *sub; Uint size,flags,live,advance;
   const unsigned char *base; Eterm result; size_t digits,words; Sint fail;
   OpCase(i_bs_get_integer_imm_xWtftx): {
     Uint packed=I[1]; context=xb(packed&BEAM_LOOSE_MASK); live=tb(packed>>BEAM_LOOSE_SHIFT);
     size=Ib(I[2]); fail=fb(I[3]); packed=I[4]; flags=tb(packed&BEAM_LOOSE_MASK);
-    destination=db(packed>>BEAM_LOOSE_SHIFT); goto i_bs_get_fixed_integer__execute;
+    destination=db(packed>>BEAM_LOOSE_SHIFT); advance=5; goto i_bs_get_fixed_integer__execute;
   }
   OpCase(i_bs_get_integer_imm_yWtftx): {
     Uint packed=I[1]; context=yb(packed&BEAM_LOOSE_MASK); live=tb(packed>>BEAM_LOOSE_SHIFT);
     size=Ib(I[2]); fail=fb(I[3]); packed=I[4]; flags=tb(packed&BEAM_LOOSE_MASK);
-    destination=db(packed>>BEAM_LOOSE_SHIFT); goto i_bs_get_fixed_integer__execute;
+    destination=db(packed>>BEAM_LOOSE_SHIFT); advance=5; goto i_bs_get_fixed_integer__execute;
   }
-  OpCase(i_bs_get_fixed_integer_xItd): context=xb(I[1]); live=MAX_REG; fail=0; goto i_bs_get_fixed_integer__decode;
-  OpCase(i_bs_get_fixed_integer_yItd): context=yb(I[1]); live=MAX_REG; fail=0;
-  i_bs_get_fixed_integer__decode:
-    size=Ib(I[2]); flags=tb(I[3]); destination=db(I[4]);
+  OpCase(i_bs_get_fixed_integer_xItd): context=xb(I[1]); live=MAX_REG; fail=0; advance=4; goto i_bs_get_fixed_integer__decode;
+  OpCase(i_bs_get_fixed_integer_yItd): context=yb(I[1]); live=MAX_REG; fail=0; advance=4;
+  i_bs_get_fixed_integer__decode: {
+    Uint packed=I[2]; size=Ib(packed&BEAM_WIDE_MASK); flags=tb(packed>>BEAM_WIDE_SHIFT); destination=db(I[3]);
+  }
   i_bs_get_fixed_integer__execute: {
     destination_ptr=REG_TARGET_PTR(destination);
     if((flags&~(1u|BSF_LITTLE|BSF_SIGNED)) || size>65536) goto malformed_code;
@@ -8003,7 +8008,7 @@ OpCase(i_bs_test_unit8_fx): packed=I[1]; context=xb(packed>>BEAM_WIDE_SHIFT); go
       }
     }
     sub->start+=size; *destination_ptr=result;
-    I+=5; ASSERT(VALID_INSTR(*I)); Goto(*I);
+    I+=advance; ASSERT(VALID_INSTR(*I)); Goto(*I);
   }
 }
 
@@ -8201,9 +8206,9 @@ OpCase(i_bs_validate_unicode_retract_jsS): {
   OpCase(i_bs_get_utf8_xfd): context=xb(I[1]); goto i_bs_get_utf8__execute;
   OpCase(i_bs_get_utf8_yfd): context=yb(I[1]);
   i_bs_get_utf8__execute: {
-    fail=fb(I[2]); Uint value=0,first,needed=0,consumed; Uint bit;
+    Uint packed=I[2]; fail=fb(packed&BEAM_WIDE_MASK); Uint value=0,first,needed=0,consumed; Uint bit;
     const byte *base;
-    destination=db(I[3]); destination_ptr=REG_TARGET_PTR(destination);
+    destination=db(packed>>BEAM_WIDE_SHIFT); destination_ptr=REG_TARGET_PTR(destination);
     if(!is_boxed(context) || *boxed_val(context)!=BEAM_HEADER_SUB_BITS) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }
     sub=(BeamSubBits *)boxed_val(context);
     if(!beam_is_match_context(sub) || sub->start>sub->end) goto malformed_code;
@@ -8226,7 +8231,7 @@ OpCase(i_bs_validate_unicode_retract_jsS): {
     }
     consumed=needed*8;
     sub->start+=consumed; *destination_ptr=make_small(value);
-    I+=4; ASSERT(VALID_INSTR(*I)); Goto(*I);
+    I+=3; ASSERT(VALID_INSTR(*I)); Goto(*I);
   }
   i_bs_get_utf8__fail:
     if(!fail) { c_p->freason=BEAM_EXC_BADARG; goto find_func_info; }

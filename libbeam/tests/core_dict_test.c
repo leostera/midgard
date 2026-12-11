@@ -94,12 +94,45 @@ static void roots(BeamWorld *w,BeamCodeModule *m)
     CHECK(is_tuple(p->dictionary->data[1]) && erase(p,17)==am_ok && !p->dictionary->numElements && is_nil(p->dictionary->data[1]));
     CHECK(put(p,-1,am_undefined)==am_undefined && p->dictionary->numElements==1 && erase(p,-1)==am_undefined && !p->dictionary->numElements);
     p->reg[0]=am_ok; p->reg[1]=am_true; CHECK(beam_bif_put_2(p,p->reg,NULL)==am_undefined && beam_bif_get_1(p,p->reg,NULL)==am_true);
-    Eterm *top=p->htop; size_t count=p->dictionary->numElements;
-    for(unsigned op=0;op<3;++op) {
-        p->reg[0]=NIL; p->status=BEAM_PROCESS_READY;
-        Eterm result=op==0?beam_bif_get_1(p,p->reg,NULL):op==1?beam_bif_put_2(p,p->reg,NULL):beam_bif_erase_1(p,p->reg,NULL);
-        CHECK(is_non_value(result) && p->status==BEAM_PROCESS_REFUSED && p->dictionary->numElements==count && p->htop==top);
-    }
+    /* General Erlang term keys: NIL, pid, binary, and structurally-equal heap tuples across GC. */
+    p->reg[0]=NIL; p->reg[1]=make_small(10);
+    CHECK(beam_bif_put_2(p,p->reg,NULL)==am_undefined && beam_bif_get_1(p,p->reg,NULL)==make_small(10));
+    CHECK(beam_bif_erase_1(p,p->reg,NULL)==make_small(10) && beam_bif_get_1(p,p->reg,NULL)==am_undefined);
+    Eterm pid=((Uint)7<<_TAG_IMMED1_SIZE)|_TAG_IMMED1_PID;
+    Eterm *t1=p->htop; Eterm key1=TUPLE2(t1,am_ok,pid); p->htop+=3;
+    p->reg[0]=key1; p->reg[1]=make_small(77);
+    CHECK(beam_bif_put_2(p,p->reg,NULL)==am_undefined);
+    for(unsigned i=0;i<MAX_REG;++i) p->reg[i]=NIL;
+    CHECK(beam_process_collect(p,0)==BEAM_PROCESS_READY);
+    Eterm *t2=p->htop; Eterm key2=TUPLE2(t2,am_ok,pid); p->htop+=3;
+    p->reg[0]=key2; CHECK(beam_bif_get_1(p,p->reg,NULL)==make_small(77));
+    p->reg[0]=key2; p->reg[1]=make_small(88);
+    CHECK(beam_bif_put_2(p,p->reg,NULL)==make_small(77) && beam_bif_get_1(p,p->reg,NULL)==make_small(88));
+    p->reg[0]=key2; CHECK(beam_bif_erase_1(p,p->reg,NULL)==make_small(88) && beam_bif_get_1(p,p->reg,NULL)==am_undefined);
+    /* PID key. */
+    p->reg[0]=pid; p->reg[1]=am_false;
+    CHECK(beam_bif_put_2(p,p->reg,NULL)==am_undefined && beam_bif_get_1(p,p->reg,NULL)==am_false);
+    CHECK(beam_bif_erase_1(p,p->reg,NULL)==am_false);
+    /* Exact equality: 1 and 1.0 are distinct keys. */
+    CHECK(put(p,1,am_true)==am_undefined);
+    Eterm *fp=p->htop; fp[0]=_make_header(1,FLOAT_SUBTAG); fp[1]=UINT64_C(0x3ff0000000000000); p->htop+=2;
+    p->reg[0]=make_boxed(fp); p->reg[1]=am_false;
+    CHECK(beam_bif_put_2(p,p->reg,NULL)==am_undefined && beam_bif_get_1(p,p->reg,NULL)==am_false);
+    p->reg[2]=p->reg[0];
+    CHECK(get(p,1)==am_true);
+    p->reg[0]=p->reg[2]; CHECK(beam_bif_erase_1(p,p->reg,NULL)==am_false && erase(p,1)==am_true);
+    p->reg[2]=NIL;
+    /* Put a heap tuple key when the heap is full so GC runs mid-put and moves key in reg[0]. */
+    Eterm *t3=p->htop; Eterm key3=TUPLE2(t3,am_ok,make_small(123)); p->htop+=3;
+    Eterm *v3=p->htop; Eterm val3=TUPLE2(v3,am_true,make_small(456)); p->htop+=3;
+    p->reg[0]=key3; p->reg[1]=val3;
+    while(p->htop<p->stop-S_RESERVED) *p->htop++=NIL;
+    size_t collections_before=p->collections;
+    CHECK(beam_bif_put_2(p,p->reg,NULL)==am_undefined && p->collections>collections_before);
+    Eterm *t4=p->htop; Eterm key4=TUPLE2(t4,am_ok,make_small(123)); p->htop+=3;
+    p->reg[0]=key4; Eterm got=beam_bif_get_1(p,p->reg,NULL);
+    CHECK(is_tuple(got) && tuple_val(got)[1]==am_true && tuple_val(got)[2]==make_small(456));
+    p->reg[0]=key4; Eterm erased=beam_bif_erase_1(p,p->reg,NULL); CHECK(is_tuple(erased));
     beam_process_destroy(peer); beam_process_destroy(p);
 }
 static BeamCodeModule *load(BeamWorld *w,const char *path)

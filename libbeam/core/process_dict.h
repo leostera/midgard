@@ -7,7 +7,7 @@
 #include "term.h"
 /* Native ProcDict field order and bucket representation: NIL, {Key,Value}, or
  * a proper collision list of pairs. This profile retains eight buckets rather
- * than incremental rehashing, and admits only native fast-hash atom/small keys.
+ * than incremental rehashing, using structural exact equality on general keys.
  * Pair/list terms live on the process heap; this stable array is a GC root. */
 #define BEAM_PD_SLOTS 8u
 typedef struct {

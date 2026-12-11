@@ -93,12 +93,7 @@ static BeamMapStatus compare_bitstrings(BeamProcess *process,Eterm left,Eterm ri
     common=a.bit_size<b.bit_size?a.bit_size:b.bit_size;
     if(common && charge(process,beam_work_bulk_units((common+7)/8))!=BEAM_MAP_OK)
         return process?allocation_status(process):BEAM_MAP_WORK_LIMIT;
-    for(uint64_t bit=0;bit<common;++bit) {
-        unsigned av=(a.data[bit/8]>>(7-(bit%8)))&1u;
-        unsigned bv=(b.data[bit/8]>>(7-(bit%8)))&1u;
-        if(av!=bv) { *order=av<bv?-1:1; return BEAM_MAP_OK; }
-    }
-    *order=a.bit_size<b.bit_size?-1:a.bit_size>b.bit_size?1:0;
+    *order=beam_bitstrings_compare(a,b);
     return BEAM_MAP_OK;
 }
 static BeamMapStatus compare_keys_depth(BeamProcess *process,Eterm left,Eterm right,int *order,unsigned depth)

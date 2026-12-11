@@ -63,6 +63,21 @@ int beam_bitstrings_equal(BeamBitstringView a,BeamBitstringView b)
         return !memcmp(ap,bp,a.bit_size/8);
     return !compare_unaligned(ap,a.bit_offset&7,bp,b.bit_offset&7,a.bit_size);
 }
+int beam_bitstrings_compare(BeamBitstringView a,BeamBitstringView b)
+{
+    const byte *ap,*bp;
+    size_t common=a.bit_size<b.bit_size?a.bit_size:b.bit_size;
+    if(common) {
+        int cmp;
+        ap=a.data+a.bit_offset/8; bp=b.data+b.bit_offset/8;
+        if(((a.bit_offset|b.bit_offset|common)&7)==0)
+            cmp=memcmp(ap,bp,common/8);
+        else
+            cmp=compare_unaligned(ap,a.bit_offset&7,bp,b.bit_offset&7,common);
+        if(cmp) return cmp<0?-1:1;
+    }
+    return a.bit_size<b.bit_size?-1:a.bit_size>b.bit_size?1:0;
+}
 
 typedef struct { Uint local[16],*words; size_t count,capacity; } WordStack;
 static void clear_stack(BeamAllocDomain *domain,WordStack *stack)

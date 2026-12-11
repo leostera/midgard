@@ -13,4 +13,5 @@ BeamAllocStatus beam_term_equal(BeamAllocDomain *,Eterm a,Eterm b,int *equal);
 BeamAllocStatus beam_term_loose_equal(BeamAllocDomain *,Eterm a,Eterm b,int *equal);
 /* Valid borrowed views. Native bit comparison, including unaligned tails. */
 int beam_bitstrings_equal(BeamBitstringView a,BeamBitstringView b);
+int beam_bitstrings_compare(BeamBitstringView a,BeamBitstringView b);
 #endif
