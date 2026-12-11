@@ -241,7 +241,7 @@ static int encode_bitstring(BeamEtfWriter *writer,Eterm term)
     if(!beam_work_domain_charge(writer->domain,work)) { writer->failure=BEAM_ALLOC_WORK_LIMIT; return 0; }
     writer->process->last_native_cost+=work;
     if(!writer_reserve(writer,length)) return 0;
-    if(length) {
+    if(length && !writer->measure_only) {
         if(!beam_size_add(view.bit_offset,view.bit_size,&source_end) ||
            !beam_size_add(source_end,7,&source_end)) { writer->failure=BEAM_ALLOC_LIMIT; return 0; }
         source_bytes=source_end/8;

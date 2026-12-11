@@ -160,7 +160,7 @@ int beam_process_has_other_reference(const BeamProcess *p,Eterm value,const Eter
     for(i=0;i<MAX_REG;++i) if(&p->reg[i]!=except && p->reg[i]==value) return 1;
     if(p->dictionary) for(i=0;i<p->dictionary->usedSlots;++i) if(p->dictionary->data[i]==value) return 1;
     for(scan=p->stop;scan<p->hend;++scan) if(scan!=except && *scan==value) return 1;
-    if(p->fvalue==value || p->exception_value==value || p->construction_root==value || p->native_time_root==value || p->ftrace==value) return 1;
+    if(p->fvalue==value || p->exception_value==value || p->construction_root==value || p->native_time_root==value || p->ftrace==value || p->caught_trace==value || p->receive_root==value) return 1;
     /* Scan stored terms, not arbitrary payload words: a float/bignum/binary
      * containing the pointer's bits is not an alias. Keep the object-family
      * list explicit so adding a new GC representation cannot hide its roots. */

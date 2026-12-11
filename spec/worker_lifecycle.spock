@@ -1,0 +1,375 @@
+// Formal model of runtime/crates/midgard/src/engine.rs worker lifecycle:
+// deploy queue, probe, promote, remove, isolate close/restart, and shutdown.
+
+type VersionId = 1..=2;
+const FIX_CLOSED_CHECK: Bool;
+
+type Proto = | PBytes | PRaw
+
+type ProbeState = | ProbeRunning | ProbeTimedOut | ProbeCancelled
+
+type CallState = | CallRunning | CallAbandoned
+
+struct LiveState {
+    ver: VersionId,
+    proto: Proto,
+    has_isolate: Bool,
+    isolate_closed: Bool,
+    dead: Bool,           // Version.dead flag
+    calls: Int,           // in-flight calls (0..=2)
+    queued: Int,          // queued requests (0..=2)
+    restart_pending: Bool,
+}
+
+struct DeployingState {
+    ver: VersionId,
+    proto: Proto,
+    probe: ProbeState,
+}
+
+struct State {
+    live: Option<LiveState>,
+    deploying: Option<DeployingState>,
+    deploys_queued: Int,        // 0..=2
+    route: Option<Proto>,       // routes table entry for this worker
+    retiring_calls: Int,        // total calls across retiring versions
+    reclaiming: Int,            // isolates currently reclaiming
+    shutting_down: Bool,
+    shutdown_done: Bool,
+}
+
+impl State {
+    action init() -> State {
+        State {
+            live: None,
+            deploying: None,
+            deploys_queued: 0,
+            route: None,
+            retiring_calls: 0,
+            reclaiming: 0,
+            shutting_down: false,
+            shutdown_done: false,
+        }
+    }
+
+    // Command::Deploy arrives
+    action cmd_deploy(self) -> State {
+        require !self.shutting_down;
+        require self.deploys_queued < 2 && self.retiring_calls < 3 && self.reclaiming < 3;
+        let ver = one_of(1..=2);
+        let proto = one_of({PBytes, PRaw});
+        if self.deploying != None {
+            // Queued behind active deploy
+            State { ..self, deploys_queued: self.deploys_queued + 1 }
+        } else {
+            // begin_deploy immediately
+            let unchanged = match self.live {
+                Some(lv) => lv.ver == ver && lv.proto == proto,
+                None => false,
+            };
+            if unchanged {
+                self
+            } else if proto == PRaw {
+                // Promote immediately (no probe for RawBytesV1)
+                let (ret_calls, carry_q) = match self.live {
+                    Some(lv) => (
+                        self.retiring_calls + lv.calls,
+                        if lv.proto == proto { lv.queued } else { 0 }
+                    ),
+                    None => (self.retiring_calls, 0),
+                };
+                let new_reclaim = match self.live {
+                    Some(lv) => if lv.calls == 0 && lv.has_isolate { self.reclaiming + 1 } else { self.reclaiming },
+                    None => self.reclaiming,
+                };
+                State {
+                    ..self,
+                    live: Some(LiveState {
+                        ver,
+                        proto,
+                        has_isolate: true,
+                        isolate_closed: false,
+                        dead: false,
+                        calls: 0,
+                        queued: carry_q,
+                        restart_pending: false,
+                    }),
+                    route: Some(proto),
+                    retiring_calls: ret_calls,
+                    reclaiming: new_reclaim,
+                }
+            } else {
+                // Start probe
+                State {
+                    ..self,
+                    deploying: Some(DeployingState { ver, proto, probe: ProbeRunning }),
+                }
+            }
+        }
+    }
+
+    // Deploying probe succeeds -> promote
+    action probe_succeeds(self) -> State {
+        require let Some(dep) = self.deploying;
+        let (ret_calls, carry_q) = match self.live {
+            Some(lv) => (
+                self.retiring_calls + lv.calls,
+                if lv.proto == dep.proto { lv.queued } else { 0 }
+            ),
+            None => (self.retiring_calls, 0),
+        };
+        let new_reclaim = match self.live {
+            Some(lv) => if lv.calls == 0 && lv.has_isolate { self.reclaiming + 1 } else { self.reclaiming },
+            None => self.reclaiming,
+        };
+        State {
+            ..self,
+            live: Some(LiveState {
+                ver: dep.ver,
+                proto: dep.proto,
+                has_isolate: true,
+                isolate_closed: false,
+                dead: false,
+                calls: 0,
+                queued: carry_q,
+                restart_pending: false,
+            }),
+            deploying: None,
+            route: Some(dep.proto),
+            retiring_calls: ret_calls,
+            reclaiming: new_reclaim,
+        }
+    }
+
+    // Deploying probe fails / times out
+    action probe_fails(self) -> State {
+        require let Some(_) = self.deploying;
+        require self.retiring_calls < 3;
+        State {
+            ..self,
+            deploying: None,
+            retiring_calls: self.retiring_calls + 1,
+        }
+    }
+
+    // Start next queued deploy (mirrors next_deploy)
+    action start_next_deploy(self) -> State {
+        require !self.shutting_down;
+        require self.deploying == None && self.deploys_queued > 0 && self.retiring_calls < 3 && self.reclaiming < 3;
+        let ver = one_of(1..=2);
+        let proto = one_of({PBytes, PRaw});
+        let s1 = State { ..self, deploys_queued: self.deploys_queued - 1 };
+        if proto == PRaw {
+            let (ret_calls, carry_q) = match s1.live {
+                Some(lv) => (s1.retiring_calls + lv.calls, if lv.proto == proto { lv.queued } else { 0 }),
+                None => (s1.retiring_calls, 0),
+            };
+            let new_reclaim = match s1.live {
+                Some(lv) => if lv.calls == 0 && lv.has_isolate { s1.reclaiming + 1 } else { s1.reclaiming },
+                None => s1.reclaiming,
+            };
+            State {
+                ..s1,
+                live: Some(LiveState {
+                    ver, proto, has_isolate: true, isolate_closed: false,
+                    dead: false, calls: 0, queued: carry_q, restart_pending: false,
+                }),
+                route: Some(proto),
+                retiring_calls: ret_calls,
+                reclaiming: new_reclaim,
+            }
+        } else {
+            State { ..s1, deploying: Some(DeployingState { ver, proto, probe: ProbeRunning }) }
+        }
+    }
+
+    // Request invoked on live worker
+    action invoke(self) -> State {
+        require !self.shutting_down;
+        require let Some(lv) = self.live;
+        require lv.calls + lv.queued < 2;
+        if lv.queued == 0 && lv.has_isolate && !lv.dead && lv.calls < 2 {
+            if lv.isolate_closed {
+                // issue returns ErrorCode::Closed -> sets dead = true and enqueues
+                State {
+                    ..self,
+                    live: Some(LiveState { ..lv, dead: true, queued: lv.queued + 1 }),
+                }
+            } else {
+                State {
+                    ..self,
+                    live: Some(LiveState { ..lv, calls: lv.calls + 1 }),
+                }
+            }
+        } else if lv.queued < 2 {
+            State {
+                ..self,
+                live: Some(LiveState { ..lv, queued: lv.queued + 1 }),
+            }
+        } else {
+            self
+        }
+    }
+
+    // Call settles with WorkLimit when an escaped child closed the isolate!
+    // Without FIX_CLOSED_CHECK, engine.rs only calls check_closed() for MemoryLimit | Closed.
+    action call_settles_work_limit_closes_isolate(self) -> State {
+        require let Some(lv) = self.live;
+        require lv.calls > 0 && lv.has_isolate;
+        State {
+            ..self,
+            live: Some(LiveState {
+                ..lv,
+                calls: lv.calls - 1,
+                isolate_closed: true,
+                dead: if FIX_CLOSED_CHECK { true } else { lv.dead },
+            }),
+        }
+    }
+
+    // Call settles normally
+    action call_settles_ok(self) -> State {
+        require let Some(lv) = self.live;
+        require lv.calls > 0;
+        State {
+            ..self,
+            live: Some(LiveState { ..lv, calls: lv.calls - 1 }),
+        }
+    }
+
+    // Version::restart
+    action restart_step(self) -> State {
+        require let Some(lv) = self.live;
+        if lv.dead && lv.calls == 0 {
+            require self.reclaiming < 3;
+            State {
+                ..self,
+                live: Some(LiveState { ..lv, has_isolate: false, isolate_closed: false, dead: false, restart_pending: true }),
+                reclaiming: if lv.has_isolate { self.reclaiming + 1 } else { self.reclaiming },
+            }
+        } else if !lv.has_isolate && lv.restart_pending {
+            State {
+                ..self,
+                live: Some(LiveState { ..lv, has_isolate: true, isolate_closed: false, restart_pending: false }),
+            }
+        } else {
+            require false;
+            self
+        }
+    }
+
+    // Command::Remove
+    action cmd_remove(self) -> State {
+        require self.live != None || self.deploying != None || self.deploys_queued > 0;
+        require self.retiring_calls < 3 && self.reclaiming < 3;
+        let dep_calls = match self.deploying { Some(_) => 1, None => 0 };
+        let live_calls = match self.live { Some(lv) => lv.calls, None => 0 };
+        let live_reclaim = match self.live {
+            Some(lv) => if lv.calls == 0 && lv.has_isolate { 1 } else { 0 },
+            None => 0,
+        };
+        State {
+            ..self,
+            live: None,
+            deploying: None,
+            deploys_queued: 0,
+            route: None,
+            retiring_calls: self.retiring_calls + dep_calls + live_calls,
+            reclaiming: self.reclaiming + live_reclaim,
+        }
+    }
+
+    // Retiring call finishes
+    action retiring_call_done(self) -> State {
+        require self.retiring_calls > 0 && self.reclaiming < 3;
+        State {
+            ..self,
+            retiring_calls: self.retiring_calls - 1,
+            reclaiming: self.reclaiming + 1,
+        }
+    }
+
+    // Reclamation finishes
+    action reclaim_done(self) -> State {
+        require self.reclaiming > 0;
+        State { ..self, reclaiming: self.reclaiming - 1 }
+    }
+
+    // Command::Shutdown
+    action cmd_shutdown(self) -> State {
+        require !self.shutting_down;
+        let dep_calls = match self.deploying { Some(_) => 1, None => 0 };
+        let live_calls = match self.live { Some(lv) => lv.calls, None => 0 };
+        let live_reclaim = match self.live {
+            Some(lv) => if lv.calls == 0 && lv.has_isolate { 1 } else { 0 },
+            None => 0,
+        };
+        State {
+            ..self,
+            live: None,
+            deploying: None,
+            deploys_queued: 0,
+            route: None,
+            retiring_calls: self.retiring_calls + dep_calls + live_calls,
+            reclaiming: self.reclaiming + live_reclaim,
+            shutting_down: true,
+        }
+    }
+
+    action finish_shutdown(self) -> State {
+        require self.shutting_down && !self.shutdown_done;
+        require self.live == None && self.deploying == None && self.retiring_calls == 0 && self.reclaiming == 0;
+        State { ..self, shutdown_done: true }
+    }
+
+    action next(self) -> State {
+        any {
+            self.cmd_deploy(),
+            self.probe_succeeds(),
+            self.probe_fails(),
+            self.start_next_deploy(),
+            self.invoke(),
+            self.call_settles_work_limit_closes_isolate(),
+            self.call_settles_ok(),
+            self.restart_step(),
+            self.cmd_remove(),
+            self.retiring_call_done(),
+            self.reclaim_done(),
+            self.cmd_shutdown(),
+            self.finish_shutdown(),
+        }
+    }
+
+    // Invariant 1: Route table always matches live worker's protocol
+    fn route_matches_live(self) -> Bool {
+        match self.live {
+            Some(lv) => self.route == Some(lv.proto),
+            None => self.route == None,
+        }
+    }
+
+    // Invariant 2: A closed isolate with zero in-flight calls must be marked dead so restart() can replace it!
+    fn closed_isolate_detected(self) -> Bool {
+        match self.live {
+            Some(lv) => !(lv.has_isolate && lv.isolate_closed && lv.calls == 0) || lv.dead,
+            None => true,
+        }
+    }
+}
+
+model lifecycle_fixed {
+    const FIX_CLOSED_CHECK = true;
+    init = State::init;
+    next = State::next;
+    invariants = [State::route_matches_live, State::closed_isolate_detected];
+    deadlock = false;
+}
+
+model lifecycle_bug_repro {
+    const FIX_CLOSED_CHECK = false;
+    init = State::init;
+    next = State::next;
+    invariants = [State::route_matches_live, State::closed_isolate_detected];
+    deadlock = false;
+    expect = invariant(State::closed_isolate_detected);
+}

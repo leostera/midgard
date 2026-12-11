@@ -358,10 +358,15 @@ Eterm beam_bif_binary_part_3(BeamProcess *process,Eterm *args,const BeamInstr *i
     if(!beam_bitstring_view(args[0],&view) || (view.bit_size&7) ||
        !is_small(args[1]) || !is_small(args[2])) goto badarg;
     start=signed_val(args[1]); length=signed_val(args[2]); total=view.bit_size/8;
-    if(length<0) goto badarg;
-    if(start<0) { if(start<-(Sint)total) goto badarg; start+=(Sint)total; }
-    if(start<0 || (Uint)start>total || (Uint)length>total-(size_t)start) goto badarg;
-    offset=(size_t)start; size=(size_t)length;
+    if(start<0 || (Uint)start>total) goto badarg;
+    if(length<0) {
+        size_t back=(size_t)(-(length+1))+1u;
+        if(back>(size_t)start) goto badarg;
+        offset=(size_t)start-back; size=back;
+    } else {
+        if((Uint)length>total-(size_t)start) goto badarg;
+        offset=(size_t)start; size=(size_t)length;
+    }
     if(!beam_size_mul(size,8,&bits) || !(words=beam_bitstring_heap_words(bits)) ||
        !beam_size_add(words,process->heap_reserved,&need)) { process->freason=BEAM_EXC_SYSTEM_LIMIT; return THE_NON_VALUE; }
     if(size) {
@@ -381,7 +386,8 @@ Eterm beam_bif_binary_part_3(BeamProcess *process,Eterm *args,const BeamInstr *i
     size_t collections=process->collections;
     if(!beam_heap_reserve(process,need,MAX_REG)) {
         if(memory && beam_alloc_domain_release(domain,memory)!=BEAM_ALLOC_OK) abort();
-        allocation_failed(process,beam_alloc_domain_failure(domain)==BEAM_ALLOC_LIMIT?BEAM_ALLOC_LIMIT:BEAM_ALLOC_NO_MEMORY);
+        BeamAllocStatus cause=beam_alloc_domain_failure(domain);
+        allocation_failed(process,cause==BEAM_ALLOC_OK?BEAM_ALLOC_NO_MEMORY:cause);
         return THE_NON_VALUE;
     }
     if(process->collections!=collections) process->last_native_cost+=process->last_gc_cost;
@@ -460,7 +466,16 @@ Eterm beam_bif_iolist_size_1(BeamProcess *p,Eterm *args,const BeamInstr *pc)
     return beam_iolist_size_result(p,size);
 }
 Eterm beam_bif_list_to_binary_1(BeamProcess *process,Eterm *args,const BeamInstr *instruction)
-{ return beam_bif_iolist_to_binary_1(process,args,instruction); }
+{
+    if(!is_list(args[0]) && !is_nil(args[0])) {
+        process->last_native_cost=1;
+        if(!beam_work_domain_charge(process->entry_module->space->domain,1)) {
+            process->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
+        }
+        process->freason=BEAM_EXC_BADARG; return THE_NON_VALUE;
+    }
+    return beam_bif_iolist_to_binary_1(process,args,instruction);
+}
 Eterm beam_bif_iolist_to_iovec_1(BeamProcess *process,Eterm *args,const BeamInstr *instruction)
 {
     BeamAllocDomain *domain=process->entry_module->space->domain;
@@ -540,6 +555,27 @@ Eterm beam_bif_iolist_to_binary_1(BeamProcess *process,Eterm *args,const BeamIns
     process->last_native_cost+=1+beam_work_bulk_units(size);
     return result;
 }
+static BeamAllocStatus build_view_bytes(BeamAllocDomain *domain,BeamOffHeap *offheap,Eterm **htop,
+                                        const BeamBitstringView *view,size_t byte_offset,size_t byte_size,Eterm *out)
+{
+    size_t bits=byte_size*8;
+    if(!byte_size || !(view->bit_offset&7))
+        return beam_bitstring_build(domain,offheap,htop,view->data+view->bit_offset/8+byte_offset,bits,0,out);
+    size_t src_bits,src_bytes;
+    if(!beam_size_add(view->bit_offset,view->bit_size,&src_bits) || !beam_size_add(src_bits,7,&src_bits))
+        return BEAM_ALLOC_LIMIT;
+    src_bytes=src_bits/8;
+    void *memory=NULL;
+    BeamAllocStatus status=beam_alloc_domain_allocate(domain,byte_size,&memory);
+    if(status!=BEAM_ALLOC_OK) return status;
+    if(!beam_bits_copy(view->data,src_bytes,view->bit_offset+byte_offset*8,memory,byte_size,0,bits)) {
+        if(beam_alloc_domain_release(domain,memory)!=BEAM_ALLOC_OK) abort();
+        return BEAM_ALLOC_INVALID;
+    }
+    status=beam_bitstring_build(domain,offheap,htop,memory,bits,0,out);
+    if(beam_alloc_domain_release(domain,memory)!=BEAM_ALLOC_OK) abort();
+    return status;
+}
 Eterm beam_bif_decode_packet_3(BeamProcess *p,Eterm *args,const BeamInstr *instruction)
 {
     (void)instruction; BeamAllocDomain *domain=p->entry_module->space->domain;
@@ -578,8 +614,14 @@ Eterm beam_bif_decode_packet_3(BeamProcess *p,Eterm *args,const BeamInstr *instr
         else { packet_size=input_size; body_size=input_size; }
     } else if(input_size<header) incomplete=1;
     else {
+        unsigned char header_bytes[4]={0};
+        size_t src_bits;
+        if(!beam_size_add(view.bit_offset,view.bit_size,&src_bits) || !beam_size_add(src_bits,7,&src_bits) ||
+           !beam_bits_copy(view.data,src_bits/8,view.bit_offset,header_bytes,header,0,(size_t)header*8)) {
+            p->status=BEAM_PROCESS_INVALID; return THE_NON_VALUE;
+        }
         uint64_t payload=0;
-        for(unsigned i=0;i<header;++i) payload=(payload<<8)|view.data[view.bit_offset/8+i];
+        for(unsigned i=0;i<header;++i) payload=(payload<<8)|header_bytes[i];
         if(max_packet && payload>max_packet) invalid=1;
         else if(payload>SIZE_MAX-header) invalid=1;
         else {
@@ -614,13 +656,12 @@ Eterm beam_bif_decode_packet_3(BeamProcess *p,Eterm *args,const BeamInstr *instr
         Eterm result=make_tuple(tuple); p->htop+=3; return result;
     }
     if(!beam_bitstring_view(args[1],&view)) abort();
-    const unsigned char *source=view.data+view.bit_offset/8;
     Eterm *checkpoint=p->htop; BeamBinRef *offheap_checkpoint=p->off_heap.first;
     Eterm body,rest;
-    BeamAllocStatus status=beam_bitstring_build(domain,&p->off_heap,&p->htop,source+body_offset,body_bits,0,&body);
+    BeamAllocStatus status=build_view_bytes(domain,&p->off_heap,&p->htop,&view,body_offset,body_size,&body);
     if(status==BEAM_ALLOC_OK) p->last_native_cost+=1+beam_work_bulk_units(body_size);
     if(status==BEAM_ALLOC_OK) {
-        status=beam_bitstring_build(domain,&p->off_heap,&p->htop,source+packet_size,rest_bits,0,&rest);
+        status=build_view_bytes(domain,&p->off_heap,&p->htop,&view,packet_size,input_size-packet_size,&rest);
         if(status==BEAM_ALLOC_OK) p->last_native_cost+=1+beam_work_bulk_units(input_size-packet_size);
     }
     if(status!=BEAM_ALLOC_OK) {
@@ -632,10 +673,12 @@ Eterm beam_bif_decode_packet_3(BeamProcess *p,Eterm *args,const BeamInstr *instr
 }
 static int md5_state_from_term(Eterm term,erts_md5_state *state)
 {
-    BeamBitstringView view;
+    BeamBitstringView view; size_t src_bits;
     if(!beam_is_binary(term) || !beam_bitstring_view(term,&view) ||
        (view.bit_size&7) || view.bit_size!=sizeof(*state)*8) return 0;
-    memcpy(state,view.data+view.bit_offset/8,sizeof(*state));
+    if(!beam_size_add(view.bit_offset,view.bit_size,&src_bits) || !beam_size_add(src_bits,7,&src_bits) ||
+       !beam_bits_copy(view.data,src_bits/8,view.bit_offset,(unsigned char *)state,sizeof(*state),0,view.bit_size))
+        return 0;
     return state->len<64 && state->tot_len%64==0;
 }
 static Eterm md5_state_binary(BeamProcess *p,const erts_md5_state *state)

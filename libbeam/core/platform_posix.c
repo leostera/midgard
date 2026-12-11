@@ -90,8 +90,10 @@ void beam_waiter_wait(BeamWaiter *waiter,uint64_t deadline_ns)
     if(deadline_ns!=UINT64_MAX) {
         uint64_t now=beam_monotonic_ns();
         if(now==UINT64_MAX || now>=deadline_ns) return;
+        uint64_t delta=deadline_ns-now;
+        if(delta>(uint64_t)INTPTR_MAX) delta=(uint64_t)INTPTR_MAX;
         EV_SET(&changes[0],WAITER_DEADLINE,EVFILT_TIMER,EV_ADD|EV_ONESHOT,
-               NOTE_CRITICAL|NOTE_NSECONDS,(intptr_t)(deadline_ns-now),NULL);
+               NOTE_CRITICAL|NOTE_NSECONDS,(intptr_t)delta,NULL);
         count=1;
     }
     int events=kevent(waiter->queue,changes,count,&event,1,NULL);

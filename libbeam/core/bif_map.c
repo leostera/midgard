@@ -177,9 +177,10 @@ Eterm beam_bif_map_next_3(BeamProcess *p,Eterm *args,const BeamInstr *pc)
     Eterm *map=boxed_val(args[1]);
     size_t count=(size_t)map[1];
     if(path>count) { p->freason=BEAM_EXC_BADARG; return THE_NON_VALUE; }
-    if(count>SIZE_MAX/(iterator?4u:5u)) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
-    size_t words=count*(iterator?4u:5u);
-    uint64_t traversal_cost=beam_work_bulk_units(count);
+    size_t remaining=count-path;
+    if(remaining>SIZE_MAX/(iterator?4u:5u)) { p->status=BEAM_PROCESS_LIMIT; return THE_NON_VALUE; }
+    size_t words=remaining*(iterator?4u:5u);
+    uint64_t traversal_cost=beam_work_bulk_units(remaining);
     if(!beam_work_domain_charge(p->entry_module->space->domain,traversal_cost)) {
         p->status=BEAM_PROCESS_WORK_LIMIT; return THE_NON_VALUE;
     }
@@ -197,7 +198,7 @@ Eterm beam_bif_map_next_3(BeamProcess *p,Eterm *args,const BeamInstr *pc)
     Eterm *values=map+BEAM_FLATMAP_WORDS;
     Eterm result=iterator?am_none:p->reg[2];
     Eterm *heap=p->htop;
-    for(size_t i=count;i>0;--i) {
+    for(size_t i=count;i>path;--i) {
         if(iterator) {
             heap[0]=make_arityval(3); heap[1]=keys[i]; heap[2]=values[i-1]; heap[3]=result;
             result=make_tuple(heap); heap+=4;

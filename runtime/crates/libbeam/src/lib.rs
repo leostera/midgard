@@ -458,7 +458,12 @@ impl Call {
                 // SAFETY: a settled call; its result lives as long as the call,
                 // and the slice borrows `self`.
                 unsafe { sys::libbeam_call_result(self.raw.as_ptr(), &mut data, &mut size) };
-                let result = if data.is_null() { &[][..] } else { unsafe { std::slice::from_raw_parts(data, size) } };
+                let result = if data.is_null() {
+                    &[][..]
+                } else {
+                    // SAFETY: libbeam returned a non-null result buffer of `size` bytes owned by `self`.
+                    unsafe { std::slice::from_raw_parts(data, size) }
+                };
                 Some(Ok(result))
             }
             Err(error) if error.code == ErrorCode::Timeout => None,

@@ -587,9 +587,9 @@ impl Version {
     }
 
     fn settle(&mut self, index: usize, outcome: Result<Vec<u8>, libbeam::Error>) -> Option<Result<(), String>> {
-        if let Err(error) = &outcome
-            && matches!(error.code, ErrorCode::MemoryLimit | ErrorCode::Closed)
-        {
+        if outcome.is_err() {
+            // Any limit/denial failure with an escaped child can close the
+            // Isolate, not only MemoryLimit or Closed.
             self.check_closed();
         }
         let waiter = std::mem::replace(&mut self.calls[index].waiter, Waiter::Abandoned { since: Instant::now() });
@@ -898,8 +898,13 @@ impl EngineThread {
         for (_, reply) in worker.deploys.drain(..) {
             let _ = reply.send(Err(DeployError::Removed));
         }
-        if let Some(deploying) = worker.deploying.take() {
+        if let Some(mut deploying) = worker.deploying.take() {
             let _ = deploying.reply.send(Err(DeployError::Removed));
+            let now = Instant::now();
+            for in_flight in &mut deploying.version.calls {
+                let _ = in_flight.call.cancel();
+                in_flight.waiter = Waiter::Abandoned { since: now };
+            }
             self.retiring.push(deploying.version);
         }
         let existed = worker.live.is_some();
@@ -1077,8 +1082,10 @@ impl EngineThread {
             }
             if let Some(mut deploying) = worker.deploying.take() {
                 let _ = deploying.reply.send(Err(DeployError::ShuttingDown));
+                let now = Instant::now();
                 for in_flight in &mut deploying.version.calls {
                     let _ = in_flight.call.cancel();
+                    in_flight.waiter = Waiter::Abandoned { since: now };
                 }
                 self.retiring.push(deploying.version);
             }

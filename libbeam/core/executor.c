@@ -416,10 +416,15 @@ static void idle_lock(BeamEngine *engine) { beam_mutex_lock(&engine->idle_lock);
 static void idle_unlock(BeamEngine *engine) { beam_mutex_unlock(&engine->idle_lock); }
 /* Idle mutex held, the worker just unparked. */
 static void signal_worker(BeamWorker *worker) { beam_waiter_wake(&worker->waiter); }
-/* Idle mutex held. Off the idle stack, or out of the timekeeper's place. */
+static uint64_t earliest_deadline(BeamEngine *);
+/* Idle mutex held. Off the idle stack, or out of the timekeeper's place.
+ * When the timekeeper unparks while deadlines remain and another worker is
+ * parked idle, hand off timekeeper duty by kicking one idle worker so it
+ * re-evaluates deadlines and assumes the timekeeper role. */
 static void unpark_locked(BeamEngine *engine,BeamWorker *worker)
 {
-    if(engine->timekeeper==worker) {
+    int was_keeper=engine->timekeeper==worker;
+    if(was_keeper) {
         __atomic_store_n(&engine->timekeeper,NULL,__ATOMIC_SEQ_CST); __atomic_store_n(&engine->timekeeper_until,UINT64_MAX,__ATOMIC_SEQ_CST);
     } else {
         BeamWorker **link=&engine->idle;
@@ -428,6 +433,12 @@ static void unpark_locked(BeamEngine *engine,BeamWorker *worker)
     }
     worker->idle_next=NULL; __atomic_store_n(&worker->parked,0,__ATOMIC_SEQ_CST);
     __atomic_sub_fetch(&engine->idle_count,1,__ATOMIC_SEQ_CST);
+    if(was_keeper && !stopping(engine) && engine->idle && earliest_deadline(engine)!=UINT64_MAX) {
+        BeamWorker *next=engine->idle;
+        unpark_locked(engine,next);
+        next->kicked=1;
+        signal_worker(next);
+    }
 }
 /* Wakes a parked worker for work it can't otherwise see, unless a worker is
  * already looking for work: that one finds it. The woken worker counts as
@@ -680,7 +691,16 @@ static void note_deadline(BeamEngine *engine,uint64_t wake_at)
         }
         return;
     }
-    wake_worker(engine,NULL);
+    /* No timekeeper yet: wake a parked worker to assume the role even if
+     * another worker is spinning for queued work (that spinner may take a
+     * world and stay busy without ever parking). */
+    if(!__atomic_load_n(&engine->idle_count,__ATOMIC_SEQ_CST)) return;
+    idle_lock(engine);
+    if(!engine->timekeeper && engine->idle && !stopping(engine)) {
+        BeamWorker *next=engine->idle;
+        unpark_locked(engine,next); next->kicked=1; signal_worker(next);
+    }
+    idle_unlock(engine);
 }
 /* Queue lock held. Moves the worker's due worlds to its own FIFO. */
 static size_t release_due_locked(BeamEngine *engine,BeamWorker *worker,uint64_t now)

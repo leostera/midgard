@@ -344,6 +344,39 @@ fn timers_fire_on_time() {
 }
 
 #[test]
+fn timekeeper_handoff_while_other_worker_is_busy() {
+    let _turn = alone();
+    let engine = engine_with(2);
+    {
+        let mut sleeper = isolate(&engine);
+        let mut spinner = isolate(&engine);
+        assert_eq!(start(&mut sleeper, "noop"), "");
+        assert_eq!(start(&mut spinner, "noop"), "");
+
+        for round in 0..10 {
+            let mut nap = call(&mut sleeper, "nap", "15");
+            // Let both workers settle and park (one as timekeeper, one idle).
+            std::thread::sleep(Duration::from_millis(3));
+            // Keep one worker continuously busy on a long Erlang loop; the
+            // other worker must take over timekeeper duty and fire the 15 ms
+            // timer on time rather than sleeping forever.
+            let mut spin = call(&mut spinner, "spin", "50000000");
+            let answer = nap.wait(Duration::from_millis(500));
+            let _ = spin.cancel();
+            let _ = spin.wait(Duration::from_secs(2));
+            assert!(
+                matches!(answer, Some(Ok(_))),
+                "round {round}: 15 ms timer did not fire within 500 ms while another isolate was spinning: {answer:?}"
+            );
+        }
+
+        stop(&mut sleeper);
+        stop(&mut spinner);
+    }
+    shutdown(engine);
+}
+
+#[test]
 fn worker_count_is_checked() {
     let _turn = alone();
     assert!(Engine::new(EngineOptions { worker_threads: 257, ..EngineOptions::default() }).is_err());

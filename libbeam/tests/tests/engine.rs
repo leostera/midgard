@@ -533,3 +533,129 @@ id(X) -> X.
 "#,
     );
 }
+
+/// `erlang:external_size/1` measures binaries and bitstrings without writing
+/// through a NULL buffer pointer (`writer->measure_only`).
+#[test]
+fn external_size_binary_and_bitstring_test() {
+    run_inline_erlang(
+        "reg_external_size",
+        r#"-module(reg_external_size).
+-export([entry/1]).
+
+entry(_) ->
+    ok = check_ext(<<>>),
+    ok = check_ext(<<"a">>),
+    ok = check_ext(<<"hello world">>),
+    ok = check_ext(<<1:3>>),
+    ok = check_ext(<<2#10101010, 2#110:3>>),
+    ok = check_ext({<<"bin">>, [<<1, 2, 3>>, <<5:5>>], #{k => <<"v">>}}),
+    %% Unaligned sub-binary and unaligned bitstring.
+    <<_:3, SubBin:3/binary, _:5>> = id(<<2#101:3, "xyz", 2#01011:5>>),
+    ok = check_ext(SubBin),
+    <<_:5, SubBits:11/bitstring>> = id(<<16#AA, 16#55>>),
+    ok = check_ext(SubBits),
+    <<"ok">>.
+
+check_ext(Term) ->
+    T = id(Term),
+    Expected = byte_size(erlang:term_to_binary(T)),
+    Expected = erlang:external_size(T),
+    ok.
+
+id(X) -> X.
+"#,
+    );
+}
+
+/// Regression tests for `erlang:binary_part/3` negative-length semantics,
+/// `erlang:list_to_binary/1` list-only check, `binary:match/2` longest-match
+/// tie-breaking, unaligned sub-binaries in `binary:match/2`, `binary:split/2`,
+/// `erlang:decode_packet/3`, `erlang:md5_update/2`, and `erts_internal:map_next/3` path.
+#[test]
+fn binary_bifs_semantics_and_unaligned_subbinaries_test() {
+    run_inline_erlang(
+        "reg_binary_bifs",
+        r#"-module(reg_binary_bifs).
+-export([entry/1]).
+
+entry(_) ->
+    ok = step(<<"binary_part">>, fun() ->
+        Bin = id(<<"hello">>),
+        <<"he">> = erlang:binary_part(Bin, 0, 2),
+        <<"lo">> = erlang:binary_part(Bin, 5, -2),
+        <<"ell">> = erlang:binary_part(Bin, 4, -3),
+        <<>> = erlang:binary_part(Bin, 5, 0),
+        <<>> = erlang:binary_part(Bin, 0, 0),
+        badarg = catch_badarg(fun() -> erlang:binary_part(Bin, -1, 1) end),
+        badarg = catch_badarg(fun() -> erlang:binary_part(Bin, 1, -2) end),
+        badarg = catch_badarg(fun() -> erlang:binary_part(Bin, 6, -1) end),
+        badarg = catch_badarg(fun() -> erlang:binary_part(Bin, 4, 2) end),
+        ok
+    end),
+    ok = step(<<"list_to_binary">>, fun() ->
+        <<"hi">> = erlang:list_to_binary(id([$h, <<"i">>])),
+        <<>> = erlang:list_to_binary(id([])),
+        badarg = catch_badarg(fun() -> erlang:list_to_binary(id(<<"hi">>)) end),
+        ok
+    end),
+    ok = step(<<"binary_match">>, fun() ->
+        {0, 2} = binary:match(id(<<"\r\n">>), id([<<"\r">>, <<"\r\n">>])),
+        {0, 2} = binary:match(id(<<"abc">>), id([<<"a">>, <<"ab">>])),
+        {1, 2} = binary:match(id(<<"xab">>), id([<<"ab">>, <<"b">>])),
+        ok
+    end),
+    ok = step(<<"unaligned_search">>, fun() ->
+        Raw = id(<<2#101:3, "foo=bar", 2#01011:5>>),
+        <<_:3, Unaligned:7/binary, _:5>> = Raw,
+        {3, 1} = binary:match(Unaligned, id(<<"=">>)),
+        <<_:5, UnalignedPat:1/binary, _:3>> = id(<<2#11111:5, "=", 2#000:3>>),
+        {3, 1} = binary:match(Unaligned, UnalignedPat),
+        [<<"foo">>, <<"bar">>] = binary:split(Unaligned, UnalignedPat),
+        ok
+    end),
+    ok = step(<<"decode_packet">>, fun() ->
+        PktRaw = id(<<2#110:3, 0, 3, "abc", "Z", 2#01010:5>>),
+        <<_:3, UnalignedPkt:6/binary, _:5>> = PktRaw,
+        {ok, <<"abc">>, <<"Z">>} = erlang:decode_packet(2, UnalignedPkt, []),
+        ok
+    end),
+    ok = step(<<"md5">>, fun() ->
+        Md5State0 = erlang:md5_init(),
+        Md5Len = byte_size(Md5State0),
+        <<_:3, UnalignedState:Md5Len/binary, _:5>> = id(<<2#101:3, Md5State0/binary, 2#01010:5>>),
+        Md5State1 = erlang:md5_update(UnalignedState, <<"midgard">>),
+        Digest = erlang:md5_final(Md5State1),
+        Digest = erlang:md5(<<"midgard">>),
+        ok
+    end),
+    ok = step(<<"map_next">>, fun() ->
+        M = id(#{a => 1, b => 2, c => 3}),
+        All = erts_internal:map_next(0, M, []),
+        3 = length(All),
+        Rest1 = erts_internal:map_next(1, M, []),
+        2 = length(Rest1),
+        Rest3 = erts_internal:map_next(3, M, []),
+        [] = Rest3,
+        ok
+    end),
+    <<"ok">>.
+
+step(Name, Fun) ->
+    try Fun() of
+        ok -> ok
+    catch
+        C:R -> erlang:exit({failed_step, Name, C, R})
+    end.
+
+catch_badarg(Fun) ->
+    try Fun() of
+        V -> {unexpected, V}
+    catch
+        error:badarg -> badarg
+    end.
+
+id(X) -> X.
+"#,
+    );
+}

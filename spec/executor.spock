@@ -1,0 +1,904 @@
+// Formal model of libbeam/core/executor.c scheduling, parking, timekeeper,
+// virtual-time release, and work-stealing state machine.
+//
+// Maps directly to libbeam/core/executor.c:
+//   - beam_world_schedule / schedule_waiting / push_ready
+//   - worker_main / take_local / steal / run / give_back
+//   - idle_work / release_all_due / release_virtual
+//   - spin / park / wake_worker / stop_spinning / note_deadline / active_drop
+
+type Worker;
+type World;
+
+// Abstract deadlines: 1 = soon, 2 = later, 3 = none (UINT64_MAX)
+const NO_DEADLINE: Int = 3;
+const MAX_HINT: Int = 4;
+const FIX_TIMEKEEPER: Bool;
+
+type Sched =
+    | SIdle
+    | SQueued
+    | SRunning
+    | SRunningWoken
+    | STimed
+    | SVirtual
+
+type RunOutcome =
+    | WReady
+    | WIdle
+    | WTimed(Int)
+    | WVirtual
+
+type WorkerPC =
+    | LoopStart
+    | Running(World)
+    | GiveBackVirtualAfterUnlock       // right after beam_engine_unlock in give_back(WORLD_VIRTUAL), before active_drop
+    | GiveBackTimedAfterUnlock(Int)    // right after queue_unlock in give_back(WORLD_TIMED), before active_drop & note_deadline
+    | IdleWork(Int)                    // captured work_hint
+    | SpinAcquire(Int)                 // entering spin(hint)
+    | SpinCheck(Int)                   // spinning, checking queues/hint
+    | ParkReadDeadline(Int)            // park(): read earliest_deadline into `until`
+    | ParkRegister(Int, Int)           // park(hint, until): under idle_lock, set parked & timekeeper
+    | ParkRecheck(Int, Int, Bool)      // park(hint, until, keeper): full_fence + recheck
+    | Parked(Int, Bool)                // sleeping in beam_waiter_wait(until, keeper)
+
+struct WorkerState {
+    pc: WorkerPC,
+    slot: Option<World>,
+    fifo: Set<World>,
+    timed: Map<World, Int>,  // world -> wake_at (1 or 2)
+    parked: Bool,
+    woken: Bool,
+    kicked: Bool,
+    spinning: Bool,
+}
+
+struct WorldState {
+    sched: Sched,
+    home: Option<Worker>,
+    timed_on: Option<Worker>,
+    in_virtual: Bool,
+}
+
+struct State {
+    workers: Map<Worker, WorkerState>,
+    worlds: Map<World, WorldState>,
+    active: Int,
+    spinning_count: Int,
+    idle_count: Int,
+    timekeeper: Option<Worker>,
+    timekeeper_until: Int,
+    work_hint: Int,
+    virtual_q: Set<World>,
+    virtual_count: Int,
+    clock: Int,              // 0, 1, or 2
+}
+
+fn next_deadline_of(ws: WorkerState) -> Int {
+    if ws.timed.keys().len() == 0 {
+        NO_DEADLINE
+    } else if exists d: World { d in ws.timed.keys() && ws.timed[d] == 1 } {
+        1
+    } else {
+        2
+    }
+}
+
+fn earliest_deadline(workers: Map<Worker, WorkerState>) -> Int {
+    if exists w: Worker { next_deadline_of(workers[w]) == 1 } {
+        1
+    } else if exists w: Worker { next_deadline_of(workers[w]) == 2 } {
+        2
+    } else {
+        NO_DEADLINE
+    }
+}
+
+fn any_queued(workers: Map<Worker, WorkerState>) -> Bool {
+    exists w: Worker { workers[w].fifo.len() > 0 }
+}
+
+fn bump_hint(h: Int) -> Int {
+    if h >= MAX_HINT { 0 } else { h + 1 }
+}
+
+// Helper: unpark_locked(engine, worker)
+fn unpark_worker(s: State, w: Worker) -> State {
+    let ws = s.workers[w];
+    let is_tk = s.timekeeper == Some(w);
+    let s1 = State {
+        ..s,
+        workers: s.workers.update(w, WorkerState { ..ws, parked: false }),
+        timekeeper: if is_tk { None } else { s.timekeeper },
+        timekeeper_until: if is_tk { NO_DEADLINE } else { s.timekeeper_until },
+        idle_count: s.idle_count - 1,
+    };
+    // When the timekeeper unparks while another worker is parked on engine->idle
+    // and deadlines still exist, kick one idle worker so it checks deadlines /
+    // assumes the timekeeper role.
+    if FIX_TIMEKEEPER && is_tk && earliest_deadline(s1.workers) != NO_DEADLINE {
+        kick_idle_for_timekeeper(s1)
+    } else {
+        s1
+    }
+}
+
+// Helper: kick one idle worker (not timekeeper) under idle_lock so it re-evaluates deadlines
+fn kick_idle_for_timekeeper(s: State) -> State {
+    if exists w: Worker { s.workers[w].parked && s.timekeeper != Some(w) } {
+        let next = choose w: Worker { s.workers[w].parked && s.timekeeper != Some(w) };
+        let nw = s.workers[next];
+        State {
+            ..s,
+            workers: s.workers.update(next, WorkerState { ..nw, parked: false, kicked: true }),
+            idle_count: s.idle_count - 1,
+        }
+    } else {
+        s
+    }
+}
+
+// Helper: wake_worker(engine, home)
+// Mirrors executor.c lines 440-453!
+fn wake_worker(s: State, home: Option<Worker>) -> State {
+    if s.idle_count == 0 || s.spinning_count > 0 {
+        s
+    } else {
+        match home {
+            Some(h) => {
+                if !s.workers[h].parked {
+                    s
+                } else {
+                    let s1 = unpark_worker(s, h);
+                    let hw = s1.workers[h];
+                    State {
+                        ..s1,
+                        workers: s1.workers.update(h, WorkerState { ..hw, woken: true }),
+                        spinning_count: s1.spinning_count + 1,
+                    }
+                }
+            },
+            None => {
+                // Prefer non-timekeeper idle worker, else timekeeper
+                if exists w: Worker { s.workers[w].parked && s.timekeeper != Some(w) } {
+                    let target = choose w: Worker { s.workers[w].parked && s.timekeeper != Some(w) };
+                    let s1 = unpark_worker(s, target);
+                    let tw = s1.workers[target];
+                    State {
+                        ..s1,
+                        workers: s1.workers.update(target, WorkerState { ..tw, woken: true }),
+                        spinning_count: s1.spinning_count + 1,
+                    }
+                } else {
+                    match s.timekeeper {
+                        Some(tk) => {
+                            if s.workers[tk].parked {
+                                let s1 = unpark_worker(s, tk);
+                                let tw = s1.workers[tk];
+                                State {
+                                    ..s1,
+                                    workers: s1.workers.update(tk, WorkerState { ..tw, woken: true }),
+                                    spinning_count: s1.spinning_count + 1,
+                                }
+                            } else {
+                                s
+                            }
+                        },
+                        None => s,
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Helper: stop_spinning(engine, self, found)
+fn stop_spinning(s: State, w: Worker, found: Bool) -> State {
+    let ws = s.workers[w];
+    if !ws.spinning {
+        s
+    } else {
+        let left = s.spinning_count - 1;
+        let s1 = State {
+            ..s,
+            workers: s.workers.update(w, WorkerState { ..ws, spinning: false }),
+            spinning_count: left,
+        };
+        if found && left == 0 && any_queued(s1.workers) {
+            wake_worker(s1, None)
+        } else {
+            s1
+        }
+    }
+}
+
+// Helper: active_drop(engine)
+fn active_drop(s: State) -> State {
+    let next_active = s.active - 1;
+    let s1 = State { ..s, active: next_active };
+    if next_active == 0 && s1.virtual_count > 0 {
+        let s2 = State { ..s1, work_hint: bump_hint(s1.work_hint) };
+        wake_worker(s2, None)
+    } else {
+        s1
+    }
+}
+
+// Helper: note_deadline(engine, wake_at)
+// Mirrors executor.c lines 674-688!
+fn note_deadline(s: State, wake_at: Int) -> State {
+    if s.timekeeper_until != NO_DEADLINE {
+        if wake_at < s.timekeeper_until {
+            match s.timekeeper {
+                Some(tk) => {
+                    let s1 = unpark_worker(s, tk);
+                    let tw = s1.workers[tk];
+                    State {
+                        ..s1,
+                        workers: s1.workers.update(tk, WorkerState { ..tw, kicked: true }),
+                    }
+                },
+                None => s,
+            }
+        } else {
+            s
+        }
+    } else if FIX_TIMEKEEPER {
+        // Wake a parked worker to assume timekeeper duty even if another worker is spinning.
+        if s.idle_count > 0 && s.timekeeper == None {
+            kick_idle_for_timekeeper(s)
+        } else {
+            s
+        }
+    } else {
+        wake_worker(s, None)
+    }
+}
+
+impl State {
+    action init() -> State {
+        State {
+            workers: {
+                w -> WorkerState {
+                    pc: LoopStart,
+                    slot: None,
+                    fifo: {},
+                    timed: {},
+                    parked: false,
+                    woken: false,
+                    kicked: false,
+                    spinning: false,
+                } for w: Worker
+            },
+            worlds: {
+                x -> WorldState {
+                    sched: SIdle,
+                    home: None,
+                    timed_on: None,
+                    in_virtual: false,
+                } for x: World
+            },
+            active: 0,
+            spinning_count: 0,
+            idle_count: 0,
+            timekeeper: None,
+            timekeeper_until: NO_DEADLINE,
+            work_hint: 0,
+            virtual_q: {},
+            virtual_count: 0,
+            clock: 0,
+        }
+    }
+
+    // External host calls beam_world_schedule(x)
+    action host_schedule(self, x: World, fallback: Worker) -> State {
+        let xs = self.worlds[x];
+        match xs.sched {
+            SQueued => {
+                // no-op, don't stutter
+                require false;
+                self
+            },
+            SRunningWoken => {
+                require false;
+                self
+            },
+            SRunning => {
+                State {
+                    ..self,
+                    worlds: self.worlds.update(x, WorldState { ..xs, sched: SRunningWoken }),
+                }
+            },
+            SIdle => {
+                let target = match xs.home {
+                    Some(h) => h,
+                    None => fallback,
+                };
+                let tw = self.workers[target];
+                let others = tw.fifo.len() > 0;
+                let s1 = State {
+                    ..self,
+                    worlds: self.worlds.update(x, WorldState { ..xs, sched: SQueued }),
+                    workers: self.workers.update(target, WorkerState { ..tw, fifo: tw.fifo | {x} }),
+                    active: self.active + 1,
+                };
+                if others { wake_worker(s1, None) } else { wake_worker(s1, Some(target)) }
+            },
+            STimed => {
+                require let Some(owner) = xs.timed_on;
+                let ow = self.workers[owner];
+                require x in ow.timed.keys();
+                let target = match xs.home {
+                    Some(h) => h,
+                    None => fallback,
+                };
+                // Remove from owner's timed heap
+                let ow1 = WorkerState { ..ow, timed: ow.timed.remove(x) };
+                let workers1 = self.workers.update(owner, ow1);
+                let tw = workers1[target];
+                let others = tw.fifo.len() > 0;
+                let s1 = State {
+                    ..self,
+                    worlds: self.worlds.update(x, WorldState { ..xs, sched: SQueued, timed_on: None }),
+                    workers: workers1.update(target, WorkerState { ..tw, fifo: tw.fifo | {x} }),
+                    active: self.active + 1,
+                };
+                if others { wake_worker(s1, None) } else { wake_worker(s1, Some(target)) }
+            },
+            SVirtual => {
+                let target = match xs.home {
+                    Some(h) => h,
+                    None => fallback,
+                };
+                let tw = self.workers[target];
+                let others = tw.fifo.len() > 0;
+                let s1 = State {
+                    ..self,
+                    worlds: self.worlds.update(x, WorldState { ..xs, sched: SQueued }),
+                    workers: self.workers.update(target, WorkerState { ..tw, fifo: tw.fifo | {x} }),
+                    active: self.active + 1,
+                };
+                if others { wake_worker(s1, None) } else { wake_worker(s1, Some(target)) }
+            }
+        }
+    }
+
+    // Worker at LoopStart: release_if_due + take_local + steal
+    action worker_take_local_slot(self, w: Worker) -> State {
+        let ws = self.workers[w];
+        require ws.pc == LoopStart;
+        require let Some(x) = ws.slot;
+        let xs = self.worlds[x];
+        let s1 = State {
+            ..self,
+            workers: self.workers.update(w, WorkerState { ..ws, slot: None, pc: Running(x) }),
+            worlds: self.worlds.update(x, WorldState { ..xs, sched: SRunning, home: Some(w) }),
+        };
+        stop_spinning(s1, w, true)
+    }
+
+    action worker_take_local_fifo(self, w: Worker) -> State {
+        let ws = self.workers[w];
+        require ws.pc == LoopStart;
+        require ws.slot == None;
+        require ws.fifo.len() > 0;
+        let x = one_of(ws.fifo);
+        let xs = self.worlds[x];
+        let s1 = State {
+            ..self,
+            workers: self.workers.update(w, WorkerState { ..ws, fifo: ws.fifo - {x}, pc: Running(x) }),
+            worlds: self.worlds.update(x, WorldState { ..xs, sched: SRunning, home: Some(w) }),
+        };
+        stop_spinning(s1, w, true)
+    }
+
+    action worker_steal(self, w: Worker) -> State {
+        let ws = self.workers[w];
+        require ws.pc == LoopStart;
+        require ws.slot == None && ws.fifo.len() == 0;
+        let victim = one_of(self.workers.keys());
+        require victim != w;
+        let vs = self.workers[victim];
+        require vs.fifo.len() > 0;
+        let x = one_of(vs.fifo);
+        let xs = self.worlds[x];
+        let s1 = State {
+            ..self,
+            workers: self.workers
+                .update(victim, WorkerState { ..vs, fifo: vs.fifo - {x} })
+                .update(w, WorkerState { ..ws, pc: Running(x) }),
+            worlds: self.worlds.update(x, WorldState { ..xs, sched: SRunning, home: Some(w) }),
+        };
+        stop_spinning(s1, w, true)
+    }
+
+    // Worker at LoopStart finds no local/stealable work -> captures work_hint and enters IdleWork
+    action worker_no_queue_work(self, w: Worker) -> State {
+        let ws = self.workers[w];
+        require ws.pc == LoopStart;
+        require ws.slot == None && !any_queued(self.workers);
+        // Also release_if_due found nothing due on self
+        require next_deadline_of(ws) > self.clock;
+        State {
+            ..self,
+            workers: self.workers.update(w, WorkerState { ..ws, pc: IdleWork(self.work_hint) }),
+        }
+    }
+
+    // Worker at LoopStart releases own due timers (release_if_due)
+    action worker_release_own_due(self, w: Worker) -> State {
+        let ws = self.workers[w];
+        require ws.pc == LoopStart;
+        let due = { x for x in ws.timed.keys() if ws.timed[x] <= self.clock };
+        require due.len() > 0;
+        let new_timed = { x -> ws.timed[x] for x in (ws.timed.keys() - due) };
+        let new_worlds = {
+            x -> if x in due { WorldState { ..self.worlds[x], sched: SQueued, timed_on: None } } else { self.worlds[x] }
+            for x: World
+        };
+        let s1 = State {
+            ..self,
+            workers: self.workers.update(w, WorkerState { ..ws, timed: new_timed, fifo: ws.fifo | due }),
+            worlds: new_worlds,
+            active: self.active + due.len(),
+        };
+        if due.len() > 1 { wake_worker(s1, None) } else { s1 }
+    }
+
+    // Worker running world x wakes another world y via binding/message -> push_ready(engine, y)
+    // Mirrors executor.c lines 506-514: puts y into self->next slot; if slot had displaced world, appends to self->fifo and wakes a worker.
+    action worker_wake_other_world(self, w: Worker) -> State {
+        let ws = self.workers[w];
+        require let Running(x) = ws.pc;
+        let y = one_of(self.worlds.keys());
+        require y != x;
+        let ys = self.worlds[y];
+        require ys.sched == SIdle;
+        match ws.slot {
+            None => {
+                State {
+                    ..self,
+                    worlds: self.worlds.update(y, WorldState { ..ys, sched: SQueued }),
+                    workers: self.workers.update(w, WorkerState { ..ws, slot: Some(y) }),
+                    active: self.active + 1,
+                }
+            },
+            Some(disp) => {
+                let s1 = State {
+                    ..self,
+                    worlds: self.worlds.update(y, WorldState { ..ys, sched: SQueued }),
+                    workers: self.workers.update(w, WorkerState { ..ws, slot: Some(y), fifo: ws.fifo | {disp} }),
+                    active: self.active + 1,
+                };
+                wake_worker(s1, None)
+            }
+        }
+    }
+
+    // Worker running world x finishes its quantum and calls give_back!
+    action worker_finish_world(self, w: Worker) -> State {
+        let ws = self.workers[w];
+        require let Running(x) = ws.pc;
+        let xs = self.worlds[x];
+        let outcome = one_of({WReady, WIdle, WTimed(1), WTimed(2), WVirtual});
+        // Check if woken while running -> must requeue regardless of outcome
+        if xs.sched == SRunningWoken || outcome == WReady {
+            let others = ws.fifo.len() > 0;
+            let s1 = State {
+                ..self,
+                worlds: self.worlds.update(x, WorldState { ..xs, sched: SQueued }),
+                workers: self.workers.update(w, WorkerState { ..ws, fifo: ws.fifo | {x}, pc: LoopStart }),
+            };
+            if others { wake_worker(s1, None) } else { s1 }
+        } else {
+            match outcome {
+                WIdle => {
+                    let s1 = State {
+                        ..self,
+                        worlds: self.worlds.update(x, WorldState { ..xs, sched: SIdle }),
+                        workers: self.workers.update(w, WorkerState { ..ws, pc: LoopStart }),
+                    };
+                    active_drop(s1)
+                },
+                WTimed(d) => {
+                    // Only allow deadlines strictly after current clock (otherwise ready)
+                    require d > self.clock;
+                    State {
+                        ..self,
+                        worlds: self.worlds.update(x, WorldState { ..xs, sched: STimed, timed_on: Some(w) }),
+                        workers: self.workers.update(w, WorkerState {
+                            ..ws,
+                            timed: ws.timed.update(x, d),
+                            pc: GiveBackTimedAfterUnlock(d),
+                        }),
+                    }
+                },
+                WVirtual => {
+                    // Under engine mutex: sched -> SVirtual, add_virtual
+                    let already = xs.in_virtual;
+                    State {
+                        ..self,
+                        worlds: self.worlds.update(x, WorldState { ..xs, sched: SVirtual, in_virtual: true }),
+                        workers: self.workers.update(w, WorkerState { ..ws, pc: GiveBackVirtualAfterUnlock }),
+                        virtual_q: if already { self.virtual_q } else { self.virtual_q | {x} },
+                        virtual_count: if already { self.virtual_count } else { self.virtual_count + 1 },
+                    }
+                },
+                WReady => self, // unreachable
+            }
+        }
+    }
+
+    // Complete give_back(WORLD_TIMED): active_drop + note_deadline
+    action worker_give_back_timed_finish(self, w: Worker) -> State {
+        let ws = self.workers[w];
+        require let GiveBackTimedAfterUnlock(d) = ws.pc;
+        let s1 = State {
+            ..self,
+            workers: self.workers.update(w, WorkerState { ..ws, pc: LoopStart }),
+        };
+        let s2 = active_drop(s1);
+        note_deadline(s2, d)
+    }
+
+    // Complete give_back(WORLD_VIRTUAL): active_drop
+    action worker_give_back_virtual_finish(self, w: Worker) -> State {
+        let ws = self.workers[w];
+        require ws.pc == GiveBackVirtualAfterUnlock;
+        let s1 = State {
+            ..self,
+            workers: self.workers.update(w, WorkerState { ..ws, pc: LoopStart }),
+        };
+        active_drop(s1)
+    }
+
+    // IdleWork: release_all_due -> if due found, loop back
+    action worker_idle_release_due(self, w: Worker) -> State {
+        let ws = self.workers[w];
+        require let IdleWork(_) = ws.pc;
+        let target = one_of(self.workers.keys());
+        let ts = self.workers[target];
+        let due = { x for x in ts.timed.keys() if ts.timed[x] <= self.clock };
+        require due.len() > 0;
+        let new_timed = { x -> ts.timed[x] for x in (ts.timed.keys() - due) };
+        let new_worlds = {
+            x -> if x in due { WorldState { ..self.worlds[x], sched: SQueued, timed_on: None } } else { self.worlds[x] }
+            for x: World
+        };
+        let workers1 = self.workers.update(target, WorkerState { ..ts, timed: new_timed, fifo: ts.fifo | due });
+        let ws1 = workers1[w];
+        let s1 = State {
+            ..self,
+            workers: workers1.update(w, WorkerState { ..ws1, pc: LoopStart }),
+            worlds: new_worlds,
+            active: self.active + due.len(),
+        };
+        if target != w || due.len() > 1 {
+            wake_worker(s1, if target == w { None } else { Some(target) })
+        } else {
+            s1
+        }
+    }
+
+    // IdleWork: no due timers -> release_virtual if active == 0 and virtual_q non-empty
+    action worker_idle_release_virtual(self, w: Worker) -> State {
+        let ws = self.workers[w];
+        require let IdleWork(_) = ws.pc;
+        require earliest_deadline(self.workers) > self.clock;
+        require self.virtual_count > 0 && self.active == 0;
+        let x = one_of(self.virtual_q);
+        let xs = self.worlds[x];
+        if xs.sched == SVirtual {
+            State {
+                ..self,
+                worlds: self.worlds.update(x, WorldState { ..xs, sched: SQueued, in_virtual: false }),
+                workers: self.workers.update(w, WorkerState { ..ws, fifo: ws.fifo | {x}, pc: LoopStart }),
+                virtual_q: self.virtual_q - {x},
+                virtual_count: self.virtual_count - 1,
+                active: self.active + 1,
+            }
+        } else {
+            // Stale entry unlinked; stay in IdleWork
+            State {
+                ..self,
+                worlds: self.worlds.update(x, WorldState { ..xs, in_virtual: false }),
+                virtual_q: self.virtual_q - {x},
+                virtual_count: self.virtual_count - 1,
+            }
+        }
+    }
+
+    // IdleWork found nothing -> go to SpinAcquire(hint)
+    action worker_idle_nothing(self, w: Worker) -> State {
+        let ws = self.workers[w];
+        require let IdleWork(hint) = ws.pc;
+        require earliest_deadline(self.workers) > self.clock;
+        require self.virtual_count == 0 || self.active > 0;
+        State {
+            ..self,
+            workers: self.workers.update(w, WorkerState { ..ws, pc: SpinAcquire(hint) }),
+        }
+    }
+
+    // spin(): try to become spinner (MAX_SPINNERS = 1), or skip to ParkReadDeadline
+    action worker_spin_enter(self, w: Worker) -> State {
+        let ws = self.workers[w];
+        require let SpinAcquire(hint) = ws.pc;
+        if ws.spinning {
+            State {
+                ..self,
+                workers: self.workers.update(w, WorkerState { ..ws, pc: SpinCheck(hint) }),
+            }
+        } else if self.spinning_count == 0 {
+            State {
+                ..self,
+                workers: self.workers.update(w, WorkerState { ..ws, spinning: true, pc: SpinCheck(hint) }),
+                spinning_count: self.spinning_count + 1,
+            }
+        } else {
+            State {
+                ..self,
+                workers: self.workers.update(w, WorkerState { ..ws, pc: ParkReadDeadline(hint) }),
+            }
+        }
+    }
+
+    // spin(): either sees work/hint change (returns 1, STAYS spinning!), or times out, stop_spinning(0), rechecks
+    action worker_spin_see_work(self, w: Worker) -> State {
+        let ws = self.workers[w];
+        require let SpinCheck(hint) = ws.pc;
+        require any_queued(self.workers) || self.work_hint != hint;
+        State {
+            ..self,
+            workers: self.workers.update(w, WorkerState { ..ws, pc: LoopStart }),
+        }
+    }
+
+    action worker_spin_timeout(self, w: Worker) -> State {
+        let ws = self.workers[w];
+        require let SpinCheck(hint) = ws.pc;
+        let s1 = stop_spinning(self, w, false);
+        let ws1 = s1.workers[w];
+        let next_pc = if any_queued(s1.workers) || s1.work_hint != hint {
+            LoopStart
+        } else {
+            ParkReadDeadline(hint)
+        };
+        State {
+            ..s1,
+            workers: s1.workers.update(w, WorkerState { ..ws1, pc: next_pc }),
+        }
+    }
+
+    // park() step 1: read earliest_deadline BEFORE idle_lock
+    action worker_park_read_deadline(self, w: Worker) -> State {
+        let ws = self.workers[w];
+        require let ParkReadDeadline(hint) = ws.pc;
+        let until = earliest_deadline(self.workers);
+        State {
+            ..self,
+            workers: self.workers.update(w, WorkerState { ..ws, pc: ParkRegister(hint, until) }),
+        }
+    }
+
+    // park() step 2: under idle_lock, register as parked / timekeeper
+    action worker_park_register(self, w: Worker) -> State {
+        let ws = self.workers[w];
+        require let ParkRegister(hint, until) = ws.pc;
+        if ws.kicked {
+            // sleep == 0 -> skips recheck & wait, clears kicked/woken under idle_lock
+            let now_spinning = ws.spinning || ws.woken;
+            State {
+                ..self,
+                workers: self.workers.update(w, WorkerState {
+                    ..ws,
+                    kicked: false,
+                    woken: false,
+                    spinning: now_spinning,
+                    pc: LoopStart,
+                }),
+            }
+        } else {
+            let keeper = until != NO_DEADLINE && self.timekeeper == None;
+            State {
+                ..self,
+                workers: self.workers.update(w, WorkerState {
+                    ..ws,
+                    parked: true,
+                    pc: ParkRecheck(hint, until, keeper),
+                }),
+                timekeeper: if keeper { Some(w) } else { self.timekeeper },
+                timekeeper_until: if keeper { until } else { self.timekeeper_until },
+                idle_count: self.idle_count + 1,
+            }
+        }
+    }
+
+    // park() step 3: full_fence + recheck queues, work_hint, earliest_deadline
+    action worker_park_recheck(self, w: Worker) -> State {
+        let ws = self.workers[w];
+        require let ParkRecheck(hint, until, keeper) = ws.pc;
+        let earliest = earliest_deadline(self.workers);
+        let abort_sleep =
+            any_queued(self.workers)
+            || self.work_hint != hint
+            || (if keeper { earliest < until } else { earliest != NO_DEADLINE && self.timekeeper == None });
+        if abort_sleep {
+            // Immediately unpark under idle_lock
+            let s1 = if ws.parked { unpark_worker(self, w) } else { self };
+            let ws1 = s1.workers[w];
+            let now_spinning = ws1.spinning || ws1.woken;
+            State {
+                ..s1,
+                workers: s1.workers.update(w, WorkerState {
+                    ..ws1,
+                    kicked: false,
+                    woken: false,
+                    spinning: now_spinning,
+                    pc: LoopStart,
+                }),
+            }
+        } else {
+            State {
+                ..self,
+                workers: self.workers.update(w, WorkerState { ..ws, pc: Parked(until, keeper) }),
+            }
+        }
+    }
+
+    // Parked worker wakes up because unparked (!parked) OR timekeeper deadline arrived (clock >= until)
+    action worker_wake_from_park(self, w: Worker) -> State {
+        let ws = self.workers[w];
+        require let Parked(until, keeper) = ws.pc;
+        require !ws.parked || (keeper && self.clock >= until);
+        let s1 = if ws.parked { unpark_worker(self, w) } else { self };
+        let ws1 = s1.workers[w];
+        let now_spinning = ws1.spinning || ws1.woken;
+        State {
+            ..s1,
+            workers: s1.workers.update(w, WorkerState {
+                ..ws1,
+                kicked: false,
+                woken: false,
+                spinning: now_spinning,
+                pc: LoopStart,
+            }),
+        }
+    }
+
+    // Real monotonic clock advances (up to 2)
+    action clock_tick(self) -> State {
+        require self.clock < 2;
+        // Only tick when there's actually a timed world waiting on a future deadline
+        require earliest_deadline(self.workers) > self.clock && earliest_deadline(self.workers) < NO_DEADLINE;
+        State { ..self, clock: self.clock + 1 }
+    }
+
+    action next(self) -> State {
+        any {
+            any x: World { any fallback: Worker { self.host_schedule(x, fallback) } },
+            any w: Worker {
+                self.worker_take_local_slot(w),
+                self.worker_take_local_fifo(w),
+                self.worker_steal(w),
+                self.worker_no_queue_work(w),
+                self.worker_release_own_due(w),
+                self.worker_wake_other_world(w),
+                self.worker_finish_world(w),
+                self.worker_give_back_timed_finish(w),
+                self.worker_give_back_virtual_finish(w),
+                self.worker_idle_release_due(w),
+                self.worker_idle_release_virtual(w),
+                self.worker_idle_nothing(w),
+                self.worker_spin_enter(w),
+                self.worker_spin_see_work(w),
+                self.worker_spin_timeout(w),
+                self.worker_park_read_deadline(w),
+                self.worker_park_register(w),
+                self.worker_park_recheck(w),
+                self.worker_wake_from_park(w),
+            },
+            self.clock_tick(),
+        }
+    }
+
+    // =========================================================================
+    // SAFETY INVARIANTS
+    // =========================================================================
+
+    // 1. Accounting invariants
+    fn counts_valid(self) -> Bool {
+        let actual_parked = { w for w: Worker if self.workers[w].parked }.len();
+        let actual_spin = { w for w: Worker if self.workers[w].spinning || self.workers[w].woken }.len();
+        self.idle_count == actual_parked
+        && self.spinning_count == actual_spin
+        && self.active >= 0
+        && self.virtual_count == self.virtual_q.len()
+        && match self.timekeeper {
+            Some(tk) => self.workers[tk].parked && self.timekeeper_until != NO_DEADLINE,
+            None => self.timekeeper_until == NO_DEADLINE,
+        }
+    }
+
+    // 2. NO LOST WAKEUP: If every worker is parked and waiting (!parked == false for all),
+    //    there MUST NOT be any queued world, any runnable virtual world, or any unwatched/earlier timer!
+    fn no_lost_wakeup(self) -> Bool {
+        let all_asleep = all w: Worker {
+            match self.workers[w].pc {
+                Parked(until, keeper) => self.workers[w].parked && !(keeper && self.clock >= until),
+                _ => false,
+            }
+        };
+        let earliest = earliest_deadline(self.workers);
+        !all_asleep || (
+            !any_queued(self.workers)
+            && (all w: Worker { self.workers[w].slot == None })
+            && self.active == 0
+            && (all x: World { self.worlds[x].sched != SQueued && self.worlds[x].sched != SRunning && self.worlds[x].sched != SRunningWoken && self.worlds[x].sched != SVirtual })
+            && (earliest == NO_DEADLINE || (self.timekeeper != None && self.timekeeper_until <= earliest))
+        )
+    }
+
+    // 3. NO SPINNER-STARVATION OF TIMEKEEPER: If a worker is running forever (or parked),
+    //    we check whether any timed world exists with no timekeeper while at least one worker is parked asleep!
+    fn parked_worker_keeps_time(self) -> Bool {
+        let all_resting_or_running = all w: Worker {
+            match self.workers[w].pc {
+                Parked(_, _) => self.workers[w].parked,
+                Running(_) => true,
+                _ => false,
+            }
+        };
+        let some_parked = exists w: Worker {
+            match self.workers[w].pc {
+                Parked(_, _) => self.workers[w].parked,
+                _ => false,
+            }
+        };
+        let earliest = earliest_deadline(self.workers);
+        !(all_resting_or_running && some_parked && earliest != NO_DEADLINE)
+            || (self.timekeeper != None && self.timekeeper_until <= earliest)
+    }
+    // 4. WORK CONSERVATION: If every worker is either Running a world or Parked asleep
+    //    (nobody in LoopStart/Spin/IdleWork/GiveBack), and at least one worker is Parked asleep,
+    //    there MUST NOT be a runnable world sitting idle in some FIFO!
+    fn work_conserving(self) -> Bool {
+        let all_resting_or_running = all w: Worker {
+            match self.workers[w].pc {
+                Parked(_, _) => self.workers[w].parked,
+                Running(_) => true,
+                _ => false,
+            }
+        };
+        let some_parked = exists w: Worker {
+            match self.workers[w].pc {
+                Parked(_, _) => self.workers[w].parked,
+                _ => false,
+            }
+        };
+        !(all_resting_or_running && some_parked) || !any_queued(self.workers)
+    }
+}
+
+model two_workers_two_worlds {
+    type Worker = {w1, w2};
+    type World = {a, b};
+    const FIX_TIMEKEEPER = true;
+    init = State::init;
+    next = State::next;
+    invariants = [State::counts_valid, State::no_lost_wakeup, State::parked_worker_keeps_time];
+    symmetry = [Worker, World];
+    deadlock = false;
+}
+
+model timekeeper_bug_repro {
+    type Worker = {w1, w2};
+    type World = {a, b};
+    const FIX_TIMEKEEPER = false;
+    init = State::init;
+    next = State::next;
+    invariants = [State::counts_valid, State::parked_worker_keeps_time];
+    symmetry = [Worker, World];
+    deadlock = false;
+    expect = invariant(State::parked_worker_keeps_time);
+}

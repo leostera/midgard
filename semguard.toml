@@ -1,0 +1,23 @@
+# semguard: rules over this program's graph. See https://github.com/leostera/semguard.
+
+[project]
+# The cache's project id. Default: the Git repository's root commit.
+# id = "my-project"
+
+[files]
+# Excluded from the program, as globs relative to this file.
+exclude = [
+    "libbeam/generated/**",
+    "libbeam/tests/fixtures/**",
+]
+
+[rules]
+# The rule packs semguard ships that are checked: `semguard rules --packs` lists them.
+packs = ["c", "cpp", "rust", "elixir", "erlang", "spock", "structure"]
+# Where the project's own rules are: one <rule>.dl file per rule.
+dir = ".semguard/rules"
+# Rules whose violations are reported but don't fail `semguard check`, rules that fail it,
+# and rules that aren't run. A pack's rule is named `<pack>/<rule>`.
+warn = []
+deny = []
+off = []
